@@ -15,6 +15,13 @@ coverage_tests := "not test(/^gpu::tests::/)"
 # llvm-cov splits the figures by file.
 coverage_ignore := '(^|/)(tests?|testing|fixtures|made_up|stand_in)(\.rs|/)'
 
+# Where the desktop tests' tonish writes its profiles, in the folder that
+# `cargo llvm-cov report` reads. %4m pools each binary's profiles into four
+# files that the processes merge into as they end, rather than a file of
+# 1.5 MB for each of the 500 processes a run starts (%p), which a process
+# whose id came again, as ids do in a fresh container, would overwrite.
+coverage_profiles := "target/llvm-cov-target/tonish-desktop-%4m.profraw"
+
 [doc("List the recipes.")]
 default:
     @just --list --unsorted
@@ -99,19 +106,58 @@ coverage *args:
     cargo llvm-cov nextest --workspace --release --no-tests=pass -E '{{ coverage_tests }}' \
         --ignore-filename-regex '{{ coverage_ignore }}' "$@"
 
-# One run, and three reports from its data: lcov for Codecov, the summary
-# for a pull request's table and the badge, and the HTML for the book's site.
-# The folder is emptied first, so that the report keeps no page of a file
-# that is gone. A run with --no-report cleans nothing, so that runs can be
-# merged: without the clean, the report also counts the profiles and the
-# binaries of earlier runs, of other commits too, and their lines with them.
+# Three recipes rather than one, since CI runs the desktop tests in a
+# container of their own, between the other two.
+[doc("Measure the unit and desktop tests' coverage.")]
+[group("check")]
+coverage-all: coverage-tests coverage-desktop coverage-report
+    cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}'
+
+# A run with --no-report cleans nothing, so that runs can be merged: without
+# the clean, the report also counts the profiles and the binaries of earlier
+# runs, of other commits too, and their lines with them. `cargo llvm-cov run`
+# builds tonish instrumented into the folder the report reads, beside the
+# test binaries, compiling only what the tests didn't need; it runs what it
+# builds, so it asks for the version alone.
+[doc("Run the unit tests for coverage, and build tonish for the desktop tests.")]
+[group("check")]
+coverage-tests:
+    cargo llvm-cov clean --workspace
+    cargo llvm-cov nextest --workspace --release --no-tests=pass -E '{{ coverage_tests }}' --no-report
+    cargo llvm-cov run --release --no-report -p tonish -- --version
+
+# The tests that failed run once more, since the instrumentation slows every
+# draw, and on a loaded machine a timing test can miss by a frame: the about
+# area's graphs drew 11 times in 2 s where their test wants 12. A flake would
+# turn the Coverage job red and, on main, hold back the new report. A test
+# that fails again still fails the recipe, and CI's Desktop job, which gates
+# the tests, runs them once. The second run finds the failures in pytest's
+# cache, which lives in the checkout and so in the container's mount too, and
+# its tonish merges into the same pooled profiles. pytest exits with 1 for
+# failed tests alone: an interrupt is meant to stop, and a wrong option or a
+# selection of no tests would only fail again.
+[doc("Run the desktop tests for coverage, and the failed ones again; ARGS go to pytest.")]
+[group("check")]
+[positional-arguments]
+[script("bash", "-euo", "pipefail")]
+coverage-desktop *args:
+    export TONISH='{{ justfile_directory() / "target/llvm-cov-target/release/tonish" }}'
+    export LLVM_PROFILE_FILE='{{ justfile_directory() / coverage_profiles }}'
+    status=0
+    uv run pytest "$@" || status=$?
+    [ "$status" -eq 1 ] || exit "$status"
+    echo "Running the failed tests once more" >&2
+    uv run pytest --last-failed "$@"
+
+# Three reports from the profiles the runs left: lcov for Codecov, the
+# summary for a pull request's table, and the HTML for the book's site. The
+# folder is emptied first, so that the report keeps no page of a file that is
+# gone.
 [doc("Write the coverage reports to target/coverage.")]
 [group("check")]
 coverage-report:
     rm -rf target/coverage
     mkdir -p target/coverage
-    cargo llvm-cov clean --workspace
-    cargo llvm-cov nextest --workspace --release --no-tests=pass -E '{{ coverage_tests }}' --no-report
     cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
         --lcov --output-path target/coverage/lcov.info
     cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \

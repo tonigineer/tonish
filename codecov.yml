@@ -10,7 +10,8 @@ coverage:
         informational: true
 
 # One comment on each pull request, updated as it changes rather than posted
-# again. Without flags, since every upload is the same run of the unit tests.
+# again. Without flags, since every upload is the same run of the unit and
+# desktop tests.
 comment:
   layout: "diff, files"
   behavior: default

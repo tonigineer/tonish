@@ -406,7 +406,10 @@ class Desktop:
             'return { nzxt = { control = false }, settings = { window = "normal" } }\n'
         )
         run.mkdir(mode=0o700)
-        keep = ("PATH", "LANG", "USER", "LOGNAME")
+        # A tonish built for coverage writes its profile where
+        # LLVM_PROFILE_FILE names, and without it into its working folder,
+        # where the report never looks. Any other tonish ignores it.
+        keep = ("PATH", "LANG", "USER", "LOGNAME", "LLVM_PROFILE_FILE")
         self.env = {k: v for k, v in os.environ.items() if k in keep}
         # GTK's colours set the desktop's light or dark preference through
         # gsettings, which keeps it in memory here: dconf would keep it in

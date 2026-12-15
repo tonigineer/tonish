@@ -1,13 +1,11 @@
 """The script that turns the coverage's summary into the table on a pull
-request's run and the README's badge, run as CI runs it, on summaries in the
-shape of llvm-cov's export."""
+request's run, run as CI runs it, on summaries in the shape of llvm-cov's
+export."""
 
 import json
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
-
-import pytest
 
 SCRIPT = Path(__file__).parents[2] / ".github" / "scripts" / "coverage.py"
 
@@ -116,7 +114,7 @@ def test_the_table_shows_each_crate_and_the_total_with_the_change_against_main(
         commit="4b88a59c0ffee",
     )
     assert run("table", this, main) == (
-        "### Coverage of the unit tests\n"
+        "### Coverage of the unit and desktop tests\n"
         "\n"
         "| Crate | Lines | Coverage | Change against main |\n"
         "| --- | --- | --- | --- |\n"
@@ -125,8 +123,8 @@ def test_the_table_shows_each_crate_and_the_total_with_the_change_against_main(
         "| tonish | 900 of 1,000 | 90.0% | +2.0 |\n"
         "| **Total** | 1,791 of 2,100 | **85.3%** | +0.5 |\n"
         "\n"
-        "Against main's figures at 4b88a59. The figures leave out the GPU tests,"
-        " the doctests and the desktop tests.\n"
+        "Against main's figures at 4b88a59. The figures leave out the GPU unit"
+        " tests, the doctests, and the desktop tests marked local or hardware.\n"
     )
 
 
@@ -143,39 +141,3 @@ def test_a_crate_main_lacks_shows_as_new(tmp_path):
     found = rows(run("table", this, main))
     assert found["panels"] == ["1 of 2", "50.0%", "new"]
     assert found["engine"][2] == "0.0"
-
-
-def test_the_badge_follows_shields_endpoint_schema(tmp_path):
-    badge = json.loads(run("badge", summary(tmp_path / "this.json", THIS)))
-    assert badge == {
-        "schemaVersion": 1,
-        "label": "coverage",
-        "message": "85.3%",
-        "color": "green",
-    }
-
-
-@pytest.mark.parametrize(
-    ("covered", "colour"),
-    [
-        (10000, "brightgreen"),
-        (9000, "brightgreen"),
-        # 89.96% shows as 90.0%, and takes the colour of what it shows.
-        (8996, "brightgreen"),
-        (8990, "green"),
-        (8000, "green"),
-        (7990, "yellowgreen"),
-        (7000, "yellowgreen"),
-        (6990, "yellow"),
-        (6000, "yellow"),
-        (5990, "orange"),
-        (5000, "orange"),
-        (4990, "red"),
-        (0, "red"),
-    ],
-)
-def test_the_badge_s_colour_steps_at_90_80_70_60_and_50(tmp_path, covered, colour):
-    this = summary(
-        tmp_path / "this.json", {"crates/tonish/src/main.rs": (covered, 10000)}
-    )
-    assert json.loads(run("badge", this))["color"] == colour

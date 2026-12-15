@@ -1,12 +1,10 @@
 """Turns the summary that `just coverage-report` writes into what CI shows.
 
     python3 .github/scripts/coverage.py table SUMMARY [MAIN]
-    python3 .github/scripts/coverage.py badge SUMMARY
 
 `table` prints the line coverage of each crate and the total as Markdown, for
 a pull request's run summary, with the change against MAIN, the summary that
-main published, where it is given. `badge` prints the JSON that shields.io's
-endpoint badge reads, for the README.
+main published, where it is given.
 
 SUMMARY is target/coverage/summary.json, llvm-cov's export as cargo-llvm-cov
 writes it with --json --summary-only. Main's copy also has the commit it was
@@ -20,16 +18,6 @@ import json
 import sys
 from pathlib import Path, PurePosixPath
 
-# shields.io's own steps for coverage: the lowest figure that gets each
-# colour, and red below the last.
-COLOURS = [
-    (90, "brightgreen"),
-    (80, "green"),
-    (70, "yellowgreen"),
-    (60, "yellow"),
-    (50, "orange"),
-]
-
 # The minus sign of typesetting rather than the hyphen, so that a fall is as
 # wide as a rise in the table's column.
 MINUS = "−"
@@ -37,7 +25,10 @@ MINUS = "−"
 # The last row's name, beside the crates'.
 TOTAL = "Total"
 
-LEFT_OUT = "The figures leave out the GPU tests, the doctests and the desktop tests."
+LEFT_OUT = (
+    "The figures leave out the GPU unit tests, the doctests, and the desktop"
+    " tests marked local or hardware."
+)
 
 
 def crate(filename: str) -> str:
@@ -92,7 +83,7 @@ def table(summary: dict, main: dict | None = None) -> str:
     if main is not None:
         head.append("Change against main")
     lines = [
-        "### Coverage of the unit tests",
+        "### Coverage of the unit and desktop tests",
         "",
         cells(head),
         cells(["---"] * len(head)),
@@ -118,19 +109,6 @@ def table(summary: dict, main: dict | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def badge(summary: dict) -> dict:
-    figure = f"{percent(*total(summary)):.1f}"
-    # The colour follows the figure as the badge shows it, so that 89.96%,
-    # shown as 90.0%, is as green as 90% itself.
-    colour = next((c for least, c in COLOURS if float(figure) >= least), "red")
-    return {
-        "schemaVersion": 1,
-        "label": "coverage",
-        "message": f"{figure}%",
-        "color": colour,
-    }
-
-
 def read(path: str) -> dict:
     return json.loads(Path(path).read_text())
 
@@ -141,8 +119,6 @@ def main() -> None:
             print(table(read(summary)), end="")
         case ["table", summary, on_main]:
             print(table(read(summary), read(on_main)), end="")
-        case ["badge", summary]:
-            print(json.dumps(badge(read(summary))))
         case _:
             raise SystemExit(__doc__)
 
