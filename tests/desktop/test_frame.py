@@ -24,14 +24,18 @@ def test_a_shorter_bar_hangs_from_the_frame(desktop):
         "return { bar = { length = 1000, inverse_radius = 14 }, frame = { width = 8 } }"
     )
     # The bar from 460 to 1460, from the monitor's edge; beside it, the
-    # frame alone.
-    desktop.wait_for_color((900, 40), SURFACE)
-    desktop.assert_color((200, 4), SURFACE)
-    desktop.assert_color((200, 20), SURFACE, present=False)
-    # Curving out into the frame at its end.
-    desktop.assert_color((458, 10), SURFACE)
-    inside = [(8, 44, 1920 - 16, 1080 - 44 - 8)] * 2
-    assert desktop.workspaces() == inside, desktop.workspaces()
+    # frame alone; and curving out into the frame at its end. One shot
+    # holds all four, since the old bar spans the monitor until the
+    # settings reach it, and a slower build draws it for a while: the
+    # bar's middle is the same either way.
+    points = {(900, 40): True, (200, 4): True, (200, 20): False, (458, 10): True}
+
+    def hangs():
+        shot = desktop.pixels()
+        return all(near(shot.at(*p), SURFACE) == bar for p, bar in points.items())
+
+    assert wait_for(hangs), {p: desktop.at(*p) for p in points}
+    desktop.wait_for_workspaces([(8, 44, 1920 - 16, 1080 - 44 - 8)] * 2)
 
 
 def test_with_a_gap_the_bar_sits_inside_the_frame(desktop):
