@@ -1,0 +1,113 @@
+# Pull requests and main both call this. A job of its own rather than Test
+# run under coverage: Test also gates a release and runs the doctests, which
+# cargo-llvm-cov covers only on nightly, and an instrumented build isn't the
+# code build.yml packages. No job on a pull request waits for it.
+name: Coverage
+
+on:
+  workflow_call:
+
+# The upload to Codecov proves where it comes from with GitHub's OIDC token,
+# so that there is no Codecov token to keep as a secret. A called workflow
+# gets no more than its caller grants, so the caller grants it too.
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # Not the native CPU that .cargo/config.toml asks for: the cache comes back
+  # on other runners, whose CPUs may lack its instructions.
+  RUSTFLAGS: -C target-cpu=x86-64-v2
+
+jobs:
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install just, nextest and cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest,cargo-llvm-cov
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Measure the unit tests' coverage
+        run: just coverage-tests
+
+      # In the Desktop job's container, with its shared memory, against the
+      # tonish the step before built, with the profiles written into the
+      # checkout for the report. The unit tests stay on the runner, where
+      # Test runs them, with its fonts. uv's environment goes outside the
+      # checkout, where root would leave one built for the container's
+      # Python, and its cache beside it, on the same file system, so that uv
+      # links rather than copies; Python writes no bytecode there either.
+      # Every desktop test counts, so one that fails again when the recipe
+      # runs it once more fails the job, rather than the figures falling by
+      # what the desktop tests bring.
+      - name: Measure the desktop tests' coverage
+        run: |
+          docker run --rm --shm-size=1g -v "$PWD:/w" -w /w \
+            -e UV_PROJECT_ENVIRONMENT=/opt/venv -e UV_CACHE_DIR=/opt/uvcache -e UV_LOCKED=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            archlinux:latest \
+            sh -c 'sh .github/scripts/desktop-setup.sh && just coverage-desktop -n auto -m "not local and not hardware"'
+
+      # The container writes as root into the checkout: the profiles, and
+      # pytest's cache. They go back to the runner's user before the steps
+      # that follow read and write the target folder: the reports, and
+      # rust-cache's step at the end of a job that passed, which cleans the
+      # folder before keeping it.
+      - name: Give the checkout back to the runner's user
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .
+
+      - name: Write the reports
+        run: just coverage-report
+
+      # Main's figures are those the book's site published from its last
+      # push; on main itself, the table shows what this push changed. Until
+      # main has published any, or while the site can't be reached, the
+      # table goes without the change against them. --location, since
+      # GitHub Pages redirects a site's github.io address once it has a
+      # domain of its own.
+      - name: Show the figures
+        run: |
+          main="$RUNNER_TEMP/main.json"
+          url=https://tonigineer.github.io/tonish/coverage/summary.json
+          if curl --fail --silent --show-error --location --output "$main" "$url"; then
+            python3 .github/scripts/coverage.py table target/coverage/summary.json "$main" >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 .github/scripts/coverage.py table target/coverage/summary.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The book's site on main builds its report from this too.
+      - name: Keep the report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: target/coverage
+          retention-days: 7
+          if-no-files-found: error
+
+      # Codecov only informs, so its failures don't fail the job: until the
+      # repository is added on codecov.io, every upload fails. Not through
+      # fail_ci_if_error alone, which covers the upload but not the action's
+      # own step that fetches the OIDC token.
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        continue-on-error: true
+        with:
+          use_oidc: true
+          files: target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false

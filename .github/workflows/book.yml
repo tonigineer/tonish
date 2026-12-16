@@ -13,7 +13,9 @@ permissions:
 
 # Each push publishes all of the book, so a newer push makes an older run's
 # result pointless; but a deployment cut off halfway would leave the site
-# broken until the next one.
+# broken until the next one. Waiting for the run before to end, coverage
+# included, also keeps an older run's deployments from coming after a newer
+# one's.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -25,10 +27,19 @@ env:
   # with SIGILL when it loads a proc macro built for one of them.
   RUSTFLAGS: -C target-cpu=x86-64-v2
 
+# The site goes online twice for each push: first the book, a minute after
+# the push, and then, once the coverage is measured, the book with this
+# push's report. A deployment replaces the whole site, so the first carries
+# main's last report rather than taking it down for the minutes that the
+# coverage takes, and a failed coverage run leaves it standing.
 jobs:
   book:
     name: Build
     runs-on: ubuntu-latest
+    # To find and fetch the report an earlier run kept.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -47,14 +58,115 @@ jobs:
       - name: Build the docs and the book
         run: just book
 
+      # Before the last report goes into it, for the site with this push's.
+      - name: Keep the book
+        uses: actions/upload-artifact@v7
+        with:
+          name: book
+          path: book/build
+          retention-days: 1
+          if-no-files-found: error
+
+      # The newest report that a run on main kept, since book.yml can also
+      # be run by hand on another branch. Fetched beside the book and moved
+      # in whole, so that a download cut off halfway leaves the book as it
+      # was. Whatever becomes of it, the book goes online: without a report,
+      # as on the first push or after 90 days without one, until the
+      # coverage is measured.
+      - name: Fetch main's last report
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-site" \
+            --jq '[.artifacts[] | select(.workflow_run.head_branch == "main" and (.expired | not))][0].workflow_run.id // empty')
+          if [ -z "$run" ]; then
+            echo "Main has kept no report: the book goes online without one until the coverage is measured."
+            exit 0
+          fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name coverage-site --dir "$RUNNER_TEMP/coverage"
+          mv "$RUNNER_TEMP/coverage" book/build/coverage
+
+      - name: Keep the book for GitHub Pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: book-site
+          path: book/build
+
+  publish-book:
+    name: Publish the book
+    needs: book
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: book-site
+
+  coverage:
+    name: Coverage
+    uses: ./.github/workflows/coverage.yml
+    # For the upload to Codecov, which coverage.yml explains.
+    permissions:
+      contents: read
+      id-token: write
+
+  site:
+    name: Site
+    needs: [book, coverage]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the book
+        uses: actions/download-artifact@v8
+        with:
+          name: book
+          path: site
+
+      - name: Fetch the coverage report
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/report
+
+      # The summary is what pull requests compare their figures with, and
+      # the commit in it is what their tables name.
+      - name: Make the coverage's part of the site
+        env:
+          REPORT: ${{ runner.temp }}/report
+        run: |
+          mkdir site/coverage
+          cp -R "$REPORT/html/." site/coverage/
+          jq --arg commit "$GITHUB_SHA" '. + {commit: $commit}' "$REPORT/summary.json" > site/coverage/summary.json
+
+      # For the next push's book. 90 days, the longest GitHub keeps a public
+      # repository's artifacts, so that a push after a quiet spell still
+      # finds it.
+      - name: Keep the coverage's part of the site
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-site
+          path: site/coverage
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Keep the site
         uses: actions/upload-pages-artifact@v5
         with:
-          path: book/build
+          path: site
 
-  deploy:
-    name: Publish
-    needs: book
+  publish:
+    name: Publish the report
+    # After the book's deployment, whatever became of it, so that this one,
+    # with the newer report, is the one that stays.
+    needs: [site, publish-book]
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

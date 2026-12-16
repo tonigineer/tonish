@@ -1,6 +1,7 @@
-# The Python here is the desktop tests with their tools, and the script that
-# fetches icons; tonish itself is Rust. uv installs the tools at the versions
-# in uv.lock, the same on every machine and in CI.
+# The Python here is the desktop tests with their tools, the script that
+# fetches icons and the one that sums up CI's coverage; tonish itself is Rust.
+# uv installs the tools at the versions in uv.lock, the same on every machine
+# and in CI.
 [project]
 name = "tonish-desktop-tests"
 version = "0"
@@ -21,7 +22,7 @@ package = false
 extend-select = ["B", "I", "PT", "UP"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/desktop"]
+testpaths = ["tests/desktop", "tests/scripts"]
 # A misspelt marker is an error, instead of a mark that selects nothing. The
 # tests on this machine's GPU need one, and the timing tests take half a
 # minute, idling for the cold draws, so they run only when asked for with

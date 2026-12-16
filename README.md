@@ -7,6 +7,7 @@ A desktop shell for Wayland: panels on every monitor.
 [![Release](https://img.shields.io/github/v/release/tonigineer/tonish)](https://github.com/tonigineer/tonish/releases/latest)
 [![CI](https://github.com/tonigineer/tonish/actions/workflows/release.yml/badge.svg)](https://github.com/tonigineer/tonish/actions/workflows/release.yml)
 [![Book](https://img.shields.io/badge/book-read_online-blue)](https://tonigineer.github.io/tonish/)
+[![Coverage](https://codecov.io/gh/tonigineer/tonish/branch/main/graph/badge.svg)](https://codecov.io/gh/tonigineer/tonish)
 
 <img alt="tonish in use" src="book/src/images/impression.gif">
 
