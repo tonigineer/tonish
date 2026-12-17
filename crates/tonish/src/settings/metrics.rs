@@ -53,6 +53,12 @@ impl Metrics {
     pub(super) fn picker(self) -> (f32, f32) {
         (204.0 * self.k, 28.0 * self.k)
     }
+
+    /// A length from the settings, such as a spacer's width, drawn to
+    /// scale among the sizes here.
+    pub(super) fn to_scale(self, length: f32) -> f32 {
+        length * self.k
+    }
 }
 
 sizes! {
@@ -172,11 +178,26 @@ sizes! {
     glyph_w = 46.0;
     glyph_h = 12.0;
     add = 26.0;
-    /// In a part: a widget's row and a spacer's, the room between two and
-    /// in from the part's sides, a widget's handle, and the tile its icon
-    /// stands on.
+    /// The ruler of the spacers' widths over the parts: how high it is;
+    /// below its top, the middle of its name, of the line under its name,
+    /// and of the legend's first line, and the track's line; from one line
+    /// of the legend to the next, which the lines under its name keep too;
+    /// how long its track is at most, 40 pixels of spacer; and a kind's
+    /// flag on it.
+    ruler = 62.0;
+    ruler_name = 16.0;
+    ruler_said = 31.0;
+    legend_top = 14.0;
+    ruler_line = 34.0;
+    legend_line = 16.0;
+    ruler_track = 390.0;
+    flag = 16.0;
+    /// In a part: a widget's row, and a row of spacers, which holds a
+    /// spacer's line or the lines of spacers side by side; the room between
+    /// two and in from the part's sides, a widget's handle, and the tile
+    /// its icon stands on.
     entry = 38.0;
-    spacer = 22.0;
+    spacer = 10.0;
     entry_gap = 3.0;
     entry_pad = 6.0;
     handle = 12.0;

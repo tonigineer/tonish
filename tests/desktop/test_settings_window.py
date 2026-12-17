@@ -620,17 +620,18 @@ def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(deskt
     # take in the font, and where a chip of the palette stands on how wide
     # the titles before it are: hence local.
     opened(desktop)
-    # The Bar area: its three parts side by side from 194 down, under their
-    # headings, and the palette under them, 288 down. As shipped, Center is
-    # empty, its slot 938 to 1164 across and 234 to 272 down, and the
-    # clock, on the right, has its chip on Clock's line of the palette, 813
-    # to 910 across and 636 to 666 down, under the line of the
+    # The Bar area: the ruler of the spacers' widths, then its three parts
+    # side by side from 255 down, under their headings, and the palette
+    # under them, 350 down, its Spacers line first. As shipped, Center is
+    # empty, its slot 938 to 1163 across and 296 to 333 down, and the
+    # clock, on the right, has its chip on Clock's line of the palette, 812
+    # to 908 across and 738 to 768 down, under the line of the
     # Notifications area.
     in_the_middle = (940, 14, 980, 30)
     assert desktop.covered(in_the_middle, SURFACE), "a widget in the middle"
     show(desktop, "Bar")
     x, y = desktop.within(SETTINGS, 0, 0)
-    desktop.drag([(x + 861, y + 651), (x + 960, y + 450), (x + 1051, y + 253)])
+    desktop.drag([(x + 860, y + 753), (x + 960, y + 500), (x + 1051, y + 315)])
     wait_for_changes(desktop, 'center = { "clock" }')
     # On the real bar, beside the window.
     assert wait_for(lambda: not desktop.covered(in_the_middle, SURFACE)), (

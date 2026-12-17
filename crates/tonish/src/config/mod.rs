@@ -84,6 +84,8 @@ pub struct Config {
     pub updates: UpdatesSettings,
     pub notifications: NotificationsSettings,
     pub spacer: Spacer,
+    pub spacer2: Spacer,
+    pub spacer3: Spacer,
     pub widgets: Widgets,
     pub net: Net,
     pub system: SystemStats,

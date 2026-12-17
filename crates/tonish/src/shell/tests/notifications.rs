@@ -18,9 +18,11 @@ use crate::widgets::notifications::server::{
 use crate::widgets::notifications::{Dnd, NAME, Quiet, dnd, set_dnd};
 
 /// The bell on the bar near its end, with room to its right that keeps
-/// the column from the bar's end.
-const BELL: &str = r#"return { widgets = { left = {}, center = {}, right = { "notifications", "spacer", "clock" } },
-    spacer = { width = 300 } }"#;
+/// the column from the bar's end: eight spacers, since one is at most 40
+/// wide.
+const BELL: &str = r#"return { widgets = { left = {}, center = {}, right = { "notifications",
+    "spacer", "spacer", "spacer", "spacer", "spacer", "spacer", "spacer", "spacer", "clock" } },
+    spacer = { width = 40 } }"#;
 
 /// [`BELL`] with `notifications` inside its `notifications` table.
 fn bell_and(notifications: &str) -> String {

@@ -27,18 +27,20 @@ pub(super) enum Hit {
     FontItem(usize),
     /// A scrollbar, the page's or the list of fonts'.
     Bar(Bar),
-    /// In the editor of the bar's widgets: entry `usize` of part `usize`,
-    /// a widget or a spacer; the cross on a spacer, or Remove in its sheet,
-    /// by its part and its place there; a part's +; a widget's chip in the
-    /// palette, by its name, and the palette's Spacer; and in the picker a
-    /// part's + opens, a widget and Spacer.
+    /// In the editor of the bar's widgets: a kind of spacer's flag on the
+    /// ruler, by its kind; entry `usize` of part `usize`, a widget or a
+    /// spacer; the cross that removes a spacer, by its part and its place
+    /// there; a part's +; a widget's chip in the palette, by its name, and
+    /// a spacer's, by its kind; and in the picker a part's + opens, a
+    /// widget and a spacer.
+    Ruler(usize),
     Entry(usize, usize),
     RemoveSpacer(usize, usize),
     Add(usize),
     Palette(&'static str),
-    PaletteSpacer,
+    PaletteSpacer(usize),
     Pick(&'static str),
-    PickSpacer,
+    PickSpacer(usize),
     Slider(&'static str),
     Toggle(&'static str),
     Segment(&'static str, usize),
@@ -592,13 +594,14 @@ impl Settings {
 
     /// The groups of `part` with a row that applies, each with those rows.
     fn groups_of(&self, part: &Part) -> Vec<Shown> {
-        // A row shown in a sheet of its own stays in its group, where the
-        // search and the command line find it, but not in the part.
+        // A row the ruler of the spacers' widths sets stays in its group,
+        // where the search and the command line find it, but not in the
+        // part.
         (part.groups.iter())
             .map(|g| Shown {
                 title: g.title.to_owned(),
                 rows: (self.applying(g.rows).into_iter())
-                    .filter(|r| !super::arrange::IN_SHEETS.contains(&r.path))
+                    .filter(|r| !super::arrange::ROWS.contains(&r.path))
                     .collect(),
             })
             .filter(|s| !s.rows.is_empty())
@@ -641,8 +644,8 @@ impl Settings {
 
     /// Whether a sheet or a list is open over the page: a picker, the
     /// colour schemes, the profiles, the sheet of colours, the colours an
-    /// override can be added for, the list of fonts, or one of the bar's
-    /// widgets' sheets, which then alone takes the pointer.
+    /// override can be added for, the list of fonts, or the picker of the
+    /// bar's widgets, which then alone takes the pointer.
     pub(super) fn sheet_open(&self) -> bool {
         self.picking.is_some()
             || self.schemes
@@ -651,7 +654,6 @@ impl Settings {
             || self.overriding.is_some()
             || self.font_list.is_some()
             || self.adding.is_some()
-            || self.spacer_sheet.is_some()
     }
 
     // ── The sidebar ──────────────────────────────────────────────────────────
@@ -1039,12 +1041,8 @@ impl Settings {
         self.lay(size).rows
     }
 
-    /// Row `path`, where what shows has it, scrolled out of sight or not,
-    /// or in the sheet open over it.
+    /// Row `path`, where what shows has it, scrolled out of sight or not.
     pub(super) fn placed(&self, size: (f32, f32), path: &str) -> Option<Placed> {
-        if let Some(p) = self.sheet_row(size).filter(|p| p.row.path == path) {
-            return Some(p);
-        }
         self.rows(size).into_iter().find(|p| p.row.path == path)
     }
 
@@ -1094,7 +1092,7 @@ impl Settings {
     /// override's sheet are as high as what they hold; the others keep a
     /// size of their own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
-        if let Some(r) = self.arrange_sheet(size) {
+        if let Some(r) = self.adding_rect(size) {
             return r;
         }
         // The profiles' hangs from their button in the sidebar, and may run
@@ -1192,25 +1190,6 @@ impl Settings {
                 left + w,
                 b0.y - SHEET_GAP,
             )
-        }
-    }
-
-    /// Row `row` laid out in a sheet `[s0, s1]` from `top` down, as it would
-    /// be in a group that box wide, for a row a sheet shows in place of its
-    /// part: its control takes the pointer, draws and is held as anywhere.
-    pub(super) fn placed_in(&self, row: &'static Row, [s0, s1]: [Point; 2], top: f32) -> Placed {
-        let end = s1.x - self.m.inset() - self.m.value();
-        Placed {
-            row,
-            group: [s0, s1],
-            middle: top + self.m.row() / 2.0,
-            height: self.m.row(),
-            lines: 0,
-            track: (self.controls((s0.x, s1.x)), end),
-            segment: self.segment(row, 0.0, (s0.x, s1.x)),
-            indent: 0.0,
-            top_y: top,
-            m: self.m,
         }
     }
 
@@ -1328,12 +1307,12 @@ impl Settings {
             let look = (0..kind.count()).find(|&i| contains(look_rect(sheet, kind, i), local));
             return Some(look.map_or(Hit::Sheet, Hit::Look));
         }
-        if self.adding.is_some() || self.spacer_sheet.is_some() {
+        if self.adding.is_some() {
             let sheet = self.sheet(size);
             if !contains(sheet, local) {
                 return None;
             }
-            return Some(self.arrange_hit(size, local, changes));
+            return Some(self.adding_hit(sheet, local));
         }
         // Folded out, the sidebar is drawn over the ✕, which it reaches in a
         // window narrow for the font, as one under 442 wide at twice the

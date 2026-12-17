@@ -44,7 +44,7 @@ const METER_COLORS: &[(&str, &str)] = &[
 const ARRANGE: Row = Row {
     path: "widgets",
     label: "",
-    about: "Drag a widget within its part, to another, or onto Add a widget to take it off the bar. A part's + adds a widget at its end, and a click on a widget opens its settings.",
+    about: "Drag a widget within its part, to another, or onto Add a widget to take it off the bar. A part's + adds a widget at its end, and a click on a widget opens its settings. The ruler sets the spacers' widths, 1 the narrowest.",
     when: None,
     control: Control::Arrange,
     get: |_| Value::Text(String::new()),
@@ -60,7 +60,12 @@ pub(in crate::settings) const AREA: Area = Area {
         groups: &[
             Group {
                 title: "Widgets",
-                rows: &[ARRANGE, spacer::WIDTH],
+                rows: &[
+                    ARRANGE,
+                    spacer::WIDTHS[0],
+                    spacer::WIDTHS[1],
+                    spacer::WIDTHS[2],
+                ],
             },
             Group {
                 title: "Capsules",

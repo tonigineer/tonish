@@ -1574,11 +1574,25 @@ local settings: Settings = {
         columns = true,
     },
 
-    -- Room on the bar: "spacer" may stand in `widgets` as often as you
-    -- like, each as wide as the others.
+    -- Room on the bar: Spacer 1, "spacer" in `widgets`, which may stand
+    -- there as often as you like, each as wide as the others. Spacer 2 and
+    -- Spacer 3 are two more, each with a width of its own, so that one
+    -- width can stand between widgets and another at a part's ends.
     spacer = {
-        -- Along the bar, in pixels, from 1 to 400.
+        -- Along the bar, in pixels, from 1 to 40.
         width = 16,
+    },
+
+    -- Spacer 2, "spacer2" in `widgets`, as often as you like.
+    spacer2 = {
+        -- Along the bar, in pixels, from 1 to 40.
+        width = 24,
+    },
+
+    -- Spacer 3, "spacer3" in `widgets`, as often as you like.
+    spacer3 = {
+        -- Along the bar, in pixels, from 1 to 40.
+        width = 32,
     },
 
     -- The widgets on the bar, in order, by name: "os" (the operating
@@ -1593,7 +1607,8 @@ local settings: Settings = {
     -- "power" (the menu that locks, logs out, sleeps and powers off),
     -- "powermode" (power saver, balanced or performance), "nzxt" (an NZXT
     -- Kraken's liquid, its curves, its screen and the lighting), "gamemode"
-    -- (the game mode, on or off) and "spacer", which is room and may be
+    -- (the game mode, on or off), and "spacer", "spacer2" and "spacer3",
+    -- which are room, each as wide as its own section says, and may be
     -- there as often as you like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A

@@ -544,6 +544,12 @@ export type Settings = {
     spacer: {
         width: number?,
     }?,
+    spacer2: {
+        width: number?,
+    }?,
+    spacer3: {
+        width: number?,
+    }?,
     widgets: {
         left: { string }?,
         center: { string }?,

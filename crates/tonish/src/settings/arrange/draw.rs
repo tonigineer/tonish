@@ -1,28 +1,43 @@
-//! The editor drawn from its layout: each part under its heading, a widget
-//! a row on its icon's tile and a spacer a dimension line, the palette's
-//! chips, the marker where what is dragged would go, and what is dragged
-//! under the pointer. Lighting is instant, as everywhere in the window:
-//! only the marker moves.
+//! The editor drawn from its layout: the ruler, each part under its
+//! heading, a widget a row on its icon's tile and a spacer a thin line in
+//! its kind's colour, the palette's chips, the marker where what is dragged
+//! would go, and what is dragged under the pointer. Lighting is instant, as
+//! everywhere in the window: only the marker moves.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use renderer::shapes::{Arc, Sweep};
-use renderer::{Circle, Point, Shape};
+use renderer::{Circle, Point, Rgba, Shape};
 
 use super::super::draw::Card;
-use super::layout::Part;
-use super::palette::{BADGE, Line, NOTE};
+use super::super::widgets::spacer::WIDTHS;
+use super::layout::{Laid, Part};
+use super::palette::{BADGE, CHIP_SEP, COUNT_GAP, Line, NOTE, SpacerLine, UNUSED};
 use super::*;
+use crate::config::Spacer;
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
-use crate::widgets::Align;
+use crate::widgets::{Align, spacer_kind};
 
 /// The strength of what is dragged where it was taken from.
 const LIFTED: f32 = 0.22;
-/// The corners of a part's box, of an entry and of a chip.
+/// The corners of a part's box, of an entry, of a row of spacers and of a
+/// chip.
 const PART_R: f32 = 12.0;
 const ENTRY_R: f32 = 9.0;
+const ROW_R: f32 = 4.5;
 const CHIP_R: f32 = 8.0;
+/// A spacer's line: how thick it is, and how far its kind's halo reaches
+/// round it while its kind is lit.
+pub(super) const LINE: f32 = 3.0;
+const HALO: f32 = 2.0;
+/// How strongly a spacer's line and number show while another kind is
+/// lit, and the other lines of a row while one of them is under the
+/// pointer.
+const UNLIT: f32 = 0.35;
+const BESIDE: f32 = 0.45;
+/// How high the ticks at the ends of the Spacers line's mark are.
+const BRACKET: f32 = 8.0;
 
 /// A sheet's ground, over the window, as the window's other sheets have,
 /// and a ring, since the boxes of the parts and the palette it hangs over
@@ -49,22 +64,23 @@ fn count(names: &[String], spacers: bool) -> String {
 }
 
 impl Settings {
-    /// The editor in row `p`, with the spacers' width as `config` has it.
-    pub(in crate::settings) fn draw_editor(&self, card: &mut Card, p: &Placed, config: &Config) {
+    /// The editor in row `p`.
+    pub(in crate::settings) fn draw_editor(&self, card: &mut Card, p: &Placed) {
         let editor = self.editor(p);
         let moved = self.dragging.as_ref().filter(|d| d.moved());
         let over = moved.and_then(|d| self.drop_at(d));
-        let width = spacer_width(config);
+        self.draw_ruler(card, &editor.ruler);
         for (k, part) in editor.parts.iter().enumerate() {
             let into = matches!(over, Some(Drop::Part(to, _)) if to == k);
-            self.draw_part(card, k, part, into, &width);
+            self.draw_part(card, k, part, into);
         }
         self.draw_palette(card, &editor, over == Some(Drop::Palette));
     }
 
     /// Part `k`, laid out as `part`, lit while what is dragged is `over`
-    /// it: its heading, its entries, and an empty part's slot.
-    fn draw_part(&self, card: &mut Card, k: usize, part: &Part, over: bool, width: &str) {
+    /// it: its heading, its widgets, its rows of spacers, and an empty
+    /// part's slot.
+    fn draw_part(&self, card: &mut Card, k: usize, part: &Part, over: bool) {
         card.fill(part.r, PART_R, card.ink(if over { 0.06 } else { 0.03 }));
         let edge = if over {
             card.accent(0.55)
@@ -74,21 +90,17 @@ impl Settings {
         card.ring(part.r, [PART_R; 4], 1.0, edge);
         self.draw_heading(card, k, part);
         for (i, &r) in part.entries.iter().enumerate() {
-            let name = &self.lists[k][i];
-            let lifted =
-                (self.dragging.as_ref()).is_some_and(|d| d.moved() && d.from == Some((k, i)));
-            let card = &mut card.faint(if lifted { LIFTED } else { 1.0 });
-            let lit = self.still()
-                && (self.lit(Hit::Entry(k, i))
-                    || self.lit(Hit::RemoveSpacer(k, i))
-                    || self.pointed() == Some(name.as_str()));
-            if is_spacer(name) {
-                let open = self.spacer_sheet == Some((k, i));
-                let crossed = self.lit(Hit::RemoveSpacer(k, i));
-                self.draw_spacer(card, r, width, (lit, open, crossed));
-            } else {
-                self.draw_widget(card, r, name, lit);
+            if let Some(laid) = part.spacers[i] {
+                if laid.row.0 == i {
+                    self.draw_spacers_row(card, k, part, laid.row);
+                }
+                continue;
             }
+            let name = &self.lists[k][i];
+            let card = &mut card.faint(if self.lifted(k, i) { LIFTED } else { 1.0 });
+            let lit = self.still()
+                && (self.lit(Hit::Entry(k, i)) || self.pointed() == Some(name.as_str()));
+            self.draw_widget(card, r, name, lit);
         }
         if let Some(r) = part.empty {
             draw_slot(card, r, self.m.small());
@@ -161,7 +173,7 @@ impl Settings {
         let middle = (a.y + b.y) / 2.0;
         card.fill(r, ENTRY_R, card.ink(if lit { 0.1 } else { 0.06 }));
         if lit {
-            draw_handle(card, a.x + 3.0, middle, self.m.handle());
+            draw_handle(card, a.x + 3.0, middle, self.m.handle(), 3);
         }
         let tile = self.m.tile();
         let tx = a.x + 3.0 + self.m.handle() + 9.0;
@@ -193,51 +205,80 @@ impl Settings {
         }
     }
 
-    /// A spacer's entry in `r`: two lines with ticks at their outer ends
-    /// and its `width` between them, in the accent while it is `lit` or its
-    /// sheet is `open`; lit, its handle and the cross that removes it,
-    /// `crossed` while the pointer is on that.
-    fn draw_spacer(
+    /// Whether entry `i` of part `k` is dragged, and shows faint where it
+    /// was taken from.
+    fn lifted(&self, k: usize, i: usize) -> bool {
+        (self.dragging.as_ref()).is_some_and(|d| d.moved() && d.from == Some((k, i)))
+    }
+
+    /// The row of part `k`'s spacers from entry `first` to `last`: each
+    /// spacer's line at its width to scale and its number, in its kind's
+    /// colour, at full for the lit kind, with a halo, and faint for the
+    /// others. Under the pointer the row lights, with its handle, the other
+    /// lines of the row fainter, the spacer's number and width in words
+    /// after the row's lines where the room holds them, and for the row's
+    /// last spacer the cross that removes it.
+    fn draw_spacers_row(
         &self,
         card: &mut Card,
-        r: [Point; 2],
-        width: &str,
-        (lit, open, crossed): (bool, bool, bool),
+        k: usize,
+        part: &Part,
+        (first, last): (usize, usize),
     ) {
-        let [a, b] = r;
-        let middle = (a.y + b.y) / 2.0;
-        if lit {
-            draw_handle(card, a.x + 3.0, middle, self.m.handle());
-        }
-        let [c0, c1] = Self::cross(r);
-        let (start, end) = (a.x + 3.0 + self.m.handle() + 8.0, c0.x - 8.0);
-        let size = self.m.small() - 0.5;
-        let w = card.pen.width(width, size);
-        let mid = (start + end) / 2.0;
-        let (t0, t1) = (mid - w / 2.0 - 8.0, mid + w / 2.0 + 8.0);
-        let accent = lit || open;
-        let ink = if accent {
-            card.accent(1.0)
-        } else {
-            card.ink(0.28)
+        let laid = |i: usize| part.spacers[i];
+        let Some(end) = laid(last) else {
+            return;
         };
-        for [x0, x1] in [[start, t0], [t1, end]]
-            .into_iter()
-            .filter(|[x0, x1]| x1 > x0)
-        {
-            card.fill(rect(x0, middle - 0.5, x1, middle + 0.5), 0.0, ink);
+        let m = self.m;
+        let pad = m.entry_pad();
+        let (a, b) = (part.r[0].x + pad, part.r[1].x - pad);
+        let middle = end.middle;
+        let pointed = (first..=last).find(|&i| {
+            self.still() && (self.lit(Hit::Entry(k, i)) || self.lit(Hit::RemoveSpacer(k, i)))
+        });
+        if pointed.is_some() {
+            let h = m.spacer() / 2.0 + 1.0;
+            card.fill(rect(a, middle - h, b, middle + h), ROW_R, card.ink(0.05));
+            draw_handle(card, a + 3.0, middle, m.handle(), 2);
         }
-        for x in [start, end] {
-            card.fill(rect(x - 0.5, middle - 4.5, x + 0.5, middle + 4.5), 0.0, ink);
+        let lit = self.lit_kind();
+        for i in first..=last {
+            let (Some(s), Some(kind)) = (laid(i), spacer_kind(&self.lists[k][i])) else {
+                continue;
+            };
+            let card = &mut card.faint(if self.lifted(k, i) { LIFTED } else { 1.0 });
+            let alpha = match (lit, pointed) {
+                (Some(lit), _) if lit != kind => UNLIT,
+                (None, Some(p)) if p != i => BESIDE,
+                _ => 1.0,
+            };
+            let number = if lit.is_some_and(|l| l != kind) {
+                UNLIT
+            } else {
+                1.0
+            };
+            draw_kind_number(card, (s.number, middle), kind, number, m.small() - 1.0);
+            draw_line(card, s, kind, (alpha, lit == Some(kind)));
         }
-        let text = if accent {
-            card.accent(1.0)
-        } else {
-            card.ink(0.55)
+        let Some(i) = pointed else {
+            return;
         };
-        card.write(width, card.at(mid, middle), Align::Middle, size, text);
-        if lit {
-            let ink = if crossed {
+        let Some(kind) = spacer_kind(&self.lists[k][i]) else {
+            return;
+        };
+        let [c0, c1] = Self::cross(part.entries[last]);
+        let small = m.small();
+        let width = self.spacer_widths()[kind];
+        let words = format!("{} · {}", kind + 1, in_words(kind, width));
+        let x = end.line.1 + 6.0;
+        // Up to the cross where it shows, or else the row's end.
+        let room = if i == last { c0.x - 4.0 } else { b - 8.0 };
+        if x + card.pen.width(&words, small) < room {
+            let ink = kind_ink(card, kind, 1.0);
+            card.write(&words, card.at(x, middle), Align::Start, small, ink);
+        }
+        if i == last {
+            let ink = if self.lit(Hit::RemoveSpacer(k, i)) {
                 card.accent(1.0)
             } else {
                 card.ink(0.55)
@@ -269,8 +310,6 @@ impl Settings {
             label,
             card.ink(0.92),
         );
-        let lit = self.still() && self.lit(Hit::PaletteSpacer);
-        self.draw_source(card, palette.spacer, lit);
         let (top, n) = palette.note;
         let small = self.m.small();
         let lines = wrap(card, NOTE, b.x - a.x - 2.0 * self.m.inset(), small);
@@ -279,11 +318,52 @@ impl Settings {
             card.write_light(line, at, Align::Start, small, card.ink(0.4));
         }
         let across = (a.x + self.m.inset(), b.x - self.m.inset());
+        let hit = Hit::PaletteSpacer;
+        self.draw_spacers(card, &palette.spacers, across, hit);
         self.draw_lines(card, &palette.lines, across, Hit::Palette);
     }
 
-    /// The palette's `lines` between `x0` and `x1`, in the palette or the
+    /// A line's rule from `x0` to `x1` at `top`, and its `name` in the
+    /// column of the areas' names, its middle at `first`, after the room
+    /// its symbol takes, `side` wide.
+    fn draw_line_head(
+        &self,
+        card: &mut Card,
+        (x0, x1): (f32, f32),
+        (top, first): (f32, f32),
+        name: &str,
+        side: f32,
+    ) {
+        let small = self.m.small();
+        card.fill(rect(x0, top, x1, top + 1.0), 0.0, card.ink(0.06));
+        let name = (card.pen).fit_in(Family::Sans, name, self.m.category() - side - 7.0, small);
+        let at = card.at(x0 + side + 7.0, first);
+        card.write(&name, at, Align::Start, small, card.ink(0.55));
+    }
+
+    /// The spacers' line between `x0` and `x1`, in the palette or the
     /// picker, whose chips are hit as `hit` names them.
+    fn draw_spacers(
+        &self,
+        card: &mut Card,
+        spacers: &SpacerLine,
+        (x0, x1): (f32, f32),
+        hit: impl Fn(usize) -> Hit,
+    ) {
+        let side = self.m.small() + 3.0;
+        let at = (spacers.top, spacers.first);
+        self.draw_line_head(card, (x0, x1), at, "Spacers", side);
+        let ink = card.ink(0.4);
+        draw_bracket(card, (x0 + side / 2.0, spacers.first), (11.0, BRACKET), ink);
+        let counts = spacer_counts(&self.lists);
+        for (kind, &r) in spacers.chips.iter().enumerate() {
+            let pointed = self.still() && self.lit(hit(kind));
+            self.draw_source(card, r, (kind, counts[kind]), pointed);
+        }
+    }
+
+    /// The palette's areas' `lines` between `x0` and `x1`, in the palette
+    /// or the picker, whose chips are hit as `hit` names them.
     fn draw_lines(
         &self,
         card: &mut Card,
@@ -298,19 +378,11 @@ impl Settings {
             .filter(|d| d.moved())
             .map(|d| d.name.as_str());
         for line in lines {
-            card.fill(rect(x0, line.top, x1, line.top + 1.0), 0.0, card.ink(0.06));
             let area = &AREAS[line.area];
             let side = small + 3.0;
+            self.draw_line_head(card, (x0, x1), (line.top, line.first), area.name, side);
             let ink = card.ink(0.4);
             card.icon(area.symbol, card.at(x0 + side / 2.0, line.first), side, ink);
-            let name = card.pen.fit_in(
-                Family::Sans,
-                area.name,
-                self.m.category() - side - 7.0,
-                small,
-            );
-            let at = card.at(x0 + side + 7.0, line.first);
-            card.write(&name, at, Align::Start, small, card.ink(0.55));
             for &(name, r) in &line.chips {
                 let up = lifted == Some(name);
                 let card = &mut card.faint(if up { LIFTED } else { 1.0 });
@@ -366,37 +438,40 @@ impl Settings {
         }
     }
 
-    /// The Spacer chip in `r`, a source a new spacer is dragged from: ringed
-    /// rather than filled, as nothing on the bar.
-    fn draw_source(&self, card: &mut Card, r: [Point; 2], lit: bool) {
+    /// The chip of spacer `kind` in `r`, a source a new spacer of that kind
+    /// is dragged from: ringed in its kind's colour rather than filled, as
+    /// nothing on the bar, faint but while the pointer is on it or its kind
+    /// is lit; its number on a tile tinted with that colour; its width drawn
+    /// to scale as the window shows it, in room for the widest; and how
+    /// many of it the bar holds, `count`.
+    fn draw_source(
+        &self,
+        card: &mut Card,
+        r: [Point; 2],
+        (kind, count): (usize, usize),
+        pointed: bool,
+    ) {
         let [a, b] = r;
         let middle = (a.y + b.y) / 2.0;
-        card.ring(r, [CHIP_R; 4], 1.0, card.ink(if lit { 0.3 } else { 0.15 }));
-        let tile = self.m.chip_tile();
+        let lit = pointed || self.lit_kind() == Some(kind);
+        let edge = kind_ink(card, kind, if lit { 1.0 } else { UNLIT });
+        card.ring(r, [CHIP_R; 4], 1.0, edge);
+        let (tile, small) = (self.m.chip_tile(), self.m.small());
         let tx = a.x + 4.0;
-        card.fill(
-            rect(tx, middle - tile / 2.0, tx + tile, middle + tile / 2.0),
-            6.0,
-            card.ink(0.06),
-        );
-        // The dimension line a spacer is drawn as, in small: no icon set
-        // draws one, and a symbol of tonish's would need a drawing in each.
-        let ink = card.ink(if lit { 0.85 } else { 0.6 });
-        let (c, half) = (tx + tile / 2.0, 5.5);
-        card.fill(
-            rect(c - half, middle - 0.6, c + half, middle + 0.6),
-            0.0,
-            ink,
-        );
-        for x in [c - half, c + half] {
-            card.fill(rect(x - 0.6, middle - 4.0, x + 0.6, middle + 4.0), 0.0, ink);
-        }
-        let ink = card.ink(if lit { 0.9 } else { 0.6 });
-        let title = crate::widgets::title(SPACER);
-        let small = self.m.small();
+        let t = rect(tx, middle - tile / 2.0, tx + tile, middle + tile / 2.0);
+        card.fill(t, 6.0, kind_ink(card, kind, 0.16));
+        let number = (kind + 1).to_string();
+        let at = card.at(tx + tile / 2.0, middle);
+        card.write(&number, at, Align::Middle, small, kind_ink(card, kind, 1.0));
+        let x = tx + tile + CHIP_SEP;
+        let w = self.m.to_scale(self.spacer_widths()[kind]);
+        let line = rect(x, middle - LINE / 2.0, x + w, middle + LINE / 2.0);
+        card.fill(line, LINE / 2.0, kind_ink(card, kind, 1.0));
+        let x = x + self.m.to_scale(Spacer::MOST) + COUNT_GAP;
+        let ink = card.ink(if count > 0 { 0.6 } else { 0.3 });
         card.write(
-            title,
-            card.at(tx + tile + 7.0, middle),
+            &counted(count),
+            card.at(x, middle),
             Align::Start,
             small,
             ink,
@@ -427,7 +502,7 @@ impl Settings {
     /// or the chip as drawn, ringed in the accent, where the pointer took
     /// it; and over it the marker of where it would go, which it would
     /// hide, held as it is over that gap.
-    pub(in crate::settings) fn draw_drag(&self, card: &mut Card, config: &Config) {
+    pub(in crate::settings) fn draw_drag(&self, card: &mut Card) {
         let Some(d) = self.dragging.as_ref().filter(|d| d.moved()) else {
             return;
         };
@@ -435,33 +510,55 @@ impl Settings {
             return;
         };
         let editor = self.editor(&p);
+        let kind = spacer_kind(&d.name);
         let (w, h, radius) = if d.chip {
-            let w = if d.from.is_none() && is_spacer(&d.name) {
-                editor.palette.spacer[1].x - editor.palette.spacer[0].x
-            } else {
-                self.chip_w(&d.name)
+            let w = match kind {
+                Some(_) if d.from.is_none() => self.source_w(),
+                _ => self.chip_w(&d.name),
             };
             (w, self.m.chip(), CHIP_R)
         } else {
-            let Some([a, b]) = d
-                .from
-                .and_then(|(k, i)| editor.parts[k].entries.get(i).copied())
+            let Some((part, [a, b])) = (d.from)
+                .and_then(|(k, i)| Some((&editor.parts[k], *editor.parts[k].entries.get(i)?)))
             else {
                 return;
             };
-            (b.x - a.x, b.y - a.y, ENTRY_R)
+            match kind {
+                // A row of its own, the part's width, whichever stretch of
+                // its row it was taken from.
+                Some(_) => {
+                    let w = part.r[1].x - part.r[0].x - 2.0 * self.m.entry_pad();
+                    (w, b.y - a.y, ROW_R)
+                }
+                None => (b.x - a.x, b.y - a.y, ENTRY_R),
+            }
         };
         let (x, y) = (d.now.0 - d.grab.0, d.now.1 - d.grab.1);
         let r = rect(x, y, x + w, y + h);
         card.fill(r, radius, card.pen.theme.surface.alpha(card.fade));
-        match (d.chip, is_spacer(&d.name)) {
-            (true, true) => self.draw_source(card, r, true),
-            (true, false) => self.draw_chip(card, r, &d.name, true),
-            (false, true) => {
-                card.fill(r, radius, card.ink(0.1));
-                self.draw_spacer(card, r, &spacer_width(config), (true, false, false));
+        match (d.chip, kind) {
+            (true, Some(kind)) => {
+                let count = spacer_counts(&self.lists)[kind];
+                self.draw_source(card, r, (kind, count), true);
             }
-            (false, false) => self.draw_widget(card, r, &d.name, true),
+            (true, None) => self.draw_chip(card, r, &d.name, true),
+            (false, Some(kind)) => {
+                card.fill(r, radius, card.ink(0.1));
+                let [a, b] = r;
+                let middle = (a.y + b.y) / 2.0;
+                draw_handle(card, a.x + 3.0, middle, self.m.handle(), 2);
+                let (number, start) = self.columns(a.x);
+                let length = self.m.to_scale(self.spacer_widths()[kind]);
+                let laid = Laid {
+                    line: (start, start + length),
+                    middle,
+                    number,
+                    row: (0, 0),
+                };
+                draw_kind_number(card, (number, middle), kind, 1.0, self.m.small() - 1.0);
+                draw_line(card, laid, kind, (1.0, false));
+            }
+            (false, None) => self.draw_widget(card, r, &d.name, true),
         }
         card.ring(r, [radius; 4], 1.5, card.accent(1.0));
         if let Some(m) = self.marker {
@@ -470,8 +567,8 @@ impl Settings {
         }
     }
 
-    /// The open picker, over the window: its heading, Spacer, and every
-    /// widget's chip, by area, as the palette has them.
+    /// The open picker, over the window: its heading, the spacers' chips,
+    /// and every widget's chip, by area, as the palette has them.
     pub(in crate::settings) fn draw_adding(&self, card: &mut Card, size: (f32, f32)) {
         let (Some(k), Some(s)) = (self.adding, self.adding_rect(size)) else {
             return;
@@ -489,17 +586,73 @@ impl Settings {
             label,
             card.ink(0.92),
         );
-        self.draw_source(card, laid.spacer, self.lit(Hit::PickSpacer));
-        self.draw_lines(card, &laid.lines, (x, b.x - self.m.inset()), Hit::Pick);
+        let across = (x, b.x - self.m.inset());
+        self.draw_spacers(card, &laid.spacers, across, Hit::PickSpacer);
+        self.draw_lines(card, &laid.lines, across, Hit::Pick);
     }
 }
 
-/// The spacers' width as `config` has it, as Spacer Width's slider writes
-/// it beside the slider.
-fn spacer_width(config: &Config) -> String {
-    match super::super::widgets::spacer::WIDTH.control {
-        Control::Slider(s) => s.show(config.spacer.width),
-        _ => format!("{} px", config.spacer.width),
+/// A `width` of spacer `kind`'s in words, as its slider writes it beside
+/// the slider, such as `16 px`.
+pub(super) fn in_words(kind: usize, width: f32) -> String {
+    match WIDTHS[kind].control {
+        Control::Slider(s) => s.show(width),
+        _ => format!("{width} px"),
+    }
+}
+
+/// How many spacers of a kind the bar holds, in words: `×9`, or
+/// [`UNUSED`] for none.
+pub(super) fn counted(n: usize) -> String {
+    if n == 0 {
+        UNUSED.to_owned()
+    } else {
+        format!("×{n}")
+    }
+}
+
+/// Spacer `kind`'s colour, at `alpha`: Spacer 1 the accent, Spacer 2 the
+/// second accent and Spacer 3 the alert colour, of the window's own theme,
+/// with the user's overrides. A kind keeps its colour by its number, so
+/// that the ruler, the legend, the parts and the chips agree on a kind
+/// before its spacers are numbered by width too.
+pub(super) fn kind_ink(card: &Card, kind: usize, alpha: f32) -> Rgba {
+    let theme = &card.pen.theme;
+    let colour = [theme.primary, theme.secondary, theme.alert][kind];
+    colour.alpha(alpha * card.fade)
+}
+
+/// Spacer `kind`'s number, from 1, its middle at `(x, middle)`, in its
+/// kind's colour at `alpha`, at text `size`.
+fn draw_kind_number(card: &mut Card, (x, middle): (f32, f32), kind: usize, alpha: f32, size: f32) {
+    let number = (kind + 1).to_string();
+    let ink = kind_ink(card, kind, alpha);
+    card.write(&number, card.at(x, middle), Align::Middle, size, ink);
+}
+
+/// Spacer `kind`'s line as laid out as `s`, in its kind's colour at
+/// `alpha`, with a halo round it where its kind is `lit`.
+fn draw_line(card: &mut Card, s: Laid, kind: usize, (alpha, lit): (f32, bool)) {
+    let ((x0, x1), middle) = (s.line, s.middle);
+    if lit {
+        let h = LINE / 2.0 + HALO;
+        let halo = rect(x0 - HALO, middle - h, x1 + HALO, middle + h);
+        card.fill(halo, h, kind_ink(card, kind, 0.18));
+    }
+    let r = rect(x0, middle - LINE / 2.0, x1, middle + LINE / 2.0);
+    card.fill(r, LINE / 2.0, kind_ink(card, kind, alpha));
+}
+
+/// A dimension line `w` long, its ticks `tick` high, its middle at
+/// `(c, middle)`, which marks the Spacers line as an area's symbol marks
+/// its line: no icon set draws one, and a symbol of tonish's would need a
+/// drawing in each.
+fn draw_bracket(card: &mut Card, (c, middle): (f32, f32), (w, tick): (f32, f32), ink: Rgba) {
+    let (x0, x1) = (c - w / 2.0, c + w / 2.0);
+    card.fill(rect(x0, middle - 0.5, x1, middle + 0.5), 0.0, ink);
+    for x in [x0, x1] {
+        let r = rect(x - 0.5, middle - tick / 2.0, x + 0.5, middle + tick / 2.0);
+        card.fill(r, 0.0, ink);
     }
 }
 
@@ -509,24 +662,22 @@ fn wrap(card: &mut Card, text: &str, width: f32, size: f32) -> Vec<String> {
     super::super::draw::wrap(card.pen, text, width, size)
 }
 
-/// The handle an entry is dragged by, six dots in two columns, `w` wide,
-/// from `x` across, its middle at `middle`.
-fn draw_handle(card: &mut Card, x: f32, middle: f32, w: f32) {
+/// The handle an entry is dragged by, dots in two columns, `w` wide, from
+/// `x` across, in `rows` rows round `middle`: a widget's three, and the two
+/// of a row of spacers, closer and smaller for its thin row.
+fn draw_handle(card: &mut Card, x: f32, middle: f32, w: f32, rows: usize) {
     let ink = card.ink(0.4);
-    for (dx, dy) in [
-        (0.29, -5.0),
-        (0.71, -5.0),
-        (0.29, 0.0),
-        (0.71, 0.0),
-        (0.29, 5.0),
-        (0.71, 5.0),
-    ] {
-        let center = card.at(x + dx * w, middle + dy);
-        card.scene.push(Circle {
-            center,
-            r: 1.4,
-            color: ink,
-        });
+    let (apart, r) = if rows > 2 { (5.0, 1.4) } else { (4.4, 1.1) };
+    for row in 0..rows {
+        let dy = (row as f32 - (rows - 1) as f32 / 2.0) * apart;
+        for dx in [0.29, 0.71] {
+            let center = card.at(x + dx * w, middle + dy);
+            card.scene.push(Circle {
+                center,
+                r,
+                color: ink,
+            });
+        }
     }
 }
 

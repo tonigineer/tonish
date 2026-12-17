@@ -1011,7 +1011,17 @@ pub fn read(path: &Path) -> Result<String, String> {
     for (part, widget) in retire_widgets(&mine)? {
         warn!(widget = %widget, part = %part, file = %path.display(), "a widget tonish no longer has is left out");
     }
+    for (setting, width) in Spacer::too_wide(|path| number(&mine, path)) {
+        warn_too_wide(&setting, width, path);
+    }
     Ok(text)
+}
+
+/// One message for the settings file and the changes files alike, which
+/// [`read`] and [`Changes::read`](crate::changes::Changes::read) give for
+/// each width [`Spacer::too_wide`] finds in them.
+pub fn warn_too_wide(setting: &str, width: f32, file: &Path) {
+    warn!(setting = %setting, width = ?width, widest = ?Spacer::MOST, file = %file.display(), "a spacer wider than the widest is read as the widest");
 }
 
 /// The chunk name that makes Luau's errors start with the file's path.

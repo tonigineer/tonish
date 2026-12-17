@@ -1,7 +1,7 @@
 //! The Bar area's editor of the bar's widgets: its three parts as lists,
 //! a widget dragged within a part, to another or onto the palette of every
-//! widget, a part's + and its picker, a spacer's sheet; Part of the Bar on
-//! each widget's part; and the widgets' own settings.
+//! widget, a part's + and its picker, the spacers' ruler, lines and chips;
+//! Part of the Bar on each widget's part; and the widgets' own settings.
 
 use std::time::Duration;
 
@@ -12,8 +12,9 @@ use crate::config::{
     TerminalSize, TimeLeft, UpdateEnd, UpdateRun,
 };
 use crate::icons::symbols::Symbol;
+use crate::settings::arrange::ROWS;
 use crate::theme::Theme;
-use crate::widgets::{KINDS, SPACER};
+use crate::widgets::{KINDS, SPACER, SPACERS, is_spacer};
 
 /// The settings on the Bar's widgets, with the widgets as `config` has
 /// them, in a window `size` large, and the editor's row: drawn once, as
@@ -86,8 +87,8 @@ fn clicked(s: &mut Settings, config: &Config, at: (f32, f32)) -> (Response, Resp
     (pressed, s.release(config))
 }
 
-/// `config` with the bar's parts as `change` sets them, as the shell
-/// applies a change, which sets nothing else.
+/// `config` with the bar's parts and the spacers' widths as `change` sets
+/// them, as the shell applies a change, which sets nothing else.
 fn applied(config: &Config, change: &Response) -> Config {
     let Response::Change(change) = change else {
         panic!("no change: {change:?}");
@@ -98,7 +99,10 @@ fn applied(config: &Config, change: &Response) -> Config {
             ("widgets.left", Value::List(l)) => config.widgets.left = l.clone(),
             ("widgets.center", Value::List(l)) => config.widgets.center = l.clone(),
             ("widgets.right", Value::List(l)) => config.widgets.right = l.clone(),
-            other => panic!("not of the lists: {other:?}"),
+            ("spacer.width", Value::Number(w)) => config.spacer.width = *w,
+            ("spacer2.width", Value::Number(w)) => config.spacer2.width = *w,
+            ("spacer3.width", Value::Number(w)) => config.spacer3.width = *w,
+            other => panic!("not of the lists or the spacers: {other:?}"),
         }
     }
     config
@@ -117,11 +121,11 @@ fn bar(left: &[&str], center: &[&str], right: &[&str]) -> Config {
     config
 }
 
-/// Every widget but the spacer on the bar, the first six on the left, the
+/// Every widget but the spacers on the bar, the first six on the left, the
 /// next five in the middle and the rest on the right.
 fn every_widget() -> Config {
     let all: Vec<&str> = (KINDS.iter().map(|k| k.name))
-        .filter(|&n| n != SPACER)
+        .filter(|&n| !is_spacer(n))
         .collect();
     bar(&all[..6], &all[6..11], &all[11..])
 }
@@ -340,10 +344,15 @@ fn the_cursor_grabs_over_an_entry_and_holds_while_dragging() {
         cursor(&s, amid(chip_of(&s, &p, "gpu"))),
         engine::Cursor::Grab
     );
-    assert_eq!(
-        cursor(&s, amid(editor.palette.spacer)),
-        engine::Cursor::Grab
-    );
+    for r in editor
+        .palette
+        .spacers
+        .chips
+        .iter()
+        .chain(&editor.ruler.flags)
+    {
+        assert_eq!(cursor(&s, amid(*r)), engine::Cursor::Grab);
+    }
     assert_eq!(
         cursor(&s, amid(editor.parts[0].add)),
         engine::Cursor::Pointer
@@ -361,6 +370,11 @@ fn the_cursor_grabs_over_an_entry_and_holds_while_dragging() {
     assert_eq!(s.release(&config), Response::Redraw);
     assert_eq!((s.area().name, s.part().name), ("Bar", "Bar"));
     assert_eq!(cursor(&s, clock), engine::Cursor::Grab);
+    // A flag held, wherever the pointer goes.
+    s.press(amid(editor.ruler.flags[0]), full, &config, SCREEN, &none());
+    assert_eq!(cursor(&s, (5.0, 5.0)), engine::Cursor::Grabbing);
+    s.release(&config);
+    assert!(!s.holding());
 }
 
 // ── The parts ────────────────────────────────────────────────────────────────
@@ -433,7 +447,7 @@ fn a_row_is_its_widget_s_icon_on_a_tile_and_its_title() {
         for (i, &[a, b]) in part.entries.iter().enumerate() {
             let kind = KINDS.iter().find(|w| w.name == s.lists[k][i]).unwrap();
             let start = rect(a.x, a.y, a.x + m().handle() + 9.0 + m().tile() + 6.0, b.y);
-            let symbol = kind.symbol.expect("every widget but the spacer has one");
+            let symbol = kind.symbol.expect("every widget but the spacers has one");
             assert_eq!(icons_in(&icons, start), [symbol], "{}", kind.name);
             assert_eq!(icons_in(&icons, [a, b]), [symbol], "{}", kind.name);
             if let Some(at) = written(&scene, kind.title, m().label()) {
@@ -443,7 +457,7 @@ fn a_row_is_its_widget_s_icon_on_a_tile_and_its_title() {
             rows += 1;
         }
     }
-    assert_eq!(rows, KINDS.len() - 1);
+    assert_eq!(rows, KINDS.len() - SPACERS.len());
 }
 
 /// A row lights under the pointer, with the handle it is dragged by, six
@@ -487,32 +501,47 @@ fn the_handle_and_the_arrow_show_only_on_the_row_under_the_pointer() {
     }
 }
 
-/// Two lines with the spacers' width between them, as Spacer Width's
-/// slider writes it; and the cross that removes it only while the pointer
+/// A thin line in its kind's colour, 3 high and as long as its width drawn
+/// to scale, with its number where a widget's icon stands; its number and
+/// width in words, and the cross that removes it, only while the pointer
 /// is on it, though a press there removes it whatever the pointer did.
 #[test]
-fn a_spacer_is_its_width_between_two_lines() {
-    let mut config = bar(&["os", SPACER], &[], &["clock"]);
+fn a_spacer_is_a_line_as_long_as_its_width_in_its_kind_s_colour() {
+    let mut config = bar(&["os", SPACER, "launcher", "spacer2"], &[], &["clock"]);
     config.spacer.width = 40.0;
+    let theme = Theme::builtin();
     let (mut s, p) = lists(&config);
-    let r @ [a, b] = entry_of(&s, &p, 0, SPACER);
     let (scene, icons) = drawn_at(&mut s, &config, None);
-    let width = with_pen(|pen| pen.width("40 px", m().small() - 0.5));
-    if let Some(at) = written(&scene, "40 px", m().small() - 0.5) {
-        assert!(in_box(&at, r), "{at:?}");
-        let [t0, t1] = at[0];
-        let lines: Vec<_> = (scene.shapes.iter())
+    let kinds = [
+        (SPACER, 40.0, theme.primary),
+        ("spacer2", 24.0, theme.secondary),
+    ];
+    for (name, width, colour) in kinds {
+        let r = entry_of(&s, &p, 0, name);
+        let [c, d] = (scene.shapes.iter())
+            .filter(|sh| sh.color() == colour)
             .map(|sh| sh.bounds())
-            .filter(|&[c, d]| d.y - c.y <= 1.5 && d.x - c.x > 10.0 && in_box(&[[c, d]], r))
-            .collect();
-        assert!(
-            lines.iter().any(|[_, d]| d.x < t0.x),
-            "a line before {width}"
-        );
-        assert!(lines.iter().any(|[c, _]| c.x > t1.x), "a line after");
+            .find(|&b @ [c, d]| in_box(&[b], r) && d.y - c.y < 3.5)
+            .unwrap_or_else(|| panic!("no line of {name}"));
+        assert!((d.y - c.y - 3.0).abs() < 0.01, "{name}: {c:?} {d:?}");
+        assert!((d.x - c.x - m().to_scale(width)).abs() < 0.01, "{name}");
+        let number = &(1 + usize::from(name != SPACER)).to_string();
+        if let Some(at) = written(&scene, number, m().small() - 1.0) {
+            let before = rect(r[0].x, r[0].y - 4.0, c.x, r[1].y + 4.0);
+            assert!(in_box(&at, before), "{name}'s number: {at:?}");
+        }
+        assert!(!icons_in(&icons, r).contains(&Symbol::Close), "{name}");
     }
-    assert!(!icons_in(&icons, r).contains(&Symbol::Close));
-    let (_, icons) = drawn_at(&mut s, &config, Some(on(r)));
+    let said = "1 · 40 px";
+    if let Some(at) = written(&scene, said, m().small()) {
+        assert!(at.is_empty(), "{at:?}");
+    }
+    let r @ [a, b] = entry_of(&s, &p, 0, SPACER);
+    let (scene, icons) = drawn_at(&mut s, &config, Some(on(r)));
+    if let Some(at) = written(&scene, said, m().small()) {
+        assert_eq!(at.len(), 1, "{at:?}");
+        assert!(at[0][0].x > a.x && at[0][1].x < b.x, "{at:?} in {r:?}");
+    }
     assert_eq!(icons_in(&icons, r), [Symbol::Close]);
     let cross = amid(Settings::cross(r));
     assert!(cross.0 > a.x && cross.0 < b.x);
@@ -521,12 +550,16 @@ fn a_spacer_is_its_width_between_two_lines() {
 }
 
 /// Side by side with the palette under them in the column, and each under
-/// the one before in a narrow window: every entry in its part, every part
-/// in the row, the palette's chips in the palette, and nothing over
-/// another.
+/// the one before in a narrow window: the ruler over the parts, every entry
+/// in its part, a run of spacers too, every part in the row, the palette's
+/// chips in the palette, and nothing over another.
 #[test]
 fn every_entry_lies_in_its_list_and_the_lists_apart_whatever_the_window_s_width() {
-    let config = bar(&["os", "launcher", SPACER], &[], &["clock", "power"]);
+    let config = bar(
+        &["os", "launcher", SPACER, "spacer2", "spacer3"],
+        &[],
+        &["clock", "power"],
+    );
     for (size, across) in [
         ((3840.0, 2160.0), 3),
         (SCREEN, 3),
@@ -539,7 +572,7 @@ fn every_entry_lies_in_its_list_and_the_lists_apart_whatever_the_window_s_width(
         let [g0, g1] = p.group;
         let palette = editor.palette.r;
         let boxes: Vec<_> = (editor.parts.iter().map(|part| part.r))
-            .chain([palette])
+            .chain([palette, editor.ruler.r])
             .collect();
         let lefts: std::collections::BTreeSet<_> = boxes.iter().map(|b| b[0].x as i32).collect();
         assert_eq!(lefts.len(), across, "{size:?}");
@@ -563,9 +596,15 @@ fn every_entry_lies_in_its_list_and_the_lists_apart_whatever_the_window_s_width(
             for &r in inner {
                 assert!(in_box(&[r], part.r), "{size:?}: {r:?} in part {k}");
             }
+            for (i, &[a, b]) in part.entries.iter().enumerate() {
+                for &[c, d] in &part.entries[i + 1..] {
+                    let apart = b.x <= c.x || d.x <= a.x || b.y <= c.y || d.y <= a.y;
+                    assert!(apart, "{size:?}: entry {i} of part {k} over another");
+                }
+            }
         }
         let chips = (editor.palette.lines.iter()).flat_map(|line| line.chips.iter().map(|c| c.1));
-        for r in chips.chain([editor.palette.spacer]) {
+        for r in chips.chain(editor.palette.spacers.chips) {
             assert!(in_box(&[r], palette), "{size:?}: {r:?} in the palette");
         }
     }
@@ -573,7 +612,7 @@ fn every_entry_lies_in_its_list_and_the_lists_apart_whatever_the_window_s_width(
 
 // ── The palette ──────────────────────────────────────────────────────────────
 
-/// Every widget but the spacer once, on the line of the area its settings
+/// Every widget but the spacers once, on the line of the area its settings
 /// are in, the areas in the sidebar's order and the widgets in that of
 /// their area's tabs: the brightness under Screens, where its part is.
 #[test]
@@ -595,7 +634,7 @@ fn the_palette_holds_every_widget_under_the_area_of_its_settings() {
         seen.extend(line.chips.iter().map(|&(name, _)| name));
     }
     let mut every: Vec<_> = (KINDS.iter().map(|k| k.name))
-        .filter(|&n| n != SPACER)
+        .filter(|&n| !is_spacer(n))
         .collect();
     seen.sort_unstable();
     every.sort_unstable();
@@ -705,8 +744,8 @@ fn a_widget_dragged_from_the_palette_goes_where_it_is_dropped() {
 fn the_palette_s_spacer_adds_one_where_it_is_dropped_and_nowhere_else() {
     let config = bar(&["os", "launcher"], &[], &["clock"]);
     let (mut s, p) = lists(&config);
-    let spacer = amid(s.editor(&p).palette.spacer);
-    assert_eq!(s.hit(spacer, SCREEN, &none()), Some(Hit::PaletteSpacer));
+    let spacer = amid(s.editor(&p).palette.spacers.chips[0]);
+    assert_eq!(s.hit(spacer, SCREEN, &none()), Some(Hit::PaletteSpacer(0)));
     let os = entry_of(&s, &p, 0, "os");
     let between = (amid(os).0, os[1].y + m().entry_gap() / 2.0);
     let after = applied(&config, &dragged(&mut s, &config, spacer, between));
@@ -750,10 +789,16 @@ fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
     larger.font.size = 19.5;
     for (name, r) in rows.collect::<Vec<_>>().into_iter().chain(chips) {
         let (mut s, _) = lists(&config);
-        let at = amid(r);
+        // With every widget on the bar, the editor runs past the window's
+        // foot, and the page scrolls a row there into sight first.
+        let below = (r[1].y - s.view(SCREEN)[1].y).max(0.0);
+        let at = s.scrolled().at + below;
+        *s.scrolled_mut() = still(at);
+        let at = (amid(r).0, amid(r).1 - below);
         assert_eq!(
             clicked(&mut s, &config, at),
-            (Response::Redraw, Response::Redraw)
+            (Response::Redraw, Response::Redraw),
+            "{name} at {at:?}"
         );
         assert_eq!(s.part().widget, Some(name.as_str()), "{name}");
         let place = (s.part().groups.iter().flat_map(|g| g.rows))
@@ -776,8 +821,8 @@ fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
     }
     assert_eq!(
         clicked_on,
-        2 * (KINDS.len() - 1),
-        "every widget but the spacer, twice"
+        2 * (KINDS.len() - SPACERS.len()),
+        "every widget but the spacers, twice"
     );
 }
 
@@ -829,8 +874,8 @@ fn a_part_s_plus_opens_the_picker_under_it() {
         assert!(along.abs() < 0.01, "part {k}: {along}");
         let laid = s.laid_adding(sheet);
         assert_eq!(
-            s.hit(amid(laid.spacer), SCREEN, &none()),
-            Some(Hit::PickSpacer)
+            s.hit(amid(laid.spacers.chips[0]), SCREEN, &none()),
+            Some(Hit::PickSpacer(0))
         );
         assert_eq!(
             s.hit(pick_of(&s, sheet, "gpu"), SCREEN, &none()),
@@ -844,7 +889,7 @@ fn a_part_s_plus_opens_the_picker_under_it() {
             "the rest takes none"
         );
         let chips: usize = laid.lines.iter().map(|line| line.chips.len()).sum();
-        assert_eq!(chips, KINDS.len() - 1);
+        assert_eq!(chips, KINDS.len() - SPACERS.len());
         let (scene, _) = drawn_at(&mut s, &config, None);
         let said = format!("Add to {}", ["Left", "Center", "Right"][k]);
         if let Some(at) = written(&scene, &said, m().label()) {
@@ -892,7 +937,7 @@ fn spacer_in_the_picker_adds_one_at_the_part_s_end() {
     let config = Config::default();
     let (mut s, p) = lists(&config);
     let sheet = picking(&mut s, &p, &config, 2);
-    let at = amid(s.laid_adding(sheet).spacer);
+    let at = amid(s.laid_adding(sheet).spacers.chips[0]);
     let after = applied(
         &config,
         &s.press(at, window(SCREEN), &config, SCREEN, &none()),
@@ -934,7 +979,7 @@ fn a_spacer_is_added_and_removed_in_its_part() {
     let config = Config::default();
     let (mut s, p) = lists(&config);
     let sheet = picking(&mut s, &p, &config, 1);
-    let at = amid(s.laid_adding(sheet).spacer);
+    let at = amid(s.laid_adding(sheet).spacers.chips[0]);
     let added = applied(
         &config,
         &s.press(at, window(SCREEN), &config, SCREEN, &none()),
@@ -950,122 +995,446 @@ fn a_spacer_is_added_and_removed_in_its_part() {
     assert_eq!(s.hit(amid(clock), SCREEN, &none()), Some(Hit::Entry(2, 0)));
 }
 
-// ── A spacer's sheet ─────────────────────────────────────────────────────────
+// ── The spacers ─────────────────────────────────────────────────────────────
 
-/// Spacer `i` of part `k`'s sheet opened by a click on it.
-fn spacer_sheet(s: &mut Settings, p: &Placed, config: &Config, k: usize, i: usize) -> [Point; 2] {
-    let r = s.editor(p).parts[k].entries[i];
-    assert_eq!(
-        clicked(s, config, on(r)),
-        (Response::Redraw, Response::Redraw)
-    );
-    assert_eq!(s.spacer_sheet, Some((k, i)));
-    s.sheet(SCREEN)
+/// How far along the ruler's track a pixel of width takes a flag.
+fn step(s: &Settings, p: &Placed) -> f32 {
+    let (t0, t1) = s.editor(p).ruler.track;
+    (t1 - t0) / 40.0
 }
 
-/// Under the spacer, or over it where there is more room: Spacer Width as
-/// the row it is anywhere, what the sheet says, and Remove.
-#[test]
-fn a_click_on_a_spacer_opens_its_width_and_remove() {
-    let config = bar(&["os", SPACER], &[], &["clock"]);
-    let (mut s, p) = lists(&config);
-    assert!(
-        s.placed(SCREEN, "spacer.width").is_none(),
-        "not in the part"
-    );
-    let r = entry_of(&s, &p, 0, SPACER);
-    let sheet @ [s0, s1] = spacer_sheet(&mut s, &p, &config, 0, 1);
-    assert!(s.sheet_open());
-    assert!(s0.y >= r[1].y || s1.y <= r[0].y, "beside the spacer");
-    let width = s.placed(SCREEN, "spacer.width").expect("in the sheet");
-    assert_eq!(width.group, sheet);
-    let slider = targets(&width);
-    assert!(!slider.is_empty());
-    for (hit, t) in slider {
-        assert_eq!(hit, Hit::Slider("spacer.width"));
-        assert!(in_box(&[t], sheet));
-        assert_eq!(s.hit(amid(t), SCREEN, &none()), Some(hit));
-    }
-    let laid = s.laid_spacer_sheet(sheet).unwrap();
-    assert!(in_box(&[laid.remove], sheet));
-    assert_eq!(
-        s.hit(amid(laid.remove), SCREEN, &none()),
-        Some(Hit::RemoveSpacer(0, 1))
-    );
-    let (scene, _) = drawn_at(&mut s, &config, None);
-    let said = "Every spacer is this wide.";
-    if let Some(at) = written_in(&scene, crate::fonts::Family::Light, said, m().small()) {
-        assert!(in_box(&at, sheet), "{said}");
-    }
-    if let Some(at) = written(&scene, "Remove", m().small()) {
-        assert!(in_box(&at, laid.remove));
-    }
-    // A press beside it closes it, and does nothing else.
-    let os = on(entry_of(&s, &p, 0, "os"));
-    assert_eq!(
-        s.press(os, window(SCREEN), &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    assert!(s.spacer_sheet.is_none() && !s.holding());
-    assert!(s.placed(SCREEN, "spacer.width").is_none());
+/// The settings with the spacers' widths as `widths`.
+fn widths(mut config: Config, [a, b, c]: [f32; 3]) -> Config {
+    config.spacer.width = a;
+    config.spacer2.width = b;
+    config.spacer3.width = c;
+    config
 }
 
-/// Held, it shows the width under the pointer; let go, it sets
-/// `spacer.width`, and the sheet stays open; its arrow drops what the
-/// window set.
+/// The user's bar when the ruler came: nine of Spacer 1, at 29, among the
+/// widgets of all three parts, and Spacer 2, at 21, and Spacer 3, at 32,
+/// unused, which puts the kinds out of order.
+fn out_of_order() -> Config {
+    let config = bar(
+        &["os", SPACER, "launcher", SPACER, SPACER],
+        &[SPACER, "clock", SPACER],
+        &[SPACER, "sound", SPACER, "power", SPACER, SPACER],
+    );
+    widths(config, [29.0, 21.0, 32.0])
+}
+
+/// `list` with every Spacer 1 named `to`.
+fn renamed(list: &[String], to: &str) -> Vec<String> {
+    (list.iter())
+        .map(|n| {
+            if n == SPACER {
+                to.to_owned()
+            } else {
+                n.clone()
+            }
+        })
+        .collect()
+}
+
+/// Whether `scene` fills a box inside `r` in `colour`.
+fn filled_in(scene: &Scene, colour: renderer::Rgba, r: [Point; 2]) -> bool {
+    (scene.shapes.iter()).any(|sh| sh.color() == colour && in_box(&[sh.bounds()], r))
+}
+
+/// Over the parts and across their room, with a flag for each kind where
+/// its width is, filled in its kind's colour and numbered; beside the
+/// track, where the window has the room, a legend of the kinds.
 #[test]
-fn the_spacer_s_width_is_held_and_let_go_as_any_slider() {
-    let config = bar(&["os", SPACER], &[], &["clock"]);
+fn the_ruler_stands_over_the_parts_with_a_flag_at_each_kind_s_width() {
+    let config = Config::default();
+    let theme = Theme::builtin();
+    let colours = [theme.primary, theme.secondary, theme.alert];
+    for (size, legend) in [(SCREEN, true), (FLOATING, true), (NARROW, false)] {
+        let (mut s, p) = editor_in(&config, size);
+        let editor = s.editor(&p);
+        let ruler = &editor.ruler;
+        let [r0, r1] = ruler.r;
+        let parts = &editor.parts;
+        assert!(parts.iter().all(|part| part.r[0].y >= r1.y), "{size:?}");
+        let end = parts
+            .iter()
+            .map(|part| part.r[1].x)
+            .fold(f32::MIN, f32::max);
+        assert_eq!(r0.x, parts[0].r[0].x, "{size:?}");
+        assert!((r1.x - end).abs() < 0.01, "{size:?}: {r1:?} to {end}");
+        let (t0, t1) = ruler.track;
+        assert!(t0 > r0.x && t1 <= r1.x, "{size:?}");
+        let step = step(&s, &p);
+        let (scene, _) = drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
+        for (k, width) in [16.0, 24.0, 32.0].into_iter().enumerate() {
+            let stem = t0 + width * step;
+            assert!((ruler.stems[k] - stem).abs() < 0.01, "{size:?}: {k}");
+            let flag = ruler.flags[k];
+            assert!(in_box(&[flag], ruler.r), "{size:?}: {k}");
+            assert_eq!(s.hit(amid(flag), size, &none()), Some(Hit::Ruler(k)));
+            assert!(filled_in(&scene, colours[k], flag), "{size:?}: {k}");
+            let number = &(k + 1).to_string();
+            if let Some(at) = written(&scene, number, m().small() - 2.0) {
+                assert!(at.iter().any(|&b| inside(b, flag)), "{size:?}: {k}");
+            }
+        }
+        if let Some(at) = written(&scene, "16 px", m().small()) {
+            let beside = at.iter().any(|&b| b[0].x > t1 && inside(b, ruler.r));
+            assert_eq!(beside, legend, "{size:?}: {at:?}");
+        }
+    }
+}
+
+/// Held, it shows the width under the pointer, a pixel for every step the
+/// pointer moves, and the settings keep theirs; let go, it sets its kind's
+/// width, and nothing else.
+#[test]
+fn a_flag_dragged_sets_its_kind_s_width_when_let_go() {
+    let config = Config::default();
     let (mut s, p) = lists(&config);
-    let sheet = spacer_sheet(&mut s, &p, &config, 0, 1);
-    let width = s.placed(SCREEN, "spacer.width").unwrap();
+    let ruler = s.editor(&p).ruler;
+    let step = step(&s, &p);
+    let at = amid(ruler.flags[1]);
     let full = window(SCREEN);
-    let end = (width.track.1, width.middle);
     assert_eq!(
-        s.press(end, full, &config, SCREEN, &none()),
+        s.press(at, full, &config, SCREEN, &none()),
         Response::Redraw
     );
     assert!(s.holding());
-    assert_eq!(s.held.map(|(_, _, v)| v), Some(400.0));
+    assert_eq!(s.spacer_widths(), [16.0, 24.0, 32.0], "a press moves none");
+    assert!(s.drag((at.0 - 3.0 * step, at.1 + 6.0), full));
     let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-    if let Some(at) = written(&scene, "400 px", m().small()) {
-        assert!(in_box(&at, sheet), "the width held, in the sheet");
+    assert_eq!(s.spacer_widths(), [16.0, 21.0, 32.0]);
+    assert_eq!(s.spacers, [16.0, 24.0, 32.0], "the settings' until let go");
+    if let Some(at) = written(&scene, "21 px", m().small()) {
+        assert!(at.iter().any(|&b| inside(b, ruler.r)), "{at:?}");
     }
-    assert!(s.drag((width.track.0 - 50.0, width.middle), full));
+    let lists = s.lists.clone();
     assert_eq!(
         s.release(&config),
-        Response::Change(vec![("spacer.width", Value::Number(1.0))])
+        Response::Change(vec![("spacer2.width", Value::Number(21.0))])
     );
-    assert_eq!(s.spacer_sheet, Some((0, 1)), "it stays open");
-    let mut set = Changes::default();
-    set.set("spacer.width", Value::Number(1.0));
-    let arrow = amid(dot_rect(&width));
-    assert!(in_box(&[[Point::new(arrow.0, arrow.1); 2]], sheet));
-    assert_eq!(s.hit(arrow, SCREEN, &set), Some(Hit::Unset("spacer.width")));
+    assert_eq!(s.lists, lists);
+    assert!(!s.holding());
+}
+
+/// As the window closes, which may come before the button goes up.
+#[test]
+fn a_flag_held_as_the_window_closes_is_let_go() {
+    let config = Config::default();
+    let (mut s, p) = lists(&config);
+    let at = amid(s.editor(&p).ruler.flags[1]);
+    let full = window(SCREEN);
+    s.press(at, full, &config, SCREEN, &none());
+    assert!(s.drag((at.0 - 3.0 * step(&s, &p), at.1), full));
+    s.cancel();
+    assert!(!s.holding());
+    assert_eq!(s.spacer_widths(), [16.0, 24.0, 32.0]);
+    assert_eq!(s.release(&config), Response::Nothing);
+}
+
+/// Spacer 1 is never wider than Spacer 2, nor 2 than 3, and none is
+/// narrower than a pixel or wider than 40.
+#[test]
+fn a_flag_stops_at_its_neighbours() {
+    let config = Config::default();
+    for (k, by, width) in [
+        (0, 1000.0, 24.0),
+        (2, 1000.0, 40.0),
+        (0, -1000.0, 1.0),
+        (1, -1000.0, 16.0),
+    ] {
+        let (mut s, p) = lists(&config);
+        let at = amid(s.editor(&p).ruler.flags[k]);
+        assert_eq!(
+            dragged(&mut s, &config, at, (at.0 + by, at.1)),
+            Response::Change(vec![(ROWS[k], Value::Number(width))]),
+            "{k} by {by}"
+        );
+    }
+}
+
+/// Flags of one width stand side by side, the lower number first; dragged
+/// to the left the stack gives its first kind, and to the right its last,
+/// and Spacer 2 moves once Spacer 1 has gone.
+#[test]
+fn flags_of_the_same_width_part_by_the_way_they_are_dragged() {
+    let config = widths(Config::default(), [20.0; 3]);
+    for (by, kind, width) in [(-2.0, 0, 18.0), (2.0, 2, 22.0)] {
+        let (mut s, p) = lists(&config);
+        let flags = s.editor(&p).ruler.flags;
+        for k in 0..2 {
+            assert!(
+                (flags[k][1].x - flags[k + 1][0].x).abs() < 0.01,
+                "{flags:?}"
+            );
+        }
+        let at = amid(flags[1]);
+        assert_eq!(s.hit(at, SCREEN, &none()), Some(Hit::Ruler(1)));
+        let to = (at.0 + by * step(&s, &p), at.1);
+        assert_eq!(
+            dragged(&mut s, &config, at, to),
+            Response::Change(vec![(ROWS[kind], Value::Number(width))]),
+            "by {by}"
+        );
+    }
+    let config = widths(Config::default(), [10.0, 20.0, 20.0]);
+    let (mut s, p) = lists(&config);
+    let at = amid(s.editor(&p).ruler.flags[1]);
+    let to = (at.0 - 2.0 * step(&s, &p), at.1);
     assert_eq!(
-        s.press(arrow, full, &config, SCREEN, &set),
-        Response::Unset(vec!["spacer.width"])
+        dragged(&mut s, &config, at, to),
+        Response::Change(vec![("spacer2.width", Value::Number(18.0))])
     );
 }
 
-/// Remove takes that spacer away, not another, and closes the sheet; a
-/// spacer taken away elsewhere closes its sheet too.
+/// The ruler says so, and the first press on a flag renames every spacer
+/// after its kind's place by width, in one change with the three widths,
+/// so that each keeps its width on the bar; the flag pressed is then held
+/// under its new number. Once in order, a press sorts nothing.
 #[test]
-fn remove_in_the_spacer_s_sheet_removes_that_spacer_and_closes_it() {
-    let config = bar(&["os", SPACER, "launcher", SPACER], &[], &["clock"]);
+fn the_first_press_on_kinds_out_of_order_sorts_them_once() {
+    let config = out_of_order();
     let (mut s, p) = lists(&config);
-    let sheet = spacer_sheet(&mut s, &p, &config, 0, 3);
-    let remove = amid(s.laid_spacer_sheet(sheet).unwrap().remove);
-    let after = applied(
-        &config,
-        &s.press(remove, window(SCREEN), &config, SCREEN, &none()),
+    let ruler = s.editor(&p).ruler;
+    let (scene, _) = drawn_at(&mut s, &config, None);
+    if let Some(at) = written(&scene, "out of order", m().small()) {
+        assert!(at.iter().any(|&b| inside(b, ruler.r)), "{at:?}");
+    }
+    let full = window(SCREEN);
+    let at = amid(ruler.flags[0]);
+    s.hover(Some(at), full, &none());
+    let change = s.press(at, full, &config, SCREEN, &none());
+    let list = |l: &[String]| Value::List(renamed(l, "spacer2"));
+    assert_eq!(
+        change,
+        Response::Change(vec![
+            ("widgets.left", list(&config.widgets.left)),
+            ("widgets.center", list(&config.widgets.center)),
+            ("widgets.right", list(&config.widgets.right)),
+            ("spacer.width", Value::Number(21.0)),
+            ("spacer2.width", Value::Number(29.0)),
+            ("spacer3.width", Value::Number(32.0)),
+        ])
     );
-    assert_eq!(after.widgets.left, names(&["os", SPACER, "launcher"]));
-    assert!(s.spacer_sheet.is_none());
+    assert_eq!(s.lit_kind(), Some(1), "Spacer 2's flag held");
+    assert_eq!(s.spacer_widths(), [21.0, 29.0, 32.0]);
+    assert_eq!(s.release(&config), Response::Redraw);
+    assert_eq!(
+        s.lit_kind(),
+        Some(1),
+        "under the pointer, which has not moved"
+    );
+    let sorted = applied(&config, &change);
+    let (mut s, p) = lists(&sorted);
+    let (scene, _) = drawn_at(&mut s, &sorted, None);
+    if let Some(at) = written(&scene, "out of order", m().small()) {
+        assert!(at.is_empty(), "{at:?}");
+    }
+    let said = written_in(
+        &scene,
+        crate::fonts::Family::Light,
+        "narrowest first",
+        m().small(),
+    );
+    if let Some(at) = said {
+        assert!(!at.is_empty());
+    }
+    let flag = amid(s.editor(&p).ruler.flags[1]);
+    assert_eq!(
+        s.press(flag, full, &sorted, SCREEN, &none()),
+        Response::Redraw
+    );
+}
+
+#[test]
+fn the_editor_s_arrow_drops_the_widths_with_the_lists() {
+    let config = Config::default();
     let (mut s, p) = lists(&config);
-    spacer_sheet(&mut s, &p, &config, 0, 3);
-    s.take(&after);
-    assert!(s.spacer_sheet.is_none(), "its spacer is gone");
+    let mut set = Changes::default();
+    set.set("spacer2.width", Value::Number(20.0));
+    let arrow = amid(dot_rect(&p));
+    assert_eq!(s.hit(arrow, SCREEN, &set), Some(Hit::Unset("widgets")));
+    assert_eq!(
+        s.press(arrow, window(SCREEN), &config, SCREEN, &set),
+        Response::Unset(vec![
+            "widgets.left",
+            "widgets.center",
+            "widgets.right",
+            "spacer.width",
+            "spacer2.width",
+            "spacer3.width",
+        ])
+    );
+}
+
+/// Spacers side by side in a list share a row, in the list's order, each
+/// found by a press on its own stretch of it, and the cross is the row's
+/// last spacer's; a row with no room for the next line goes on under it.
+#[test]
+fn spacers_side_by_side_share_a_row() {
+    let config = bar(
+        &["os", SPACER, "spacer2", "spacer3", "launcher"],
+        &[],
+        &["clock"],
+    );
+    let (s, p) = lists(&config);
+    let part = &s.editor(&p).parts[0];
+    let row = &part.entries[1..4];
+    for w in row.windows(2) {
+        assert_eq!((w[0][0].y, w[0][1].y), (w[1][0].y, w[1][1].y), "one row");
+        assert!((w[0][1].x - w[1][0].x).abs() < 0.01, "side by side: {w:?}");
+    }
+    assert!(row[0][0].y > part.entries[0][1].y);
+    assert!(part.entries[4][0].y > row[0][1].y);
+    for i in 1..4 {
+        let laid = part.spacers[i].unwrap();
+        assert_eq!(laid.row, (1, 3));
+        let on_line = ((laid.line.0 + laid.line.1) / 2.0, laid.middle);
+        assert_eq!(s.hit(on_line, SCREEN, &none()), Some(Hit::Entry(0, i)));
+        let cross = amid(Settings::cross(part.entries[i]));
+        let removes = s.hit(cross, SCREEN, &none()) == Some(Hit::RemoveSpacer(0, i));
+        assert_eq!(removes, i == 3, "{i}");
+    }
+    let many = [&["os"][..], &["spacer3"; 16]].concat();
+    let config = widths(bar(&many, &[], &[]), [16.0, 24.0, 40.0]);
+    for size in [SCREEN, NARROW] {
+        let (s, p) = editor_in(&config, size);
+        let part = &s.editor(&p).parts[0];
+        let laid: Vec<_> = part.spacers[1..].iter().map(|l| l.unwrap()).collect();
+        let rows: std::collections::BTreeSet<_> = laid.iter().map(|l| l.row).collect();
+        assert!(rows.len() > 1, "{size:?}: {rows:?}");
+        for w in laid.windows(2) {
+            let under = w[1].middle > w[0].middle && w[1].row.0 > w[0].row.1;
+            assert!(under || w[1].line.0 > w[0].line.1, "{size:?}: {w:?}");
+        }
+        for l in &laid {
+            let cross = Settings::cross(part.entries[l.row.1]);
+            assert!(l.line.1 < cross[0].x, "{size:?}: {l:?} short of the cross");
+        }
+    }
+}
+
+/// Its kind lights on the ruler and on the parts, its lines at full and
+/// every other kind's faint, and nothing opens; a second click on one of
+/// that kind, Escape, or a press elsewhere puts it out.
+#[test]
+fn a_click_on_a_spacer_lights_its_kind_and_opens_nothing() {
+    let config = bar(
+        &["os", SPACER, "launcher", "spacer2"],
+        &["spacer2"],
+        &["clock"],
+    );
+    let theme = Theme::builtin();
+    let (mut s, p) = lists(&config);
+    let spacer2 = on(entry_of(&s, &p, 0, "spacer2"));
+    let click = |s: &mut Settings, at| {
+        assert_eq!(
+            clicked(s, &config, at),
+            (Response::Redraw, Response::Redraw)
+        );
+    };
+    click(&mut s, spacer2);
+    assert_eq!(s.spacer_lit, Some(1));
+    assert!(!s.sheet_open());
+    let (scene, _) = drawn_at(&mut s, &config, None);
+    let flag @ [f0, f1] = s.editor(&p).ruler.flags[1];
+    let ringed = (scene.shapes.iter()).any(|sh| {
+        let [a, b] = sh.bounds();
+        sh.color() == theme.secondary.alpha(0.6)
+            && a.x < f0.x
+            && b.x > f1.x
+            && in_box(&[flag], [a, b])
+    });
+    assert!(ringed, "its flag ringed");
+    let faint = theme.primary.alpha(0.35);
+    assert!(filled_in(&scene, faint, entry_of(&s, &p, 0, SPACER)));
+    for k in [0, 1] {
+        let r = entry_of(&s, &p, k, "spacer2");
+        assert!(filled_in(&scene, theme.secondary, r), "part {k}");
+    }
+    let other = on(entry_of(&s, &p, 1, "spacer2"));
+    click(&mut s, other);
+    assert_eq!(s.spacer_lit, None, "a second click on its kind");
+    click(&mut s, spacer2);
+    assert_eq!(s.key(engine::Key::Escape), Some(Response::Redraw));
+    assert_eq!(s.spacer_lit, None, "Escape");
+    click(&mut s, spacer2);
+    assert_eq!(
+        s.press(on_palette(&s, &p), window(SCREEN), &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    assert_eq!(s.spacer_lit, None, "a press elsewhere");
+}
+
+/// Each chip ringed in its kind's colour, its width as a line to scale and
+/// how many the bar holds, the three as wide whatever they say, in the
+/// palette and in the picker alike.
+#[test]
+fn a_spacer_s_chip_draws_its_width_to_scale_and_how_many_the_bar_holds() {
+    let config = out_of_order();
+    let (mut s, p) = lists(&config);
+    let change = s.press(
+        amid(s.editor(&p).ruler.flags[0]),
+        window(SCREEN),
+        &config,
+        SCREEN,
+        &none(),
+    );
+    let sorted = applied(&config, &change);
+    let theme = Theme::builtin();
+    let (mut s, p) = lists(&sorted);
+    let palette = s.editor(&p).palette.spacers.chips;
+    let (scene, _) = drawn_at(&mut s, &sorted, None);
+    let sheet = picking(&mut s, &p, &sorted, 0);
+    let picker = s.laid_adding(sheet).spacers.chips;
+    let (with_picker, _) = drawn_at(&mut s, &sorted, None);
+    for (scene, chips) in [(&scene, palette), (&with_picker, picker)] {
+        let w = |k: usize| chips[k][1].x - chips[k][0].x;
+        assert!(
+            (w(0) - w(1)).abs() < 0.01 && (w(1) - w(2)).abs() < 0.01,
+            "{chips:?}"
+        );
+        let [c, d] = (scene.shapes.iter())
+            .filter(|sh| sh.color() == theme.secondary)
+            .map(|sh| sh.bounds())
+            .find(|&b| in_box(&[b], chips[1]) && b[1].y - b[0].y < 3.5)
+            .expect("Spacer 2's width");
+        assert!((d.x - c.x - m().to_scale(29.0)).abs() < 0.01, "{c:?} {d:?}");
+        if let Some(at) = written(scene, "×9", m().small()) {
+            assert!(at.iter().any(|&b| inside(b, chips[1])), "{at:?}");
+        }
+        if let Some(at) = written(scene, "unused", m().small()) {
+            for k in [0, 2] {
+                assert!(at.iter().any(|&b| inside(b, chips[k])), "{k}: {at:?}");
+            }
+        }
+    }
+}
+
+/// A press on each kind's chip in the picker adds one of that kind at the
+/// part's end, and each dragged from the palette goes where it is let go.
+#[test]
+fn the_palette_offers_three_spacers_and_each_adds_its_own() {
+    let config = bar(&["os", "launcher"], &[], &["clock"]);
+    for (k, name) in SPACERS.iter().enumerate() {
+        let (mut s, p) = lists(&config);
+        let sheet = picking(&mut s, &p, &config, 2);
+        let at = amid(s.laid_adding(sheet).spacers.chips[k]);
+        assert_eq!(s.hit(at, SCREEN, &none()), Some(Hit::PickSpacer(k)));
+        let added = s.press(at, window(SCREEN), &config, SCREEN, &none());
+        assert_eq!(
+            applied(&config, &added).widgets.right,
+            names(&["clock", name])
+        );
+        let (mut s, p) = lists(&config);
+        let chip = amid(s.editor(&p).palette.spacers.chips[k]);
+        assert_eq!(s.hit(chip, SCREEN, &none()), Some(Hit::PaletteSpacer(k)));
+        let os = entry_of(&s, &p, 0, "os");
+        let between = (amid(os).0, os[1].y + m().entry_gap() / 2.0);
+        let after = applied(&config, &dragged(&mut s, &config, chip, between));
+        assert_eq!(after.widgets.left, names(&["os", name, "launcher"]));
+    }
 }
 
 // ── Part of the Bar ──────────────────────────────────────────────────────────

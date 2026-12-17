@@ -475,10 +475,14 @@ impl Settings {
     }
 
     /// Closes what is open over the part, the nearest first: a sheet or a
-    /// list, then the sidebar folded out over it, then what the search
-    /// found. Returns whether anything was.
+    /// list, then the sidebar folded out over it, then the lit kind of
+    /// spacer goes out, then what the search found. Returns whether
+    /// anything was.
     fn close_one(&mut self) -> bool {
         if self.close_over() {
+            return true;
+        }
+        if self.spacer_lit.take().is_some() {
             return true;
         }
         if self.searching() {
@@ -501,7 +505,6 @@ impl Settings {
             || self.overriding.take().is_some()
             || self.font_list.take().is_some()
             || self.adding.take().is_some()
-            || self.spacer_sheet.take().is_some()
             || std::mem::take(&mut self.drawer)
     }
 
@@ -551,6 +554,7 @@ impl Settings {
         self.dragging = None;
         self.marker = None;
         self.held = None;
+        self.flag_held = None;
         self.bar = None;
         while self.close_one() {}
         // The find bar goes up at once rather than gliding, so that the

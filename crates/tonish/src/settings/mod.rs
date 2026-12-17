@@ -284,7 +284,8 @@ pub struct Settings {
     /// font, gives each row the room its words take.
     lines: HashMap<(&'static str, u32), usize>,
     /// The width of each widget's title in its chip in the palette, by the
-    /// widget's name, measured as the window is drawn.
+    /// widget's name, and of what a spacer's chip says of a kind the bar
+    /// holds none of, by the words, measured as the window is drawn.
     titles: HashMap<&'static str, f32>,
     /// The text field being typed into, if one is, and the one typed into
     /// last, which a click on a code types into.
@@ -334,15 +335,18 @@ pub struct Settings {
     font_row: Option<&'static str>,
     /// The scrollbar held, while its thumb is dragged.
     bar: Option<layout::Bar>,
-    /// The widgets in the bar's parts, as the window was last drawn; a
-    /// widget or a spacer while it is dragged, and the line that marks
-    /// where it would go; the part whose picker is open; and the spacer
-    /// whose sheet is, by its part and its place there.
+    /// The widgets in the bar's parts, and the spacers' widths, as the
+    /// window was last drawn; a spacer's flag on the ruler while it is
+    /// held; a widget or a spacer while it is dragged, and the line that
+    /// marks where it would go; the part whose picker is open; and the kind
+    /// of spacer a click on a spacer or a press on its flag lit.
     lists: arrange::Lists,
+    spacers: [f32; 3],
+    flag_held: Option<arrange::Held>,
     dragging: Option<arrange::Drag>,
     marker: Option<arrange::Marker>,
     adding: Option<usize>,
-    spacer_sheet: Option<(usize, usize)>,
+    spacer_lit: Option<usize>,
     hovered: Option<Hit>,
     /// Where the pointer is on the window, while it is on it.
     pointer: Option<(f32, f32)>,
@@ -409,6 +413,7 @@ impl Settings {
             || self.dragging.is_some()
             || self.held_mix.is_some()
             || self.holding_block()
+            || self.flag_held.is_some()
     }
 
     /// The value under the pointer while row `path`'s slider is held.
@@ -441,12 +446,17 @@ impl Settings {
     /// can be dragged, a closed one while it is, and a pointing one over
     /// what a press does something with.
     pub fn cursor(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> engine::Cursor {
-        if self.dragging.as_ref().is_some_and(arrange::Drag::moved) || self.holding_block() {
+        if self.dragging.as_ref().is_some_and(arrange::Drag::moved)
+            || self.holding_block()
+            || self.flag_held.is_some()
+        {
             return engine::Cursor::Grabbing;
         }
         let (local, size) = local(at, card);
         match self.hit(local, size, changes) {
-            Some(Hit::Entry(..) | Hit::Palette(_) | Hit::PaletteSpacer) => engine::Cursor::Grab,
+            Some(Hit::Ruler(_) | Hit::Entry(..) | Hit::Palette(_) | Hit::PaletteSpacer(_)) => {
+                engine::Cursor::Grab
+            }
             Some(Hit::Nzxt(nzxt::Hit::Curve(_, nzxt::curve::Hit::Handle(_)))) => {
                 engine::Cursor::Grab
             }
@@ -552,6 +562,23 @@ impl Settings {
         config: &Config,
         screen: (f32, f32),
     ) -> Response {
+        let out = self.put_out(hit);
+        match self.press_hit(hit, local, size, config, screen) {
+            Response::Nothing if out => Response::Redraw,
+            response => response,
+        }
+    }
+
+    /// As [`Settings::press_on`], once the lit kind of spacer is out where
+    /// the press is elsewhere.
+    fn press_hit(
+        &mut self,
+        hit: Option<Hit>,
+        local: (f32, f32),
+        size: (f32, f32),
+        config: &Config,
+        screen: (f32, f32),
+    ) -> Response {
         // Folded out over the page, the sidebar goes back at a press beside
         // it, which does no more than that.
         if self.drawer && self.folded(size) && !self.sheet_open() && hit.is_none() {
@@ -576,17 +603,13 @@ impl Settings {
         if let Some(k) = self.adding {
             return self.press_adding(k, hit);
         }
-        if self.spacer_sheet.is_some()
-            && let Some(response) = self.press_spacer_sheet(hit)
-        {
-            return response;
-        }
         if let Some(Hit::Bar(bar)) = hit {
             self.bar = Some(bar);
             self.drag_bar(bar, local, size);
             return Response::Redraw;
         }
         match hit {
+            Some(Hit::Ruler(kind)) => return self.press_flag(kind, local),
             Some(Hit::Entry(part, i)) => {
                 self.press_entry(part, i, local, size);
                 return Response::Redraw;
@@ -595,8 +618,8 @@ impl Settings {
                 self.press_chip(name, local, size);
                 return Response::Redraw;
             }
-            Some(Hit::PaletteSpacer) => {
-                self.press_new_spacer(local, size);
+            Some(Hit::PaletteSpacer(kind)) => {
+                self.press_new_spacer(kind, local, size);
                 return Response::Redraw;
             }
             Some(Hit::Add(part)) => {
@@ -702,13 +725,14 @@ impl Settings {
             }
             Some(Hit::FontItem(_) | Hit::Bar(_)) => Response::Nothing,
             Some(
-                Hit::Entry(..)
+                Hit::Ruler(_)
+                | Hit::Entry(..)
                 | Hit::RemoveSpacer(..)
                 | Hit::Add(_)
                 | Hit::Palette(_)
-                | Hit::PaletteSpacer
+                | Hit::PaletteSpacer(_)
                 | Hit::Pick(_)
-                | Hit::PickSpacer,
+                | Hit::PickSpacer(_),
             ) => Response::Nothing,
             Some(Hit::Code(i)) => self.press_code(i, size, config),
             Some(Hit::Nzxt(hit)) => self.press_block(hit, config, size),
@@ -808,8 +832,8 @@ impl Settings {
     }
 
     /// The pointer moved to `at` while a slider, the picker of colours, the
-    /// scrollbar or a widget is held: what it holds follows. Returns whether
-    /// that needs a frame.
+    /// scrollbar, a widget or a spacer's flag is held: what it holds
+    /// follows. Returns whether that needs a frame.
     pub fn drag(&mut self, at: (f32, f32), card: [Point; 2]) -> bool {
         if let Some(part) = self.held_mix {
             let (local, size) = local(at, card);
@@ -818,6 +842,10 @@ impl Settings {
         if self.dragging.is_some() {
             let (local, size) = local(at, card);
             return self.drag_widget(local, size);
+        }
+        if self.flag_held.is_some() {
+            let (local, size) = local(at, card);
+            return self.drag_flag(local, size);
         }
         if self.holding_block() {
             let (local, size) = local(at, card);
@@ -839,8 +867,8 @@ impl Settings {
         now != v
     }
 
-    /// The button went up: a slider or the picker of colours held sets its
-    /// setting to where it was let go.
+    /// The button went up: a slider, the picker of colours or a spacer's
+    /// flag held sets its setting to where it was let go.
     pub fn release(&mut self, config: &Config) -> Response {
         if self.held_mix.is_some() {
             return self.let_go_mix();
@@ -852,6 +880,9 @@ impl Settings {
             return self.drop_widget();
         }
         if let Some(response) = self.release_block() {
+            return response;
+        }
+        if let Some(response) = self.release_flag(config) {
             return response;
         }
         let Some((row, s, v)) = self.held.take() else {

@@ -156,6 +156,12 @@ impl Config {
             _ => return None,
         })
     }
+
+    /// The spacers' sections, in the order of
+    /// [`SPACERS`](crate::widgets::SPACERS).
+    pub fn spacers(&self) -> [&Spacer; 3] {
+        [&self.spacer, &self.spacer2, &self.spacer3]
+    }
 }
 
 /// The launcher: its field on the bar and the list of apps under it.
@@ -625,7 +631,7 @@ pub(super) fn widget_names<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String
                 names.join(", ")
             )));
         }
-        if names[..i].contains(name) && name != crate::widgets::SPACER {
+        if names[..i].contains(name) && !crate::widgets::is_spacer(name) {
             return Err(D::Error::custom(format!("{name:?} is there twice")));
         }
     }
@@ -1721,16 +1727,44 @@ one_of!(workspaces_tag, "tag", ["icon", "apps", "initial", "name"]);
 one_of!(workspaces_panel, "panel", ["tiles", "list"]);
 one_of!(workspaces_motion, "motion", ["glide", "stretch", "none"]);
 
-/// Room on the bar, as often as the lists name it.
+/// Room on the bar, as often as the lists name it: one of the three
+/// spacers, `spacer`, `spacer2` or `spacer3`, each a section of its own.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spacer {
-    /// Along the bar, the same for every spacer, so that two make twice
-    /// the room.
+    /// Along the bar, the same for every spacer of its kind, so that two
+    /// make twice the room.
     #[serde(deserialize_with = "spacer_width")]
     pub width: f32,
 }
 
+impl Spacer {
+    /// The widest a spacer is, in pixels: room between widgets or at a
+    /// part's ends. Wider room comes from the parts themselves, which stand
+    /// at the bar's start, middle and end. The settings' window draws each
+    /// spacer's width to scale within it.
+    pub const MOST: f32 = 40.0;
+
+    /// The spacers' widths past [`Spacer::MOST`] that `width` finds, by
+    /// path, each with the width found there. `width` reads a setting by
+    /// its path, from a table of settings as a file sets them.
+    pub fn too_wide(width: impl Fn(&str) -> Option<f32>) -> Vec<(String, f32)> {
+        (crate::widgets::SPACERS.iter())
+            .map(|name| format!("{name}.width"))
+            .filter_map(|path| (width(&path).filter(|&w| w > Self::MOST)).map(|w| (path, w)))
+            .collect()
+    }
+}
+
+/// A width past the most is read as the most rather than refused: tonish
+/// 0.10.0 took spacers up to 400 pixels wide, and its files keep working.
+/// This runs for every monitor, and twice at a scale, so the warning that
+/// names such a width comes from where a file is read once, through
+/// [`Spacer::too_wide`].
 fn spacer_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("width", 1.0, 400.0, f32::deserialize(d)?)
+    let width = f32::deserialize(d)?;
+    if width > Spacer::MOST {
+        return Ok(Spacer::MOST);
+    }
+    within("width", 1.0, Spacer::MOST, width)
 }

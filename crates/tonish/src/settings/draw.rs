@@ -173,8 +173,7 @@ impl Settings {
             None => card.pen.fonts.end_preview(),
         }
         self.draw_adding(card, size);
-        self.draw_spacer_sheet(card, size, (config, screen, changes), now);
-        self.draw_drag(card, config);
+        self.draw_drag(card);
     }
 
     pub(super) fn lit(&self, hit: Hit) -> bool {
@@ -370,7 +369,7 @@ impl Settings {
                 let s = s.on(screen, config.bar.orientation);
                 self.draw_slider(card, p, s, &value, config);
             }
-            Control::Arrange => self.draw_editor(card, p, config),
+            Control::Arrange => self.draw_editor(card, p),
             Control::Codes(codes) => self.draw_codes(card, p, codes),
             Control::Toggle => {
                 let [a, _] = toggle_rect(p);
@@ -580,9 +579,6 @@ impl Settings {
                 named.push(row);
             }
         }
-        // With the rows the editor's sheets show, which their part leaves
-        // out.
-        named.extend(super::arrange::IN_SHEETS.iter().filter_map(|p| row_of(p)));
         for row in named.into_iter().filter(|r| shows_path(r)) {
             (self.names).entry(row.path).or_insert_with(|| {
                 let path = pen.width(row.path, path_size(self.m));

@@ -222,7 +222,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
     ] {
         for name in names {
             // Room needs no box round it, which would show it as a widget.
-            let capsuled = name != crate::widgets::SPACER
+            let capsuled = !crate::widgets::is_spacer(name)
                 && (widgets.capsule.show || own_capsule(name, config));
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
@@ -277,10 +277,12 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
 
 /// As [`component`], once its look's font is chosen and its fit scaled.
 fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> Option<Component> {
+    if let Some(k) = crate::widgets::spacer_kind(name) {
+        return Some(Component::Spacer(config.spacers()[k].width * fit.zoom));
+    }
     let size = config.font.size;
     let symbols = &own.symbols;
     match name {
-        crate::widgets::SPACER => Some(Component::Spacer(config.spacer.width * fit.zoom)),
         "os" => Some(Component::Os(Os::new(&config.os, symbols, size, fit))),
         "tray" => Some(Component::Tray(crate::widgets::tray::Tray::new(
             &config.tray,
