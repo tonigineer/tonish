@@ -86,8 +86,9 @@ impl engine::Painter for Painter {
             // with the video on, libmpv counts the video as failed (`do_kill`
             // in client.c), and a file with no sound to play on then ends as
             // one that could not play. client.h promises no order between
-            // asynchronous calls, but libmpv 0.42.0 queues this one and the
-            // free's on the core's one dispatch queue, in turn.
+            // asynchronous calls, but libmpv 0.42.0 puts this request and the
+            // one the free makes (`kill_video_async`) on the core's one
+            // dispatch queue, in the order they are made.
             self.core.set_async("vid", "no", 0);
             drop(render);
         }
