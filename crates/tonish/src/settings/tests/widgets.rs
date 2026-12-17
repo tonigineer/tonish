@@ -1253,7 +1253,7 @@ fn the_editor_s_arrow_drops_the_widths_with_the_lists() {
     let (mut s, p) = lists(&config);
     let mut set = Changes::default();
     set.set("spacer2.width", Value::Number(20.0));
-    let arrow = amid(dot_rect(&p));
+    let arrow = amid(margin_arrow_rect(&p));
     assert_eq!(s.hit(arrow, SCREEN, &set), Some(Hit::Unset("widgets")));
     assert_eq!(
         s.press(arrow, window(SCREEN), &config, SCREEN, &set),

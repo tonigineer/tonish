@@ -260,7 +260,7 @@ fn what_the_search_found_shows_every_row_s_path() {
         (s.rows(FLOATING).into_iter())
             .filter(|p| p.top() >= v0.y && p.middle <= v1.y)
             .filter(|p| shows_path(p.row))
-            .filter(|p| label_x(p) + s.names[p.row.path] <= dot_rect(p)[0].x)
+            .filter(|p| label_x(p) + s.names[p.row.path] <= arrow_rect(p)[0].x)
             .map(|p| {
                 let name = s.label_rect(&p).unwrap();
                 let at = written(&scene, p.row.path, size);

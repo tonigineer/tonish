@@ -49,7 +49,7 @@ fn in_card(boxes: &[[Point; 2]], d: &Described) -> bool {
 // ── The rows and the card ────────────────────────────────────────────────────
 
 #[test]
-fn beside_the_rows_lose_their_lines_path_and_arrow() {
+fn beside_the_rows_leave_their_lines_and_path_to_the_card() {
     let config = Config::default();
     for (a, area) in AREAS.iter().enumerate() {
         let mut s = showing(a, 0, &config);
@@ -63,21 +63,17 @@ fn beside_the_rows_lose_their_lines_path_and_arrow() {
     let name = amid(s.label_rect(&p).expect("a row with a path"));
     s.hover(Some(name), full, &some());
     assert_ne!(s.hit(name, SCREEN, &some()), Some(Hit::Label(CAPSULES)));
-    // A dot in the accent where the arrow was, which takes no press.
-    let dot = dot_rect(&p);
-    assert_eq!(s.hit(amid(dot), SCREEN, &some()), None);
+    // Nothing where a narrow window has the arrow: it stands in the margin.
+    assert_eq!(s.hit(amid(arrow_rect(&p)), SCREEN, &some()), None);
     let (scene, icons) = drawn_on(&mut s, &config, &some(), IconSet::Tonish);
-    let accent = Theme::builtin().primary;
-    let middle = (dot[0].x + dot[1].x) / 2.0;
-    let dotted = (scene.shapes.iter()).any(|sh| {
-        let [a, b] = sh.bounds();
-        sh.color() == accent && (a.x + b.x) / 2.0 == middle && b.x - a.x == 6.0
-    });
-    assert!(dotted, "no dot");
-    // The card has the path and the arrow's Reset; the row has neither.
+    // The card has the path and the arrow's Reset; the row has the arrow
+    // in its group's margin, and no path.
     let d = s.card(SCREEN, &some()).expect("the card");
-    let undo = (icons.iter()).filter(|i| i.symbol == Symbol::Undo);
-    assert!(undo.clone().count() == 1 && undo.into_iter().all(|i| i.center.x > d.rect[0].x));
+    let (carded, row): (Vec<&Drawn>, Vec<_>) = (icons.iter())
+        .filter(|i| i.symbol == Symbol::Undo)
+        .partition(|i| i.center.x > d.rect[0].x);
+    assert_eq!((carded.len(), row.len()), (1, 1));
+    assert!(inside([row[0].center; 2], margin_arrow_rect(&p)));
     if let Some(at) = written(&scene, CAPSULES, path_size(m())) {
         assert!(
             !at.is_empty() && at.iter().all(|&r| inside(r, d.rect)),
@@ -231,10 +227,14 @@ fn reset_in_the_card_unsets_what_the_window_changed() {
     let d = s.card(SCREEN, &some()).unwrap();
     let reset = d.reset.expect("Reset on the card");
     assert!(inside(reset, d.rect));
+    // Its arrow, and the one in the row's margin.
     let undo: Vec<_> = (icons.iter())
         .filter(|i| i.symbol == Symbol::Undo)
+        .map(|i| [i.center; 2])
         .collect();
-    assert!(undo.len() == 1 && inside([undo[0].center; 2], reset));
+    assert_eq!(undo.len(), 2);
+    assert!(undo.iter().any(|&c| inside(c, reset)));
+    assert!(undo.iter().any(|&c| inside(c, margin_arrow_rect(&p))));
     if let Some(at) = written(&scene, "Reset", m().small()) {
         assert!(at.iter().any(|&r| inside(r, reset)), "{at:?}");
     }
@@ -242,6 +242,53 @@ fn reset_in_the_card_unsets_what_the_window_changed() {
     assert_eq!(s.hit(at, SCREEN, &some()), Some(Hit::Unset(CAPSULES)));
     assert!(s.hover(Some(at), full, &some()), "Reset lights");
     assert_eq!(s.described, Some(CAPSULES), "the card stays on its row");
+    assert_eq!(
+        s.press(at, full, &config, SCREEN, &some()),
+        Response::Unset(vec![CAPSULES])
+    );
+}
+
+/// Beside the card, the arrow in a changed row's margin drops the change
+/// as the card's Reset does, and lights under the pointer as a narrow
+/// window's arrow does; where the window changed nothing, it isn't there.
+#[test]
+fn the_arrow_in_the_margin_drops_its_change() {
+    let config = Config::default();
+    let (mut s, p) = on_row(CAPSULES, &some());
+    let full = window(SCREEN);
+    let margin = margin_arrow_rect(&p);
+    let at = amid(margin);
+    assert_eq!(s.hit(at, SCREEN, &none()), None);
+    assert!(!s.pressable(at, full, &none()));
+    assert_eq!(s.hit(at, SCREEN, &some()), Some(Hit::Unset(CAPSULES)));
+    assert!(s.pressable(at, full, &some()));
+    let accent = Theme::builtin().primary;
+    let drawn = |s: &mut Settings| {
+        let (scene, icons) = drawn_on(s, &config, &some(), IconSet::Tonish);
+        let undo: Vec<_> = (icons.into_iter())
+            .filter(|i| i.symbol == Symbol::Undo && inside([i.center; 2], margin))
+            .collect();
+        assert_eq!(undo.len(), 1);
+        let disc = (scene.shapes.iter()).any(|sh| {
+            let [a, b] = sh.bounds();
+            let middle = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            (b.x - a.x - 2.0 * (m().inset() / 2.0 - 1.0)).abs() < 0.01
+                && (middle.x - undo[0].center.x).abs() < 0.01
+                && (middle.y - undo[0].center.y).abs() < 0.01
+        });
+        (undo[0].center, undo[0].side, undo[0].color, disc)
+    };
+    let (center, side, color, disc) = drawn(&mut s);
+    assert_eq!(
+        (center.x, side),
+        ((margin[0].x + margin[1].x) / 2.0, m().margin_arrow())
+    );
+    assert_eq!(color, accent.alpha(0.8));
+    assert!(!disc);
+    assert!(s.hover(Some(at), full, &some()), "it lights");
+    let (_, _, color, disc) = drawn(&mut s);
+    assert_eq!(color, accent);
+    assert!(disc, "on a disc");
     assert_eq!(
         s.press(at, full, &config, SCREEN, &some()),
         Response::Unset(vec![CAPSULES])
@@ -260,8 +307,8 @@ fn narrow_the_rows_keep_their_lines_path_and_arrow() {
     assert!(p.lines > 0);
     let name = amid(s.label_rect(&p).unwrap());
     assert_eq!(s.hit(name, FLOATING, &some()), Some(Hit::Label(CAPSULES)));
-    let dot = amid(dot_rect(&p));
-    assert_eq!(s.hit(dot, FLOATING, &some()), Some(Hit::Unset(CAPSULES)));
+    let arrow = amid(arrow_rect(&p));
+    assert_eq!(s.hit(arrow, FLOATING, &some()), Some(Hit::Unset(CAPSULES)));
     // No card follows the pointer.
     s.hover(Some(on_label(&p)), floating, &some());
     assert_eq!(s.described, None);
@@ -270,7 +317,49 @@ fn narrow_the_rows_keep_their_lines_path_and_arrow() {
     let undo: Vec<_> = (icons.iter())
         .filter(|i| i.symbol == Symbol::Undo)
         .collect();
-    assert!(undo.len() == 1 && inside([undo[0].center; 2], dot_rect(&p)));
+    assert!(undo.len() == 1 && inside([undo[0].center; 2], arrow_rect(&p)));
+}
+
+/// The editor of the bar's widgets, whose words lead it: its arrow, in the
+/// margin beside the card or at the end of the words' first line in a
+/// narrow window, is level with the capitals of those words, which are
+/// smaller than a label's.
+#[test]
+fn a_block_s_arrow_stands_on_its_first_line() {
+    let config = Config::default();
+    let mut changes = Changes::default();
+    changes.set("widgets.left", Value::List(Vec::new()));
+    for (size, beside) in [(SCREEN, true), (FLOATING, false)] {
+        let mut s = Settings::default();
+        show_on(&mut s, size, "widgets");
+        drawn_in(&mut s, size, &config, &changes, IconSet::Tonish);
+        let p = show_on(&mut s, size, "widgets");
+        assert!(p.row.label.is_empty() && p.row.set_here(&changes));
+        assert_eq!(s.beside(size), beside);
+        let (_, icons) = drawn_in(&mut s, size, &config, &changes, IconSet::Tonish);
+        let at = if beside {
+            margin_arrow_rect(&p)
+        } else {
+            arrow_rect(&p)
+        };
+        let undo: Vec<_> = (icons.iter())
+            .filter(|i| i.symbol == Symbol::Undo)
+            .collect();
+        assert_eq!(undo.len(), 1, "{size:?}");
+        let line = p.top() + m().about_line() / 2.0;
+        assert_eq!(((at[0].y + at[1].y) / 2.0), line, "{size:?}");
+        let (words, label) = with_pen(|pen| {
+            (
+                pen.capitals(line, m().about_size()),
+                pen.capitals(line, m().label()),
+            )
+        });
+        assert_eq!(undo[0].center.y, words, "{size:?}");
+        assert_eq!(undo[0].center.x, (at[0].x + at[1].x) / 2.0, "{size:?}");
+        if words != label {
+            assert_ne!(undo[0].center.y, label, "{size:?}");
+        }
+    }
 }
 
 // ── The parts on the scrollbar ───────────────────────────────────────────────
