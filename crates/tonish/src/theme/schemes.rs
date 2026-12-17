@@ -25,7 +25,7 @@ const BUNDLED: &str = include_str!("bundled.json");
 /// others, which names every colour a side has.
 const OWN: &str = include_str!("tonish.json");
 
-/// The built-in scheme's name, which the settings ship with.
+/// tonish's own scheme's name, which the settings ship with.
 pub const TONISH: &str = "Tonish";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -389,7 +389,7 @@ fn document(path: &Path) -> Option<Value> {
 
 static SCHEMES: Mutex<Option<Arc<Vec<Scheme>>>> = Mutex::new(None);
 
-/// Every scheme, read once and kept until [`reread`]. The built-in one comes
+/// Every scheme, read once and kept until [`reread`]. tonish's own comes
 /// first, which [`named`] falls back on.
 pub fn all() -> Arc<Vec<Scheme>> {
     let mut kept = lock(&SCHEMES);
@@ -401,7 +401,7 @@ pub fn reread() {
     *lock(&SCHEMES) = Some(Arc::new(read()));
 }
 
-/// The scheme named `name`, or the built-in one where none is.
+/// The scheme named `name`, or tonish's own where none is.
 pub fn named(name: &str) -> Scheme {
     let all = all();
     match all.iter().find(|s| s.name == name) {

@@ -99,14 +99,15 @@ mod tests {
         }
     }
 
-    /// tonish's own scheme, whose keys are its theme's colours as
-    /// [`Keys::of`] maps them, and whose terminal has colours of its own.
+    /// tonish's own scheme, whose keys in [`copied`] are its theme's
+    /// colours as [`Keys::of`] maps them, and whose terminal has colours of
+    /// its own.
     fn tonish() -> Scheme {
         read_in(&[], None).swap_remove(0)
     }
 
     /// The keys that are one of the theme's colours as it is, by
-    /// [`Keys::of`], and the keys it makes from them.
+    /// [`Keys::of`].
     fn copied(k: &Keys) -> [Rgba; 9] {
         [
             k.primary,
@@ -121,6 +122,7 @@ mod tests {
         ]
     }
 
+    /// The keys [`Keys::of`] makes from the theme's colours.
     fn made(k: &Keys) -> [Rgba; 7] {
         [
             k.on_primary,

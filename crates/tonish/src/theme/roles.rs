@@ -824,8 +824,8 @@ mod tests {
         }
     }
 
-    /// gta-vi's dark side, the user's palette: every terminal colour it
-    /// names comes out as it is.
+    /// Part of Tonish's dark side, GTA VI's, as a palette file: every
+    /// terminal colour it names comes out as it is.
     #[test]
     fn a_file_s_own_terminal_colours_are_kept() {
         let file = json!({

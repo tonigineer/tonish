@@ -1,5 +1,5 @@
-"""The colour schemes: tonish's own, in GTA VI's colours, and the schemes it
-brings, in their light or dark sides."""
+"""The colour schemes: tonish's own, in GTA VI's colours, the schemes it
+brings, in their light or dark sides, and skwd-wall's, from its cache."""
 
 import json
 

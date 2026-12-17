@@ -1,7 +1,7 @@
 //! The colour scheme's picker, laid out as pleama's: every scheme a card
 //! drawn in its own colours with the overrides over them, as picking it
 //! gives, on the side the window is on, light or dark, with the user's own
-//! palettes in a section of their own first.
+//! palettes and skwd-wall's scheme in a section of their own first.
 
 use renderer::{Circle, Point, Rgba};
 

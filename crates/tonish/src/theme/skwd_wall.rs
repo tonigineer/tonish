@@ -1,8 +1,8 @@
 //! The wallpaper's colour scheme, which skwd-wall works out from each
 //! wallpaper it applies and writes to `scheme.json` in its cache, by a
 //! rename: Material's 50 colour roles, each with a dark and a light side.
-//! It is read as the palette file skwd-wall wrote from it for Noctalia, so
-//! that it looks as it did there.
+//! It is read as the palette file skwd-wall writes from it for Noctalia,
+//! so that it looks as it does there.
 //!
 //! This follows skwd-deck v1.0.0-beta.29: `cache_dir` in skwd-config's
 //! `environment.rs` for the cache, `scheme_path` in skwd-wall-core's
@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use super::schemes::{ANSI, DIRECT};
 use crate::xdg;
 
-/// The scheme's name, that of the palette file skwd-wall wrote for
+/// The scheme's name, that of the palette file skwd-wall writes for
 /// Noctalia, which the settings may hold.
 pub const NAME: &str = "skwd-wall";
 
@@ -144,7 +144,7 @@ mod tests {
     }
 
     /// One wallpaper's scheme, and the palette skwd-wall wrote from it for
-    /// Noctalia, both from this machine with skwd-wall v1.0.0-beta.29.
+    /// Noctalia, both taken from a machine with skwd-wall v1.0.0-beta.29.
     #[test]
     fn skwd_wall_s_scheme_reads_as_the_palette_it_wrote_for_noctalia() {
         fn colours(v: &Value) -> usize {
