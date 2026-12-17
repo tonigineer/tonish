@@ -534,13 +534,13 @@ impl Settings {
     }
 
     /// Keeps what laying out and finding a press need of the settings the
-    /// window is drawn with, since neither has them: the bar's lists, the
-    /// user's own colours, the scheme as its palette has it, the length of
-    /// the indicator's preview and the depth of the bar the notification's
-    /// hangs from, the NZXT presets', and the rows that don't apply, which
-    /// the layout leaves out, as it does those of the presets the window
-    /// doesn't show, the overrides it doesn't, and those of what the
-    /// machine lacks.
+    /// window is drawn with, since neither has them: the bar's lists and
+    /// the spacers' widths, the user's own colours, the scheme as its
+    /// palette has it, the length of the indicator's preview and the depth
+    /// of the bar the notification's hangs from, the NZXT presets', and the
+    /// rows that don't apply, which the layout leaves out, as it does those
+    /// of the presets the window doesn't show, the overrides it doesn't,
+    /// and those of what the machine lacks.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);

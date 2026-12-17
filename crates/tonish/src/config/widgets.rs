@@ -128,7 +128,7 @@ impl Config {
         (self.look(name).and_then(|l| l.hover)).unwrap_or(self.hover.form)
     }
 
-    /// Widget `name`'s own look; none for the spacer, which shows nothing,
+    /// Widget `name`'s own look; none for the spacers, which show nothing,
     /// nor for a name that is no widget.
     pub fn look(&self, name: &str) -> Option<&WidgetLook> {
         Some(match name {

@@ -996,8 +996,9 @@ pub(super) fn message(e: mlua::Error) -> String {
 }
 
 /// Also checks that it runs, for the stand-in monitor, and names each
-/// retired setting it sets: here, where a file is read once at every save,
-/// rather than as it runs, once for every monitor and twice at a scale.
+/// retired setting it sets and each spacer's width past [`Spacer::MOST`]:
+/// here, where a file is read once at every save, rather than as it runs,
+/// once for every monitor and twice at a scale.
 pub fn read(path: &Path) -> Result<String, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = chunk(path);

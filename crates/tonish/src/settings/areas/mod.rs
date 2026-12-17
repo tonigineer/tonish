@@ -551,9 +551,10 @@ impl std::fmt::Debug for Row {
 
 impl Row {
     /// What its arrow drops: its setting, each setting its presets set, or
-    /// the bar's lists. None for a widget's part of the bar, whose arrow
-    /// would drop every widget's with it, for the few values of a setting
-    /// whose own row has its arrow, and for what sets nothing.
+    /// the bar's lists with the spacers' widths. None for a widget's part
+    /// of the bar, whose arrow would drop every widget's with it, for the
+    /// few values of a setting whose own row has its arrow, and for what
+    /// sets nothing.
     pub(super) fn paths(&self) -> Vec<&'static str> {
         match self.control {
             Control::Presets(presets) => presets.paths(),

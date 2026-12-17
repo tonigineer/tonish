@@ -737,9 +737,9 @@ fn a_widget_dragged_from_the_palette_goes_where_it_is_dropped() {
     assert_eq!(moved.widgets.center, on.widgets.center);
 }
 
-/// A new spacer from the palette's heading goes where it is let go on a
-/// part, and nowhere at all on the palette, outside the editor or at a
-/// click.
+/// A new Spacer 1 from its chip on the palette's Spacers line goes where
+/// it is let go on a part, and nowhere at all on the palette, outside the
+/// editor or at a click.
 #[test]
 fn the_palette_s_spacer_adds_one_where_it_is_dropped_and_nowhere_else() {
     let config = bar(&["os", "launcher"], &[], &["clock"]);
@@ -852,8 +852,8 @@ fn pick_of(s: &Settings, sheet: [Point; 2], name: &str) -> (f32, f32) {
 }
 
 /// Under its part's +, at the part's start, its middle or its end as the
-/// part stands on the bar, titled for its part, with Spacer and every
-/// widget's chip; it alone takes the pointer.
+/// part stands on the bar, titled for its part, with the spacers' chips
+/// and every widget's; it alone takes the pointer.
 #[test]
 fn a_part_s_plus_opens_the_picker_under_it() {
     let config = Config::default();
@@ -972,8 +972,8 @@ fn escape_or_a_press_beside_the_picker_closes_it() {
     assert!(s.adding.is_none() && !s.sheet_open());
 }
 
-/// Added through Spacer in a part's picker, and taken away by the cross on
-/// its row, which no widget's row has.
+/// Added through Spacer 1's chip in a part's picker, and taken away by the
+/// cross on its row, which no widget's row has.
 #[test]
 fn a_spacer_is_added_and_removed_in_its_part() {
     let config = Config::default();
@@ -995,7 +995,7 @@ fn a_spacer_is_added_and_removed_in_its_part() {
     assert_eq!(s.hit(amid(clock), SCREEN, &none()), Some(Hit::Entry(2, 0)));
 }
 
-// ── The spacers ─────────────────────────────────────────────────────────────
+// ── The spacers ──────────────────────────────────────────────────────────────
 
 /// How far along the ruler's track a pixel of width takes a flag.
 fn step(s: &Settings, p: &Placed) -> f32 {
@@ -1011,9 +1011,9 @@ fn widths(mut config: Config, [a, b, c]: [f32; 3]) -> Config {
     config
 }
 
-/// The user's bar when the ruler came: nine of Spacer 1, at 29, among the
-/// widgets of all three parts, and Spacer 2, at 21, and Spacer 3, at 32,
-/// unused, which puts the kinds out of order.
+/// A user's bar the ruler was made for: nine of Spacer 1, at 29, among
+/// the widgets of all three parts, and Spacer 2, at 21, and Spacer 3, at
+/// 32, unused, which puts the kinds out of order.
 fn out_of_order() -> Config {
     let config = bar(
         &["os", SPACER, "launcher", SPACER, SPACER],
