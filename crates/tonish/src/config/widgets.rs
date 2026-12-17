@@ -1425,7 +1425,8 @@ pub struct BluetoothSettings {
 }
 
 /// The power mode, "powermode" in the widget lists: power-profiles-daemon's
-/// power saver, balanced or performance, which its panel switches.
+/// power saver, balanced or performance, which its panel switches, and the
+/// NZXT mode the cooler runs in each.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PowerModeSettings {
@@ -1433,6 +1434,40 @@ pub struct PowerModeSettings {
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     pub look: WidgetLook,
+    pub nzxt: PowerModeNzxt,
+}
+
+/// The NZXT mode the cooler runs in each power mode, while the game mode
+/// is off and no mode was picked by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PowerModeNzxt {
+    #[serde(deserialize_with = "nzxt_mode")]
+    pub power_saver: NzxtMode,
+    #[serde(deserialize_with = "nzxt_mode")]
+    pub balanced: NzxtMode,
+    #[serde(deserialize_with = "nzxt_mode")]
+    pub performance: NzxtMode,
+}
+
+impl PowerModeNzxt {
+    /// Each power mode's NZXT mode in its own place, as the shipped file
+    /// has them, for the cooler's thread before the shell first gives it
+    /// the settings.
+    pub const OWN: PowerModeNzxt = PowerModeNzxt {
+        power_saver: NzxtMode::Quiet,
+        balanced: NzxtMode::Normal,
+        performance: NzxtMode::Full,
+    };
+
+    pub fn of(&self, mode: crate::widgets::powermode::Mode) -> NzxtMode {
+        use crate::widgets::powermode::Mode;
+        match mode {
+            Mode::PowerSaver => self.power_saver,
+            Mode::Balanced => self.balanced,
+            Mode::Performance => self.performance,
+        }
+    }
 }
 
 /// The video, "video" in the widget lists: a link or a file played with

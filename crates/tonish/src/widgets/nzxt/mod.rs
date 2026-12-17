@@ -1,12 +1,12 @@
 //! The NZXT Kraken liquid cooler and RGB Controller: on the bar, a droplet
-//! in the colour of the mode whose preset runs and the liquid's
-//! temperature, tinted as it nears the Kraken's critical 59 °C; on its
-//! panel, the readings, chips that switch the power mode, and what the
-//! running preset does, which the devices follow as the mode switches, the
-//! one `gamemode.nzxt` names while the game mode is on, or one a message
-//! names while the CPU's governor keeps the power mode from it: the pump's
-//! and the fan's curves, what the Kraken's screen shows and the
-//! controller's lighting. Each mode's preset is set in the settings, which
+//! in the colour of the NZXT mode that runs and the liquid's temperature,
+//! tinted as it nears the Kraken's critical 59 °C; on its panel, the
+//! readings, a chip for each NZXT mode, which runs it until the power mode
+//! switches or the game mode turns on or off, and what the running mode
+//! does and why it runs: the one the power mode names, the one
+//! `gamemode.nzxt` names while the game mode is on, or one picked by hand.
+//! A mode is the pump's and the fan's curves, what the Kraken's screen
+//! shows and the controller's lighting, each set in the settings, which
 //! the panel's button opens at the NZXT part: a curve to drag and a grid
 //! of pictures want more room than a panel has.
 //!
@@ -39,12 +39,12 @@ use renderer::{Point, Rgba, Scene};
 use super::sheet::{self, BAND, BAND_ALONE, PAD, PAIR_WIDTH, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config::{
-    LIQUID, NzxtEffect, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST,
+    LIQUID, NzxtEffect, NzxtMode, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST,
 };
 use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
-use crate::widgets::powermode::{self, Mode};
+use crate::widgets::powermode::Mode;
 pub(crate) use kraken::{interpolate, normalize, on_line};
 #[cfg(test)]
 pub(crate) use made_up::status_at;
@@ -53,9 +53,9 @@ pub(crate) use preview::{
 };
 pub use reader::hand_back;
 pub(crate) use reader::{
-    By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, alone, changed,
-    follow, forget_thumbnails, found, in_settings, kraken, mode_changed, rgb_missing, run_alone,
-    running, runs_presets, signalled, state, thumbnails,
+    By, Follow, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, alone,
+    changed, end_pick, follow, forget_thumbnails, found, in_settings, kraken, mode_changed, modes,
+    rgb_missing, run_alone, running, runs_presets, signalled, state, thumbnails,
 };
 #[cfg(test)]
 pub(crate) use reader::{KrakenState, stand_in, wanted};
@@ -75,9 +75,9 @@ pub(crate) fn picture_name(path: &str) -> &str {
 const GAP: f32 = 4.0;
 const ROOM: f32 = 6.0;
 /// The panel at the shipped size: its width, for the band's two figures;
-/// the middle of the modes' chips under the band; the tile that sums up the
-/// preset, from its top, its lines' middles down it and its height, and
-/// the width of its button; and the room under the tile.
+/// the middle of the NZXT modes' chips under the band; the tile that sums
+/// up the running mode, from its top, its lines' middles down it and its
+/// height, and the width of its button; and the room under the tile.
 const WIDTH: f32 = PAIR_WIDTH;
 const MODES: f32 = BAND + 14.0;
 const SUMMARY: f32 = BAND + 34.0;
@@ -107,23 +107,37 @@ pub struct Nzxt {
     glide: Cell<Option<Glide>>,
 }
 
-/// The droplet's colour as it last changed: the colour it left, the mode
-/// whose colour it goes to, none for the bar's own, and since when, none
-/// once it is there.
+/// The droplet's colour as it last changed: the colour it left, the NZXT
+/// mode whose colour it goes to, none for the bar's own, and since when,
+/// none once it is there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Glide {
     from: Rgba,
-    to: Option<Mode>,
+    to: Option<NzxtMode>,
     since: Option<Instant>,
 }
 
 /// What a press on the panel is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
-    /// A power mode's chip, whether or not a press on it does anything.
-    Chip(Mode),
+    /// An NZXT mode's chip, whether or not a press on it does anything.
+    Chip(NzxtMode),
     /// The button that opens the settings at the presets.
     Settings,
+}
+
+/// An NZXT mode's colour in `theme`, as [`powermode::mode_color`] gives
+/// the power modes theirs from low to high: quiet's good, normal's the
+/// accent and full's bad, so that each power mode that runs its own NZXT
+/// mode has the droplet in its own colour.
+///
+/// [`powermode::mode_color`]: crate::widgets::powermode::mode_color
+pub(crate) fn mode_color(theme: &crate::theme::Theme, mode: NzxtMode) -> Rgba {
+    match mode {
+        NzxtMode::Quiet => theme.good,
+        NzxtMode::Normal => theme.primary,
+        NzxtMode::Full => theme.bad,
+    }
 }
 
 impl Nzxt {
@@ -160,17 +174,11 @@ impl Nzxt {
         grown(self.size, v)
     }
 
-    /// The power mode, whose chip is the chosen one: balanced without
-    /// power-profiles-daemon, whose preset runs then.
-    fn mode() -> Mode {
-        powermode::active().unwrap_or(Mode::Balanced)
-    }
-
-    /// The droplet's colour now, of the mode `to`, or `rest` for none: a
-    /// new mode's glides in as one scheme crosses over into another, the
+    /// The droplet's colour now, of the NZXT mode `to`, or `rest` for none:
+    /// a new mode's glides in as one scheme crosses over into another, the
     /// bar's one change of colour that moves.
-    fn droplet(&self, to: Option<Mode>, theme: &crate::theme::Theme, rest: Rgba) -> Rgba {
-        let color = |mode: Option<Mode>| mode.map_or(rest, |m| powermode::mode_color(theme, m));
+    fn droplet(&self, to: Option<NzxtMode>, theme: &crate::theme::Theme, rest: Rgba) -> Rgba {
+        let color = |mode: Option<NzxtMode>| mode.map_or(rest, |m| mode_color(theme, m));
         let now = Instant::now();
         let shown = |g: Glide| match g.since {
             Some(since) => {
@@ -240,8 +248,14 @@ impl Nzxt {
         if at.x < x0 || at.x >= x1 || (at.y - y).abs() > half {
             return None;
         }
-        let i = ((at.x - x0) / (x1 - x0) * Mode::ALL.len() as f32) as usize;
-        Mode::ALL.get(i).copied().map(Hit::Chip)
+        let i = ((at.x - x0) / (x1 - x0) * NzxtMode::ALL.len() as f32) as usize;
+        NzxtMode::ALL.get(i).copied().map(Hit::Chip)
+    }
+
+    /// What runs, as the thread last applied it, or else as it would run
+    /// now: the chips and the tile show the same.
+    fn running(found: &State) -> Option<Running> {
+        found.running.or_else(running)
     }
 
     fn draw_card(
@@ -290,49 +304,40 @@ impl Nzxt {
         } else {
             Vec::new()
         };
-        // What the power mode's header says in the alert's colour, such as
-        // why the chips are locked, in place of the subtitle.
-        let offered = powermode::offered();
-        match &offered.alert {
-            Some(alert) => {
-                s.band((Symbol::Droplet, title, None), &figures, face, big);
-                let ink = s.faded(theme.alert);
-                s.band_subtitle(alert, ink);
-            }
-            None => s.band((Symbol::Droplet, title, subtitle), &figures, face, big),
-        }
+        s.band((Symbol::Droplet, title, subtitle), &figures, face, big);
 
-        let mode = Self::mode();
+        let control = self.settings.control;
+        let running = Self::running(found);
         let lit = pointer.and_then(|at| self.hit(p0, at));
         let lit_chip = match lit {
-            Some(Hit::Chip(m)) if switches(m, &offered, mode) => {
-                Mode::ALL.iter().position(|&x| x == m)
+            Some(Hit::Chip(m)) if picks(m, running, control) => {
+                NzxtMode::ALL.iter().position(|&x| x == m)
             }
             _ => None,
         };
         let at = s.control_at(sheet::INSET, MODES);
         let width = s.g(WIDTH - 2.0 * sheet::INSET);
         let (look, ink) = (s.pen.controls.choice, crate::looks::Ink::new(theme, s.fade));
-        let words = Mode::ALL.map(Mode::title);
-        let crossed = Mode::ALL.map(|m| offered.barred(m) && m != mode);
-        let chosen = Mode::ALL.iter().position(|&m| m == mode);
+        let words = NzxtMode::ALL.map(NzxtMode::title);
+        let dots = NzxtMode::ALL.map(|m| mode_color(theme, m));
+        let shown = running.map_or(NzxtMode::Normal, |r| r.mode);
+        // With the presets off, none runs; while the game mode runs its
+        // own, no other can.
+        let game = running.is_some_and(|r| r.by == By::GameMode);
+        let crossed = NzxtMode::ALL.map(|m| !control || (game && m != shown));
+        let chosen = (NzxtMode::ALL.iter())
+            .position(|&m| m == shown)
+            .filter(|_| control);
         crate::looks::crossed_choice(
-            s.scene, s.pen, look, at, width, &words, chosen, lit_chip, &crossed, ink,
+            s.scene, s.pen, look, at, width, &words, chosen, lit_chip, &crossed, &dots, ink,
         );
 
         let (left, right) = (s.left(), s.right());
         s.tile(left, right, SUMMARY, SUMMARY + TILE);
         let [b0, _] = self.button_box(p0);
         let room = b0.x - s.g(PAD) - (left + s.g(PAD));
-        let lines = if self.settings.control {
-            let running = found.running.or_else(running);
-            let shown = running.map_or(Mode::Balanced, |r| r.mode);
-            summary(
-                self.settings.preset(shown),
-                shown,
-                found,
-                running.map(|r| r.by),
-            )
+        let lines = if control {
+            summary(self.settings.preset(shown), shown, found, running)
         } else {
             PRESETS_OFF.map(str::to_owned)
         };
@@ -365,20 +370,27 @@ impl Nzxt {
 /// running preset's.
 const PRESETS_OFF: [&str; 2] = ["Presets off", "The devices keep what they were last set"];
 
-/// Whether a press on the chip of `mode` switches to it: a mode `offered`
-/// that can be set, other than the `active` one.
-fn switches(mode: Mode, offered: &powermode::Offered, active: Mode) -> bool {
-    !offered.barred(mode) && mode != active
+/// Whether a press on the chip of `mode` runs it: with the presets on, a
+/// mode other than the one `running`, while the game mode doesn't run its
+/// own, which a pick would wait behind until the game mode's end ends it.
+fn picks(mode: NzxtMode, running: Option<Running>, control: bool) -> bool {
+    let game = running.is_some_and(|r| r.by == By::GameMode);
+    control && !game && running.is_none_or(|r| r.mode != mode)
 }
 
-/// What `preset` does, in two lines, for the devices `state` found: what
-/// the pump and the fan follow, then what the screen shows and the
-/// lighting. While the game mode runs it, or the devices run it alone, as
-/// `by` says, with a Kraken, the first line names the mode it runs, which
-/// the power mode's chips don't show, and the cooling takes the second:
-/// the two don't fit one line beside the Settings… button at the shipped
-/// size.
-fn summary(preset: &NzxtPreset, mode: Mode, state: &State, by: Option<By>) -> [String; 2] {
+/// What `preset`, NZXT mode `mode`'s, does, in two lines, for the devices
+/// `state` found. With a Kraken, the first line names the mode and why it
+/// runs, as `running` has it, which is what the chips can't show, and the
+/// cooling takes the second: what the pump and the fan follow. The two
+/// don't fit one line beside the Settings… button at the shipped size.
+/// Before anything runs, the cooling and then what the screen shows and
+/// the lighting.
+fn summary(
+    preset: &NzxtPreset,
+    mode: NzxtMode,
+    state: &State,
+    running: Option<Running>,
+) -> [String; 2] {
     let of = |source: NzxtSource| match source {
         NzxtSource::Liquid => "the liquid",
         NzxtSource::Cpu => "the CPU",
@@ -398,13 +410,15 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, by: Option<By>) -> [S
         NzxtEffect::Off => "lighting off".to_owned(),
         effect => format!("{} lighting", effect.title()),
     };
-    let named = match by {
-        Some(By::GameMode) => Some(GAME_MODE),
-        Some(By::User) => Some("the cooler alone"),
-        _ => None,
-    };
-    match (state.kraken.is_some(), state.rgb, named) {
-        (true, _, Some(cause)) => [format!("{} for {cause}", mode.title()), cooling],
+    let title = mode.title();
+    let why = running.map(|r| match (r.by, r.power) {
+        (By::PowerMode, Some(power)) => format!("{title}, as {} runs it", power_in_words(power)),
+        (By::GameMode, _) => format!("{title} for the {GAME_MODE}"),
+        (By::User, _) => format!("{title} until the power mode switches"),
+        (By::PowerMode | By::Fallback, _) => format!("{title} without a power mode"),
+    });
+    match (state.kraken.is_some(), state.rgb, why) {
+        (true, _, Some(why)) => [why, cooling],
         (true, true, None) => [cooling, format!("{screen} · {lighting}")],
         (true, false, None) => [cooling, screen],
         // The lighting's line starts it, without the Kraken's before it.
@@ -416,13 +430,21 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, by: Option<By>) -> [S
     }
 }
 
-/// What the command line's rows of `nzxt power-saver`, `nzxt balanced`
-/// and `nzxt performance` say in place of their help, by their lines: what
-/// each mode's preset in `settings` runs the pump and the fan at, at the
-/// liquid's temperature now and the CPU's where a channel follows it, as
-/// `Balanced's preset: pump 76% · fan 64% at 43 °C`. No rows with the
-/// presets off, without a Kraken or before its first reading, where there
-/// is nothing a preset would run at.
+/// The power mode `power` in a sentence, as "as balanced runs it".
+fn power_in_words(power: Mode) -> &'static str {
+    match power {
+        Mode::PowerSaver => "the power saver",
+        Mode::Balanced => "balanced",
+        Mode::Performance => "performance",
+    }
+}
+
+/// What the command line's rows of `nzxt quiet`, `nzxt normal` and `nzxt
+/// full` say in place of their help, by their lines: what each NZXT mode in
+/// `settings` runs the pump and the fan at, at the liquid's temperature now
+/// and the CPU's where a channel follows it, as `Quiet: pump 76% · fan 64%
+/// at 43 °C`. No rows with the presets off, without a Kraken or before its
+/// first reading, where there is nothing a mode would run at.
 ///
 /// The Kraken's own lookup between two degrees isn't known, so a row reads
 /// its curve at the degree nearest the liquid's, and may differ by a
@@ -436,14 +458,14 @@ pub(crate) fn command_abouts(settings: &NzxtSettings) -> Vec<(String, String)> {
     };
     let liquid = status.liquid.round();
     let at = (liquid - LIQUID.0).clamp(0.0, (kraken::DUTIES - 1) as f32) as usize;
-    (Mode::ALL.into_iter())
+    (NzxtMode::ALL.into_iter())
         .map(|mode| {
             let preset = settings.preset(mode);
             let (pump, pump_cpu) = kraken::running(&preset.pump, PUMP_LEAST, state.cpu);
             let (fan, fan_cpu) = kraken::running(&preset.fan, 0.0, state.cpu);
             let duty = |table: &[u8]| crate::units::percent(f32::from(table[at]) / 100.0);
             let mut about = format!(
-                "{}'s preset: pump {} · fan {} at {liquid:.0} °C",
+                "{}: pump {} · fan {} at {liquid:.0} °C",
                 mode.title(),
                 duty(&pump),
                 duty(&fan),
@@ -485,8 +507,8 @@ impl Widget for Nzxt {
             .and_then(|s| s.kraken.as_ref())
             .and_then(|k| k.status);
         let side = self.side * self.k;
-        // The running mode's colour, as the power mode's slider has it; the
-        // bar's own, tinted by the heat, where no mode is known.
+        // The running NZXT mode's colour; the bar's own, tinted by the
+        // heat, where no mode is known.
         let to = (state.as_ref())
             .and_then(|s| s.running)
             .filter(|r| r.by != By::Fallback)
@@ -580,7 +602,7 @@ impl Widget for Nzxt {
             None => None,
         };
         if let Some(preset) = preset {
-            h = h.fact(Mark::Dot, Tone::Faint, "Preset", preset);
+            h = h.fact(Mark::Dot, Tone::Faint, "Mode", preset);
         }
         Some(h)
     }
@@ -600,18 +622,16 @@ impl Widget for Nzxt {
     }
 
     fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
-        if Self::found(&state()).is_none() {
-            return Pressed::Nothing;
-        }
         if button != engine::Button::Left {
             return Pressed::Nothing;
         }
+        let state = state();
+        let Some(found) = Self::found(&state) else {
+            return Pressed::Nothing;
+        };
         match self.hit(p0, at) {
-            // The mode switches as from the power mode's slider, and the
-            // devices follow it once the daemon has switched.
-            Some(Hit::Chip(mode))
-                if switches(mode, &powermode::offered(), Self::mode()) && powermode::ask(mode) =>
-            {
+            Some(Hit::Chip(mode)) if picks(mode, Self::running(found), self.settings.control) => {
+                run_alone(mode);
                 Pressed::Redraw
             }
             Some(Hit::Settings) => Pressed::Settings(NAME),
@@ -620,11 +640,12 @@ impl Widget for Nzxt {
     }
 
     fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
-        if Self::found(&state()).is_none() {
+        let state = state();
+        let Some(found) = Self::found(&state) else {
             return false;
-        }
+        };
         match self.hit(p0, at) {
-            Some(Hit::Chip(mode)) => switches(mode, &powermode::offered(), Self::mode()),
+            Some(Hit::Chip(mode)) => picks(mode, Self::running(found), self.settings.control),
             Some(Hit::Settings) => true,
             None => false,
         }
@@ -632,7 +653,6 @@ impl Widget for Nzxt {
 
     fn panel_closed(&self) {
         reader::panel(false);
-        powermode::forget_refusals();
     }
 
     /// For the chips and the button lit under the pointer.

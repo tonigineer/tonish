@@ -87,7 +87,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: PowermodeAction,
     },
-    /// The NZXT cooler on the bar: print the liquid's temperature, open, close or toggle its panel, with the readings and chips that switch the power mode, or switch the power mode, whose preset the cooler runs, to the next mode or to one by name, and print it; while GameMode locks the power mode out of a mode, that mode switches the cooler alone
+    /// The NZXT cooler on the bar: print the liquid's temperature, open, close or toggle its panel, with the readings and a chip for each of its modes, or run its next mode or one by name until the power mode switches, and print it
     Nzxt {
         #[arg(value_enum, default_value_t)]
         action: NzxtAction,
@@ -242,7 +242,7 @@ pub enum PowermodeAction {
 }
 
 /// What the NZXT cooler answers to, as in `tonish msg nzxt toggle`, and
-/// the power modes, whose presets it runs, as in `tonish msg nzxt balanced`
+/// its modes, as in `tonish msg nzxt quiet`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum NzxtAction {
     /// Print the liquid's temperature
@@ -254,13 +254,22 @@ pub enum NzxtAction {
     Close,
     /// Open its panel, or close it if it is open
     Toggle,
-    /// Switch the power mode to the next that can be set, round from performance to the power saver, and the cooler to its preset; while GameMode locks the power mode, the cooler alone to the next preset after the one it runs
+    /// Run the cooler at the mode after the one it runs, round from full to quiet, until the power mode switches; the power mode stays as it is
     Next,
-    /// Switch the power mode to the power saver, and the cooler to its preset; while GameMode locks the power mode out of it, the cooler alone
+    /// Run the cooler at its quiet mode until the power mode switches; the power mode stays as it is
+    Quiet,
+    /// Run the cooler at its normal mode until the power mode switches; the power mode stays as it is
+    Normal,
+    /// Run the cooler at its full mode until the power mode switches; the power mode stays as it is
+    Full,
+    /// Switch the power mode to the power saver, and the cooler to the mode it names; while GameMode locks the power mode out of it, the cooler alone
+    #[value(hide = true)]
     PowerSaver,
-    /// Switch the power mode to balanced, and the cooler to its preset; while GameMode locks the power mode out of it, the cooler alone
+    /// Switch the power mode to balanced, and the cooler to the mode it names; while GameMode locks the power mode out of it, the cooler alone
+    #[value(hide = true)]
     Balanced,
-    /// Switch the power mode to performance, and the cooler to its preset
+    /// Switch the power mode to performance, and the cooler to the mode it names
+    #[value(hide = true)]
     Performance,
 }
 
@@ -429,26 +438,46 @@ impl From<crate::widgets::powermode::Mode> for PowermodeAction {
 }
 
 impl NzxtAction {
+    /// Hidden ones too, which clap still reads.
     pub fn name(self) -> String {
         self.to_possible_value()
-            .expect("no action is hidden from clap")
+            .expect("no action is skipped by clap")
             .get_name()
             .to_owned()
     }
 
-    /// The power mode's action, for those that switch the mode, so that
-    /// they switch and answer as the power mode's own messages do; or the
-    /// action every widget answers to, for the rest.
-    pub fn switch(self) -> Result<PowermodeAction, Action> {
+    /// The action every widget answers to, for those that are one.
+    pub fn panel(self) -> Option<Action> {
         match self {
-            NzxtAction::Show => Err(Action::Show),
-            NzxtAction::Open => Err(Action::Open),
-            NzxtAction::Close => Err(Action::Close),
-            NzxtAction::Toggle => Err(Action::Toggle),
-            NzxtAction::Next => Ok(PowermodeAction::Next),
-            NzxtAction::PowerSaver => Ok(PowermodeAction::PowerSaver),
-            NzxtAction::Balanced => Ok(PowermodeAction::Balanced),
-            NzxtAction::Performance => Ok(PowermodeAction::Performance),
+            NzxtAction::Show => Some(Action::Show),
+            NzxtAction::Open => Some(Action::Open),
+            NzxtAction::Close => Some(Action::Close),
+            NzxtAction::Toggle => Some(Action::Toggle),
+            _ => None,
+        }
+    }
+
+    /// The power mode's action, for the power modes' words, which the
+    /// messages took before the cooler had modes of its own, so that a key
+    /// bound to one still switches and answers as the power mode's own
+    /// messages do.
+    pub fn switch(self) -> Option<PowermodeAction> {
+        match self {
+            NzxtAction::PowerSaver => Some(PowermodeAction::PowerSaver),
+            NzxtAction::Balanced => Some(PowermodeAction::Balanced),
+            NzxtAction::Performance => Some(PowermodeAction::Performance),
+            _ => None,
+        }
+    }
+
+    /// The NZXT mode it runs, for those that name one.
+    pub fn mode(self) -> Option<crate::config::NzxtMode> {
+        use crate::config::NzxtMode;
+        match self {
+            NzxtAction::Quiet => Some(NzxtMode::Quiet),
+            NzxtAction::Normal => Some(NzxtMode::Normal),
+            NzxtAction::Full => Some(NzxtMode::Full),
+            _ => None,
         }
     }
 }
@@ -779,6 +808,32 @@ mod tests {
         );
     }
 
+    /// A key bound to `tonish msg nzxt balanced` keeps switching the power
+    /// mode, but neither the help nor the command line offers the power
+    /// modes' words beside the NZXT modes', which would hold two kinds of
+    /// mode.
+    #[test]
+    fn the_old_nzxt_words_are_read_but_not_listed() {
+        let mut line = Line::command();
+        let nzxt = line.find_subcommand_mut("nzxt").unwrap();
+        let help = nzxt.render_long_help().to_string();
+        let lines: Vec<&str> = commands().iter().map(|(line, _)| line.as_str()).collect();
+        for action in [
+            NzxtAction::PowerSaver,
+            NzxtAction::Balanced,
+            NzxtAction::Performance,
+        ] {
+            let text = Message::Nzxt { action }.line();
+            assert_eq!(Message::parse(&text), Some(Message::Nzxt { action }));
+            assert!(!lines.contains(&text.as_str()), "{text}");
+            assert!(!help.contains(&action.name()), "{help}");
+        }
+        for mode in ["quiet", "normal", "full"] {
+            assert!(help.contains(&format!("{mode}:")), "{help}");
+            assert!(lines.contains(&format!("nzxt {mode}").as_str()), "{mode}");
+        }
+    }
+
     /// But the command line's own, `vim` and `launcher`, and a profile's
     /// switch, which takes a name, each with what it does in clap's words.
     #[test]
@@ -790,7 +845,8 @@ mod tests {
             let left_out = matches!(
                 message,
                 Message::Vim | Message::Launcher { .. } | Message::Profile { .. }
-            ) || matches!(&message, Message::Video { what, .. } if !what.is_empty());
+            ) || matches!(&message, Message::Video { what, .. } if !what.is_empty())
+                || matches!(message, Message::Nzxt { action } if action.switch().is_some());
             let offered = lines.contains(&line.as_str());
             assert_eq!(offered, !prints && !left_out, "{line}");
         }
@@ -907,31 +963,34 @@ mod tests {
         let nzxt = |action| Some(Message::Nzxt { action });
         assert_eq!(Message::parse("nzxt"), nzxt(NzxtAction::Show));
         for (text, action, switch) in [
-            ("nzxt show", NzxtAction::Show, Err(Action::Show)),
-            ("nzxt open", NzxtAction::Open, Err(Action::Open)),
-            ("nzxt close", NzxtAction::Close, Err(Action::Close)),
-            ("nzxt toggle", NzxtAction::Toggle, Err(Action::Toggle)),
-            ("nzxt next", NzxtAction::Next, Ok(PowermodeAction::Next)),
+            ("nzxt show", NzxtAction::Show, None),
+            ("nzxt open", NzxtAction::Open, None),
+            ("nzxt close", NzxtAction::Close, None),
+            ("nzxt toggle", NzxtAction::Toggle, None),
+            ("nzxt next", NzxtAction::Next, None),
+            ("nzxt quiet", NzxtAction::Quiet, None),
+            ("nzxt normal", NzxtAction::Normal, None),
+            ("nzxt full", NzxtAction::Full, None),
             (
                 "nzxt power-saver",
                 NzxtAction::PowerSaver,
-                Ok(PowermodeAction::PowerSaver),
+                Some(PowermodeAction::PowerSaver),
             ),
             (
                 "nzxt balanced",
                 NzxtAction::Balanced,
-                Ok(PowermodeAction::Balanced),
+                Some(PowermodeAction::Balanced),
             ),
             (
                 "nzxt performance",
                 NzxtAction::Performance,
-                Ok(PowermodeAction::Performance),
+                Some(PowermodeAction::Performance),
             ),
         ] {
             assert_eq!(Message::parse(text), nzxt(action), "{text}");
             assert_eq!(Message::Nzxt { action }.line(), text);
             assert_eq!(action.switch(), switch, "{text}");
-            if let Ok(switch) = switch {
+            if let Some(switch) = switch {
                 assert_eq!(text, format!("nzxt {}", switch.name()));
             }
         }

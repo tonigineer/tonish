@@ -53,9 +53,9 @@ fn on_the_switch(config: &Config) -> (Settings, Placed) {
 }
 
 /// The middle of `mode`'s segment of the switch.
-fn segment(p: &Placed, mode: Mode) -> Point {
+fn segment(p: &Placed, mode: NzxtMode) -> Point {
     let ([a, b], _) = switch_rect(p);
-    let i = Mode::ALL.iter().position(|&m| m == mode).unwrap();
+    let i = NzxtMode::ALL.iter().position(|&m| m == mode).unwrap();
     Point::new(a.x + (i as f32 + 0.5) * MODE_W, (a.y + b.y) / 2.0)
 }
 
@@ -103,31 +103,31 @@ fn the_screen_turned_row_sets_each_turn() {
 fn the_switch_shows_the_rows_of_the_picked_mode_alone() {
     let config = Config::default();
     let (mut s, p) = on_the_switch(&config);
-    assert_eq!(s.preset_mode(), Mode::Balanced);
-    assert!(shows(&s, "nzxt.balanced.pump.liquid"));
+    assert_eq!(s.preset_mode(), NzxtMode::Normal);
+    assert!(shows(&s, "nzxt.normal.pump.liquid"));
     for path in [
-        "nzxt.balanced.pump.cpu",
-        "nzxt.performance.pump.liquid",
-        "nzxt.power_saver.screen.show",
-        "nzxt.performance.lighting.effect",
+        "nzxt.normal.pump.cpu",
+        "nzxt.full.pump.liquid",
+        "nzxt.quiet.screen.show",
+        "nzxt.full.lighting.effect",
     ] {
         assert!(!shows(&s, path), "{path}");
     }
     assert_eq!(
-        press(&mut s, segment(&p, Mode::Balanced), &config),
+        press(&mut s, segment(&p, NzxtMode::Normal), &config),
         Response::Nothing
     );
-    let pressed = press(&mut s, segment(&p, Mode::Performance), &config);
+    let pressed = press(&mut s, segment(&p, NzxtMode::Full), &config);
     assert_eq!(pressed, Response::Redraw);
     s.take(&config);
-    assert!(shows(&s, "nzxt.performance.pump.liquid"));
-    assert!(shows(&s, "nzxt.performance.lighting.colors"));
-    assert!(!shows(&s, "nzxt.balanced.pump.liquid"));
+    assert!(shows(&s, "nzxt.full.pump.liquid"));
+    assert!(shows(&s, "nzxt.full.lighting.colors"));
+    assert!(!shows(&s, "nzxt.normal.pump.liquid"));
     let mut cpu = config.clone();
-    cpu.nzxt.performance.fan.source = NzxtSource::Cpu;
+    cpu.nzxt.full.fan.source = NzxtSource::Cpu;
     s.take(&cpu);
-    assert!(shows(&s, "nzxt.performance.fan.cpu"));
-    assert!(!shows(&s, "nzxt.performance.fan.liquid"));
+    assert!(shows(&s, "nzxt.full.fan.cpu"));
+    assert!(!shows(&s, "nzxt.full.fan.liquid"));
 }
 
 /// Whether the switch's mark under the preset that runs says `text`, with
@@ -144,24 +144,62 @@ fn marked(s: &mut Settings, config: &Config, text: &str) -> bool {
 fn the_switch_follows_what_runs_and_keeps_a_pick_until_it_changes() {
     let config = Config::default();
     let (mut s, p) = on_the_switch(&config);
-    press(&mut s, segment(&p, Mode::PowerSaver), &config);
+    press(&mut s, segment(&p, NzxtMode::Quiet), &config);
     s.take(&config);
     s.take(&config);
-    assert_eq!(s.preset_mode(), Mode::PowerSaver, "kept");
-    assert!(powermode::ask(Mode::Performance));
+    assert_eq!(s.preset_mode(), NzxtMode::Quiet, "kept");
+    assert!(powermode::ask(powermode::Mode::Performance));
     s.take(&config);
-    assert_eq!(s.preset_mode(), Mode::Performance, "moved");
+    assert_eq!(s.preset_mode(), NzxtMode::Full, "moved");
     assert!(marked(&mut s, &config, "Running now"));
     let mut game = config.gamemode.clone();
-    game.nzxt = Mode::PowerSaver;
+    game.nzxt = NzxtMode::Quiet;
     gamemode::configure(&game);
     gamemode::set(true, gamemode::By::User);
     s.take(&config);
-    assert_eq!(s.preset_mode(), Mode::PowerSaver);
+    assert_eq!(s.preset_mode(), NzxtMode::Quiet);
     assert!(marked(&mut s, &config, "Running now: game mode"));
     gamemode::set(false, gamemode::By::User);
     s.take(&config);
-    assert_eq!(s.preset_mode(), Mode::Performance);
+    assert_eq!(s.preset_mode(), NzxtMode::Full);
+}
+
+/// Where `powermode.nzxt` has balanced run full, and where a mode is
+/// picked by hand: the switch moves to the NZXT mode itself, and its mark
+/// stands under that mode's segment.
+#[test]
+fn the_switch_marks_the_nzxt_mode_that_runs_not_the_power_mode() {
+    use crate::config::PowerModeNzxt;
+    let config = Config::default();
+    devices::follow(devices::Want::Presets(Box::new(devices::Follow {
+        nzxt: config.nzxt.clone(),
+        modes: PowerModeNzxt {
+            balanced: NzxtMode::Full,
+            ..PowerModeNzxt::OWN
+        },
+    })));
+    let (mut s, p) = on_the_switch(&config);
+    assert_eq!(powermode::active(), Some(powermode::Mode::Balanced));
+    let under = |s: &mut Settings| {
+        let scene = drawn(s, &config);
+        let size = s.m.small() - 0.5;
+        let at = written_in(&scene, Family::Sans, "Running now", size).unwrap();
+        let left = at.iter().map(|r| r[0].x).fold(f32::INFINITY, f32::min);
+        let right = at.iter().map(|r| r[1].x).fold(f32::NEG_INFINITY, f32::max);
+        (left + right) / 2.0
+    };
+    for mode in [NzxtMode::Full, NzxtMode::Quiet] {
+        if mode == NzxtMode::Quiet {
+            devices::run_alone(mode);
+            s.take(&config);
+        }
+        assert_eq!(s.preset_mode(), mode);
+        let x = under(&mut s);
+        assert!(
+            (x - segment(&p, mode).x).abs() < MODE_W / 2.0,
+            "{mode:?} at {x}"
+        );
+    }
 }
 
 /// With `nzxt.control` off nothing runs the presets, though the switch
@@ -174,14 +212,14 @@ fn with_the_presets_off_no_preset_is_marked_running() {
     config.nzxt.control = false;
     s.take(&config);
     assert!(!marked(&mut s, &config, "Running now"));
-    assert!(shows(&s, "nzxt.balanced.pump.liquid"));
+    assert!(shows(&s, "nzxt.normal.pump.liquid"));
 }
 
 // ── Curves ───────────────────────────────────────────────────────────────────
 
 /// The balanced pump's liquid curve, laid out, and its editor.
 fn pump_curve(s: &mut Settings) -> (Placed, Editor) {
-    let p = show_on(s, SIZE, "nzxt.balanced.pump.liquid");
+    let p = show_on(s, SIZE, "nzxt.normal.pump.liquid");
     let e = editor(&p, NzxtSource::Liquid, Channel::Pump);
     (p, e)
 }
@@ -194,7 +232,7 @@ fn a_dragged_point_is_written_at_the_release() {
     let config = Config::default();
     let mut s = Settings::default();
     let (_, e) = pump_curve(&mut s);
-    let curve = &config.nzxt.balanced.pump.liquid;
+    let curve = &config.nzxt.normal.pump.liquid;
     assert_eq!(press(&mut s, e.point(curve[1]), &config), Response::Redraw);
     assert!(s.holding_block());
     let to = e.point((50.0, 70.0));
@@ -202,7 +240,7 @@ fn a_dragged_point_is_written_at_the_release() {
     assert!(!s.drag((to.x, to.y), card()), "nothing moved");
     let mut want = curve.clone();
     want[1] = (44.0, 70.0);
-    let path = "nzxt.balanced.pump.liquid";
+    let path = "nzxt.normal.pump.liquid";
     assert_eq!(
         s.release(&config),
         Response::Change(vec![(path, Value::Points(want))])
@@ -218,12 +256,12 @@ fn a_point_is_added_on_the_line_and_taken_away_with_a_right_click() {
     let config = Config::default();
     let mut s = Settings::default();
     let (_, e) = pump_curve(&mut s);
-    let curve = config.nzxt.balanced.pump.liquid.clone();
+    let curve = config.nzxt.normal.pump.liquid.clone();
     let on = e.point((40.0, 70.0));
     assert_eq!(press(&mut s, on, &config), Response::Redraw);
     let mut more = curve.clone();
     more.insert(2, (40.0, 70.0));
-    let path = "nzxt.balanced.pump.liquid";
+    let path = "nzxt.normal.pump.liquid";
     assert_eq!(
         s.release(&config),
         Response::Change(vec![(path, Value::Points(more))])
@@ -237,7 +275,7 @@ fn a_point_is_added_on_the_line_and_taken_away_with_a_right_click() {
         Response::Change(vec![(path, Value::Points(fewer))])
     );
     let mut two = config.clone();
-    two.nzxt.balanced.pump.liquid = vec![(20.0, 40.0), (55.0, 100.0)];
+    two.nzxt.normal.pump.liquid = vec![(20.0, 40.0), (55.0, 100.0)];
     s.take(&two);
     assert_eq!(right(&mut s, e.point((20.0, 40.0))), Response::Nothing);
     assert_eq!(
@@ -250,7 +288,7 @@ fn a_point_is_added_on_the_line_and_taken_away_with_a_right_click() {
 // ── Pictures ─────────────────────────────────────────────────────────────────
 
 /// Balanced's cells of what the screen shows.
-const SHOWS: &str = "nzxt.balanced.screen.show";
+const SHOWS: &str = "nzxt.normal.screen.show";
 /// The pictures of [`with_pictures`], in the list's order rather than
 /// their names'. The files need not be there: their cells show broken.
 const GIF: &str = "~/Pictures/b.gif";
@@ -296,7 +334,7 @@ fn the_cells_come_from_the_list() {
     let (mut s, p) = on_the_cells(&config);
     let mut on = |k: usize| press(&mut s, middle(cell_rect(&p, k)), &config);
     let show = |what: &str| (SHOWS, text(what));
-    let picture = |file: &str| ("nzxt.balanced.screen.picture", text(file));
+    let picture = |file: &str| ("nzxt.normal.screen.picture", text(file));
     assert_eq!(on(0), Response::Change(vec![show("liquid")]));
     assert_eq!(on(1), Response::Change(vec![show("black")]));
     for (k, file) in [(2, GIF), (3, STILL)] {
@@ -313,7 +351,7 @@ fn the_cells_come_from_the_list() {
 #[test]
 fn the_line_under_the_pictures_says_what_matters_most() {
     let settings = Config::default().nzxt;
-    let mut screen = settings.balanced.screen.clone();
+    let mut screen = settings.normal.screen.clone();
     let listed = |paths: &[&str]| -> Vec<Thumbnail> {
         (paths.iter())
             .map(|&path| Thumbnail {
@@ -424,9 +462,9 @@ fn a_picture_taken_off_turns_its_presets_to_the_liquid() {
     let mut config = with_pictures();
     let nzxt = &mut config.nzxt;
     for (screen, picture) in [
-        (&mut nzxt.power_saver.screen, STILL),
-        (&mut nzxt.balanced.screen, GIF),
-        (&mut nzxt.performance.screen, GIF),
+        (&mut nzxt.quiet.screen, STILL),
+        (&mut nzxt.normal.screen, GIF),
+        (&mut nzxt.full.screen, GIF),
     ] {
         screen.show = NzxtShows::Picture;
         screen.picture = picture.into();
@@ -434,8 +472,8 @@ fn a_picture_taken_off_turns_its_presets_to_the_liquid() {
     let liquid = text("liquid");
     let want = vec![
         (PICTURES, list(&[STILL])),
-        ("nzxt.balanced.screen.show", liquid.clone()),
-        ("nzxt.performance.screen.show", liquid),
+        ("nzxt.normal.screen.show", liquid.clone()),
+        ("nzxt.full.screen.show", liquid),
     ];
     assert_eq!(removed(&config.nzxt, 0), Response::Change(want));
     config.nzxt.pictures.push(GIF.into());
@@ -463,9 +501,9 @@ fn a_press_on_the_plus_opens_the_chooser_for_pictures() {
 fn the_brightness_row_is_left_out_while_the_screen_is_black() {
     let mut config = Config::default();
     let (mut s, _) = on_the_cells(&config);
-    let brightness = "nzxt.balanced.screen.brightness";
+    let brightness = "nzxt.normal.screen.brightness";
     assert!(shows(&s, brightness));
-    config.nzxt.balanced.screen.show = NzxtShows::Black;
+    config.nzxt.normal.screen.show = NzxtShows::Black;
     s.take(&config);
     assert!(!shows(&s, brightness));
     assert!(shows(&s, SHOWS));
@@ -529,22 +567,22 @@ fn an_effect_that_takes_no_colours_shows_no_colour_rows() {
     powermode::stand_in();
     let mut config = Config::default();
     let mut s = Settings::default();
-    show_on(&mut s, SIZE, "nzxt.balanced.lighting.effect");
-    assert!(shows(&s, "nzxt.balanced.lighting.colors"));
+    show_on(&mut s, SIZE, "nzxt.normal.lighting.effect");
+    assert!(shows(&s, "nzxt.normal.lighting.colors"));
     for (effect, colours, speed) in [
         (NzxtEffect::Rainbow, false, true),
         (NzxtEffect::Off, false, false),
         (NzxtEffect::Wave, true, true),
     ] {
-        config.nzxt.balanced.lighting.effect = effect;
+        config.nzxt.normal.lighting.effect = effect;
         s.take(&config);
         let shown = (
-            shows(&s, "nzxt.balanced.lighting.colors"),
-            shows(&s, "nzxt.balanced.lighting.speed"),
+            shows(&s, "nzxt.normal.lighting.colors"),
+            shows(&s, "nzxt.normal.lighting.speed"),
         );
         assert_eq!(shown, (colours, speed), "{effect:?}");
     }
-    let p = s.placed(SIZE, "nzxt.balanced.lighting.effect").unwrap();
+    let p = s.placed(SIZE, "nzxt.normal.lighting.effect").unwrap();
     let chip = |effect| {
         middle(
             effect_rects(&p)
@@ -555,21 +593,18 @@ fn an_effect_that_takes_no_colours_shows_no_colour_rows() {
         )
     };
     let two = [Rgba::from_hex(0xe0362c, 1.0), Rgba::from_hex(0xff9f1c, 1.0)];
-    config.nzxt.balanced.lighting.colors = two.to_vec();
+    config.nzxt.normal.lighting.colors = two.to_vec();
     let fixed = press(&mut s, chip(NzxtEffect::Fixed), &config);
     let want = vec![
-        ("nzxt.balanced.lighting.effect", Value::Text("fixed".into())),
+        ("nzxt.normal.lighting.effect", Value::Text("fixed".into())),
         (
-            "nzxt.balanced.lighting.colors",
+            "nzxt.normal.lighting.colors",
             Value::List(vec!["#e0362c".into()]),
         ),
     ];
     assert_eq!(fixed, Response::Change(want));
     let rainbow = press(&mut s, chip(NzxtEffect::Rainbow), &config);
-    let want = vec![(
-        "nzxt.balanced.lighting.effect",
-        Value::Text("rainbow".into()),
-    )];
+    let want = vec![("nzxt.normal.lighting.effect", Value::Text("rainbow".into()))];
     assert_eq!(rainbow, Response::Change(want));
 }
 
@@ -579,7 +614,7 @@ fn an_effect_that_takes_no_colours_shows_no_colour_rows() {
 fn the_lighting_is_left_out_without_an_rgb_controller() {
     let config = Config::default();
     let (mut s, _) = on_the_switch(&config);
-    let effect = "nzxt.balanced.lighting.effect";
+    let effect = "nzxt.normal.lighting.effect";
     assert!(shows(&s, effect), "before the thread looked");
     let kraken = devices::State {
         looked: true,
@@ -593,7 +628,7 @@ fn the_lighting_is_left_out_without_an_rgb_controller() {
     devices::stand_in(Some(kraken.clone()));
     s.take(&config);
     assert!(!shows(&s, effect));
-    assert!(shows(&s, "nzxt.balanced.screen.show"));
+    assert!(shows(&s, "nzxt.normal.screen.show"));
     devices::stand_in(Some(devices::State {
         rgb: true,
         ..kraken
@@ -608,15 +643,15 @@ fn the_lighting_is_left_out_without_an_rgb_controller() {
 fn a_swatch_sets_the_colour_picked() {
     powermode::stand_in();
     let mut config = Config::default();
-    config.nzxt.balanced.lighting.effect = NzxtEffect::Wave;
-    config.nzxt.balanced.lighting.colors = vec![Rgba::from_hex(0xe0362c, 1.0); 2];
+    config.nzxt.normal.lighting.effect = NzxtEffect::Wave;
+    config.nzxt.normal.lighting.colors = vec![Rgba::from_hex(0xe0362c, 1.0); 2];
     let mut s = Settings::default();
-    show_on(&mut s, SIZE, "nzxt.balanced.lighting.colors");
+    show_on(&mut s, SIZE, "nzxt.normal.lighting.colors");
     s.take(&config);
     drawn(&mut s, &config);
-    let p = s.placed(SIZE, "nzxt.balanced.lighting.colors").unwrap();
+    let p = s.placed(SIZE, "nzxt.normal.lighting.colors").unwrap();
     let accent = crate::config::color_text(s.swatches()[0]);
-    let path = "nzxt.balanced.lighting.colors";
+    let path = "nzxt.normal.lighting.colors";
     let list = |c: &[&str]| Value::List(c.iter().map(|&c| c.to_owned()).collect());
     let first = press(&mut s, swatch_at(&p, 0), &config);
     assert_eq!(

@@ -193,7 +193,7 @@ def test_tab_goes_past_the_rows_shown_and_control_f_takes_the_row(desktop):
     for _ in range(4):
         desktop.key("Tab")
     desktop.key("f", control=True)
-    assert wait_for(lambda: typed(desktop) == ":nzxt power-saver"), typed(desktop)
+    assert wait_for(lambda: typed(desktop) == ":nzxt quiet"), typed(desktop)
 
 
 def test_enter_on_a_crossed_out_row_keeps_the_line_open(desktop):

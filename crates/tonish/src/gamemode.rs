@@ -1,7 +1,7 @@
 //! The game mode, which the widget on the bar, `tonish msg gamemode` and
 //! the settings turn on and off. While it is on, it does what `gamemode` in
 //! the settings says: power-profiles-daemon holds a mode for tonish, the
-//! NZXT devices follow a mode's preset, Hyprland's looks named are off,
+//! NZXT devices run an NZXT mode, Hyprland's looks named are off,
 //! tonish's own motion plays faster or not at all, the user's commands run
 //! as it turns on and off, and Do not disturb and staying awake are on,
 //! which the shell turns on and off with it through their own messages.
@@ -33,7 +33,7 @@ use std::sync::mpsc;
 
 use tracing::{info, warn};
 
-use crate::config::{Animation, Animations, GamemodeHyprland, GamemodeSettings};
+use crate::config::{Animation, Animations, GamemodeHyprland, GamemodeSettings, NzxtMode};
 use crate::hyprland::{self, Value};
 use crate::sync::{self, lock};
 use crate::widgets::powermode::{self, Held, Mode};
@@ -127,11 +127,11 @@ pub(crate) fn by() -> Option<By> {
     lock(&STATE).on
 }
 
-/// The mode whose NZXT preset the devices follow, none while it is off.
-pub(crate) fn preset() -> Option<Mode> {
+/// The NZXT mode the devices run, none while it is off.
+pub(crate) fn preset() -> Option<NzxtMode> {
     let s = lock(&STATE);
     s.on?;
-    Some(s.settings.as_ref().map_or(Mode::Performance, |c| c.nzxt))
+    Some(s.settings.as_ref().map_or(NzxtMode::Full, |c| c.nzxt))
 }
 
 /// The mode the daemon goes back to, while the game mode is off and its
@@ -157,7 +157,7 @@ pub(crate) fn parting() -> bool {
 /// `anim`, the springs a monitor's settings set, as tonish plays them:
 /// as they are while the game mode is off, and as `gamemode.animations`
 /// says while it is on, which is not at all, as shipped, before the shell
-/// first gave the settings, as [`preset`] takes the shipped preset then.
+/// first gave the settings, as [`preset`] takes the shipped NZXT mode then.
 pub(crate) fn animation(anim: Animation) -> Animation {
     let s = lock(&STATE);
     match s.settings.as_ref().map(|c| (c.animations, c.speed)) {
@@ -338,6 +338,7 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
         });
         if was.is_some() {
             info!(by = by.name(), "game mode off");
+            crate::widgets::nzxt::end_pick();
             sync(false, Some(false));
         }
         change();
@@ -360,6 +361,7 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
     }
     drop(s);
     if was.is_none() {
+        crate::widgets::nzxt::end_pick();
         sync(false, Some(true));
     }
     change();
@@ -919,19 +921,60 @@ mod tests {
         assert_eq!(powermode::released(), vec![7]);
     }
 
+    /// Has the NZXT thread follow `powermode.nzxt` with balanced running
+    /// quiet and performance normal, rather than each the mode in its own
+    /// place, so that a test shows the choices at work.
+    fn nzxt_named_apart() {
+        use crate::config::PowerModeNzxt;
+        use crate::widgets::nzxt;
+        nzxt::follow(nzxt::Want::Presets(Box::new(nzxt::Follow {
+            nzxt: Config::default().nzxt,
+            modes: PowerModeNzxt {
+                balanced: NzxtMode::Quiet,
+                performance: NzxtMode::Normal,
+                ..PowerModeNzxt::OWN
+            },
+        })));
+    }
+
+    /// Either way, which says what the cooler runs: a mode picked on the
+    /// NZXT panel or by a message before would otherwise outlive it, which
+    /// nothing on screen would explain.
+    #[test]
+    fn the_game_mode_turning_on_or_off_ends_a_pick() {
+        use crate::widgets::nzxt;
+        powermode::stand_in();
+        configure(&settings(|s| s.power = None));
+        nzxt::run_alone(NzxtMode::Quiet);
+        assert_eq!(nzxt::alone(), Some(NzxtMode::Quiet));
+        set(true, By::User);
+        assert_eq!(nzxt::alone(), None, "on");
+        let runs = || nzxt::running().map(|r| (r.mode, r.by));
+        assert_eq!(runs(), Some((NzxtMode::Full, nzxt::By::GameMode)));
+        nzxt::run_alone(NzxtMode::Quiet);
+        set(false, By::User);
+        assert_eq!(nzxt::alone(), None, "off");
+        assert_eq!(runs(), Some((NzxtMode::Normal, nzxt::By::PowerMode)));
+        nzxt::run_alone(NzxtMode::Full);
+        set(false, By::User);
+        assert_eq!(nzxt::alone(), Some(NzxtMode::Full), "off again");
+    }
+
     /// Off by a key during a game, and on and off again, while the hold
     /// parts until GameMode puts the governor back: the daemon keeps
-    /// performance then, whatever it goes back to. Once the hold goes, the
-    /// shell is told, for the NZXT reader to look again.
+    /// performance then, whatever it goes back to, and the NZXT runs what
+    /// the mode it goes back to names. Once the hold goes, the shell is
+    /// told, for the NZXT reader to look again.
     #[test]
     fn turned_off_during_a_game_the_nzxt_follows_the_mode_the_daemon_goes_back_to() {
         use crate::widgets::nzxt;
         holding_during_a_game();
+        nzxt_named_apart();
         let asked = run_games(1).expect("a hold asked for");
         assert_eq!(asked.recv().unwrap(), Ok(()));
         assert!(powermode::ask(Mode::Performance), "the daemon at the hold");
         let runs = || nzxt::running().map(|r| (r.mode, r.by));
-        let back = Some((Mode::Balanced, nzxt::By::PowerMode));
+        let back = Some((NzxtMode::Quiet, nzxt::By::PowerMode));
         set(false, By::User);
         assert_eq!(powermode::active(), Some(Mode::Performance));
         assert_eq!(runs(), back, "off");
@@ -957,16 +1000,17 @@ mod tests {
     fn a_switch_while_the_hold_parts_has_the_nzxt_follow_the_mode_set() {
         use crate::widgets::nzxt;
         holding_during_a_game();
+        nzxt_named_apart();
         let asked = run_games(1).expect("a hold asked for");
         assert_eq!(asked.recv().unwrap(), Ok(()));
         assert!(powermode::ask(Mode::Performance), "the daemon at the hold");
         let runs = || nzxt::running().map(|r| (r.mode, r.by));
         set(false, By::User);
-        assert_eq!(runs(), Some((Mode::Balanced, nzxt::By::PowerMode)), "off");
+        assert_eq!(runs(), Some((NzxtMode::Quiet, nzxt::By::PowerMode)), "off");
         let timeout = std::time::Duration::from_secs(1);
         let answer = powermode::switch(Some(Mode::Performance), timeout);
         assert_eq!(answer, Ok(Mode::Performance));
-        let switched = Some((Mode::Performance, nzxt::By::PowerMode));
+        let switched = Some((NzxtMode::Normal, nzxt::By::PowerMode));
         assert_eq!(runs(), switched, "switched");
         let asked = set(true, By::User).expect("a hold asked for");
         assert_eq!(asked.recv().unwrap(), Ok(()));

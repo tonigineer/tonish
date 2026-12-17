@@ -6,7 +6,7 @@
 use super::super::areas::{Board, Control, Group, Row, group, place, slider};
 use super::look::look_group;
 use crate::changes::Value;
-use crate::config::{Animations, Config};
+use crate::config::{Animations, Config, NzxtMode};
 use crate::widgets::powermode::Mode;
 
 /// The holds power-profiles-daemon takes, by the words the chips show and
@@ -14,12 +14,6 @@ use crate::widgets::powermode::Mode;
 const HOLDS: &[(&str, &str)] = &[
     ("Off", "off"),
     ("Saver", "power-saver"),
-    ("Performance", "performance"),
-];
-
-const PRESETS: &[(&str, &str)] = &[
-    ("Saver", "power-saver"),
-    ("Balanced", "balanced"),
     ("Performance", "performance"),
 ];
 
@@ -50,13 +44,13 @@ fn command(t: &str) -> Result<String, String> {
 }
 
 /// Whether row `path` sets what would do nothing here: Hyprland's looks
-/// outside Hyprland, and the NZXT preset without a Kraken or with
+/// outside Hyprland, and the NZXT mode without a Kraken or with
 /// `nzxt.control` off. The window leaves it out, as it does a row whose
 /// `when` says it doesn't apply, but it hangs on no other row, which
 /// `when` would set it in under.
 pub(in crate::settings) fn lacking(path: &str, config: &Config) -> bool {
     match path {
-        "gamemode.nzxt" => !config.nzxt.control || !crate::widgets::nzxt::kraken(),
+        "gamemode.nzxt" => super::nzxt::no_modes(config),
         _ => path.starts_with("gamemode.hyprland.") && !crate::hyprland::present(),
     }
 }
@@ -141,13 +135,15 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
             Row {
                 path: "gamemode.nzxt",
-                about: "The power mode whose preset the Kraken follows.",
+                about: "The mode the NZXT cooler runs, whatever the power mode names.",
                 when: None,
                 set: |c, v| {
-                    c.gamemode.nzxt = Mode::from_name(v.text()).unwrap_or(Mode::Performance)
+                    if let Some(mode) = NzxtMode::from_name(v.text()) {
+                        c.gamemode.nzxt = mode;
+                    }
                 },
-                label: "NZXT Preset",
-                control: Control::Choice(PRESETS),
+                label: "NZXT Mode",
+                control: Control::Choice(super::nzxt::NZXT_MODES),
                 get: |c| Value::Text(c.gamemode.nzxt.name().into()),
             },
             Row {

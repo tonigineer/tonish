@@ -154,9 +154,15 @@ impl Shell {
         // Without the widget, the presets by the first monitor's settings,
         // as the game mode follows them: the devices are one per machine.
         let first = ids.first().map(|id| &self.monitors[id]);
+        let follow = |m: &Monitor| {
+            Box::new(nzxt::Follow {
+                nzxt: m.config.nzxt.clone(),
+                modes: m.config.powermode.nzxt,
+            })
+        };
         nzxt::follow(match (self.wanting(nzxt::NAME), first) {
-            (Some(m), _) => nzxt::Want::Readings(m.config.nzxt.clone()),
-            (None, Some(m)) if m.config.nzxt.control => nzxt::Want::Presets(m.config.nzxt.clone()),
+            (Some(m), _) => nzxt::Want::Readings(follow(m)),
+            (None, Some(m)) if m.config.nzxt.control => nzxt::Want::Presets(follow(m)),
             _ => nzxt::Want::Nothing,
         });
         self.follow_power_mode();
@@ -193,10 +199,10 @@ impl Shell {
     }
 
     /// Follows GameMode while its games turn the game mode on, by the first
-    /// monitor's settings, as the game mode follows them, while a panel
-    /// that switches the power mode shows, whose governor GameMode sets, or
-    /// while the NZXT devices run a preset alone or the game mode's hold
-    /// parts, each of which ends as GameMode puts the governor back.
+    /// monitor's settings, as the game mode follows them, while the power
+    /// mode's panel shows, whose governor GameMode sets, or while the NZXT
+    /// devices run a mode picked by hand or the game mode's hold parts,
+    /// each of which ends as GameMode puts the governor back.
     pub(super) fn follow_gamemoded(&self) {
         let games = self.gamemode_settings().is_some_and(|c| c.games);
         let alone = crate::widgets::nzxt::alone().is_some();
@@ -250,17 +256,16 @@ impl Shell {
     /// panels of widgets no bar holds as those open and go, which happens
     /// in more places than one, as a card folds, moves to another widget or
     /// goes with its monitor. GameMode is followed, besides for its games,
-    /// while the power mode's panel shows, or the NZXT panel, whose chips
-    /// switch the mode too, whether a bar holds the widget or not, as
-    /// [`Shell::follow_gamemoded`] has it.
+    /// while the power mode's panel shows, whether a bar holds the widget
+    /// or not, as [`Shell::follow_gamemoded`] has it.
     pub(super) fn follow_unheld(&mut self) {
         let shown = self.unheld_shown();
         if shown != self.unheld_followed {
             self.unheld_followed = shown;
             self.follow_widgets();
         }
-        use crate::widgets::{nzxt, powermode};
-        let shows = self.panel_shows(powermode::NAME) || self.panel_shows(nzxt::NAME);
+        use crate::widgets::powermode;
+        let shows = self.panel_shows(powermode::NAME);
         if shows != self.powermode_followed {
             self.powermode_followed = shows;
             // GameMode changes the governor only as games start and quit,

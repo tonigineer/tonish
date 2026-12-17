@@ -841,8 +841,7 @@ fn every_switch_the_daemon_takes_counts_but_not_a_refusal() {
 }
 
 /// While the governor keeps the daemon from a mode, a message to the NZXT
-/// devices runs that mode alone, and switches the power mode to the rest;
-/// the next goes round from the mode they run, past one not offered.
+/// devices runs that mode alone, and switches the power mode to the rest.
 #[test]
 fn a_message_to_the_nzxt_runs_a_mode_the_governor_bars_alone() {
     widget(offering(
@@ -850,28 +849,19 @@ fn a_message_to_the_nzxt_runs_a_mode_the_governor_bars_alone() {
         Mode::Performance,
     ));
     governed("powersave", None);
-    assert_eq!(pinned(Some(Mode::Balanced), Mode::Performance), None);
+    assert_eq!(pinned(Mode::Balanced), None);
     governed("performance", Some(1));
     assert_eq!(
-        pinned(Some(Mode::Balanced), Mode::Performance),
+        pinned(Mode::Balanced),
         Some(Pinned::Alone(Mode::Balanced, "GameMode"))
     );
     assert_eq!(
-        pinned(None, Mode::Performance),
-        Some(Pinned::Alone(Mode::Balanced, "GameMode")),
-        "past the power saver"
-    );
-    assert_eq!(
-        pinned(None, Mode::Balanced),
-        Some(Pinned::Switch(Mode::Performance))
-    );
-    assert_eq!(
-        pinned(Some(Mode::Performance), Mode::Balanced),
+        pinned(Mode::Performance),
         Some(Pinned::Switch(Mode::Performance))
     );
     governed("performance", Some(0));
     assert_eq!(
-        pinned(Some(Mode::Balanced), Mode::Performance),
+        pinned(Mode::Balanced),
         Some(Pinned::Alone(Mode::Balanced, "its governor"))
     );
 }

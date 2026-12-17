@@ -1,5 +1,5 @@
 //! The droplet on the bar, its hover, and the small panel: its readings,
-//! the power mode's chips and the running preset summed up. The devices
+//! the NZXT modes' chips and the running mode summed up. The devices
 //! are what a test stands in for the thread, which never starts, and the
 //! power mode is the tests' stand-in daemon.
 
@@ -12,11 +12,11 @@ use renderer::{Point, Rgba, Scene};
 use super::kraken::Status;
 use super::made_up::status_at;
 use super::*;
-use crate::config::Config;
-use crate::gamemode;
+use crate::config::{Config, PowerModeNzxt};
 use crate::icons::symbols::{Drawn, drawn};
 use crate::testing::{with_pen, written_in};
 use crate::theme::Theme;
+use crate::widgets::powermode;
 
 const KRAKEN: &str = "Kraken 2023 Elite";
 
@@ -36,10 +36,12 @@ fn found(status: Option<Status>, rgb: bool, running: Option<Running>) -> State {
     }
 }
 
-fn by_mode(mode: Mode) -> Option<Running> {
+/// The NZXT mode the shipped settings have power mode `power` run.
+fn by_mode(power: Mode) -> Option<Running> {
     Some(Running {
-        mode,
+        mode: PowerModeNzxt::OWN.of(power),
         by: By::PowerMode,
+        power: Some(power),
     })
 }
 
@@ -126,22 +128,24 @@ fn without_a_kraken_the_droplet_is_faded_with_a_dash() {
     }
 }
 
-/// As the power mode's slider has them; the bar's own, tinted by the heat,
-/// where balanced's runs for want of the daemon.
+/// The NZXT mode's, whichever power mode named it or whoever picked it,
+/// in the colours the power modes gave the modes in their places; the
+/// bar's own, tinted by the heat, where balanced's choice runs for want of
+/// the daemon.
 #[test]
 fn the_droplet_takes_the_running_mode_s_colour() {
     let t = theme();
+    let run = |mode, by, power| Some(Running { mode, by, power });
     for (running, color) in [
         (by_mode(Mode::PowerSaver), t.good),
         (by_mode(Mode::Balanced), t.primary),
         (by_mode(Mode::Performance), t.bad),
         (
-            Some(Running {
-                mode: Mode::PowerSaver,
-                by: By::GameMode,
-            }),
+            run(NzxtMode::Quiet, By::PowerMode, Some(Mode::Performance)),
             t.good,
         ),
+        (run(NzxtMode::Quiet, By::GameMode, None), t.good),
+        (run(NzxtMode::Full, By::User, None), t.bad),
     ] {
         let w = widget();
         stand_in(Some(found(Some(status_at(30.0)), false, running)));
@@ -150,8 +154,9 @@ fn the_droplet_takes_the_running_mode_s_colour() {
     }
     let w = widget();
     let fallback = Some(Running {
-        mode: Mode::Balanced,
+        mode: NzxtMode::Normal,
         by: By::Fallback,
+        power: None,
     });
     stand_in(Some(found(Some(status_at(50.0)), false, fallback)));
     assert_eq!(on_bar(&w).1[0].color, t.alert);
@@ -218,14 +223,15 @@ fn the_hover_names_the_preset_and_the_game_mode() {
     ];
     assert_eq!(
         figures(),
-        [&readings[..], &[pair("Preset", "Balanced")]].concat()
+        [&readings[..], &[pair("Mode", "Normal")]].concat()
     );
     let game = Some(Running {
-        mode: Mode::Performance,
+        mode: NzxtMode::Full,
         by: By::GameMode,
+        power: None,
     });
     stand_in(Some(found(Some(status_at(31.5)), false, game)));
-    let preset = pair("Preset", "Performance · game mode");
+    let preset = pair("Mode", "Full · game mode");
     assert_eq!(figures(), [&readings[..], &[preset]].concat());
 }
 
@@ -245,16 +251,32 @@ fn panel(w: &Nzxt, pointer: Option<Point>) -> Scene {
     scene
 }
 
-/// The middle of `mode`'s chip.
-fn chip(w: &Nzxt, mode: Mode) -> Point {
+fn button(w: &Nzxt) -> Point {
+    w.settings_button(P0)
+}
+
+/// The middle of NZXT mode `mode`'s chip.
+fn chip(w: &Nzxt, mode: NzxtMode) -> Point {
     let x0 = w.g(sheet::INSET);
-    let each = (w.g(WIDTH - sheet::INSET) - x0) / Mode::ALL.len() as f32;
-    let i = Mode::ALL.iter().position(|&m| m == mode).unwrap();
+    let each = (w.g(WIDTH - sheet::INSET) - x0) / NzxtMode::ALL.len() as f32;
+    let i = NzxtMode::ALL.iter().position(|&m| m == mode).unwrap();
     Point::new(x0 + each * (i as f32 + 0.5), w.g(MODES))
 }
 
-fn button(w: &Nzxt) -> Point {
-    w.settings_button(P0)
+/// The colours of the dots before the chips' words, from quiet up: the
+/// round shapes as wide as a dot, on the chips' line.
+fn dots(scene: &Scene, w: &Nzxt) -> Vec<Rgba> {
+    let line = chip(w, NzxtMode::Quiet).y;
+    let mut dots: Vec<(f32, Rgba)> = (scene.shapes.iter())
+        .filter(|s| {
+            let [a, b] = s.bounds();
+            let round = (b.x - a.x - 6.0).abs() < 0.01 && (b.y - a.y - 6.0).abs() < 0.01;
+            round && ((a.y + b.y) / 2.0 - line).abs() < w.g(sheet::INSET)
+        })
+        .map(|s| (s.bounds()[0].x, s.color()))
+        .collect();
+    dots.sort_by(|a, b| a.0.total_cmp(&b.0));
+    dots.into_iter().map(|(_, c)| c).collect()
 }
 
 fn press(w: &Nzxt, at: Point) -> Pressed {
@@ -303,11 +325,48 @@ fn with_no_device_the_panel_says_so_in_its_band_alone() {
     }
 }
 
-/// A press on a mode's chip switches the power mode, which the devices
-/// follow; the active mode's chip does nothing, nor does a right click.
-/// The game mode on changes none of it, and the summary says what runs.
+/// Each in its colour, the power mode staying as it is: the pick holds
+/// until the power mode switches, which the slider or a message does, and
+/// the cooler runs that mode's choice again. A right click does nothing.
 #[test]
-fn the_chips_switch_the_mode() {
+fn a_press_on_a_chip_runs_that_nzxt_mode_until_the_power_mode_switches() {
+    powermode::stand_in();
+    let w = widget();
+    let t = theme();
+    stand_in(Some(found(
+        Some(status_at(30.0)),
+        true,
+        by_mode(Mode::Balanced),
+    )));
+    assert_eq!(dots(&panel(&w, None), &w), [t.good, t.primary, t.bad]);
+    let full = chip(&w, NzxtMode::Full);
+    assert!(w.pressable(full, rect(&w)));
+    assert_eq!(
+        w.press_panel(full, rect(&w), Button::Right),
+        Pressed::Nothing
+    );
+    assert_eq!(alone(), None);
+    assert_eq!(press(&w, full), Pressed::Redraw);
+    let picked = Running {
+        mode: NzxtMode::Full,
+        by: By::User,
+        power: None,
+    };
+    assert_eq!(running(), Some(picked));
+    assert_eq!(
+        powermode::active(),
+        Some(Mode::Balanced),
+        "the power mode stays"
+    );
+    assert!(powermode::ask(Mode::Performance));
+    assert_eq!(alone(), None, "the switch ends it");
+    assert_eq!(running(), by_mode(Mode::Performance));
+}
+
+/// The running one's, which is chosen, and every chip with the presets
+/// off, which runs none; nor before the thread found a device.
+#[test]
+fn a_press_on_the_running_chip_does_nothing() {
     powermode::stand_in();
     let w = widget();
     stand_in(Some(found(
@@ -315,63 +374,45 @@ fn the_chips_switch_the_mode() {
         true,
         by_mode(Mode::Balanced),
     )));
-    assert!(!w.pressable(chip(&w, Mode::Balanced), rect(&w)));
-    assert_eq!(press(&w, chip(&w, Mode::Balanced)), Pressed::Nothing);
-    let right = w.press_panel(chip(&w, Mode::Performance), rect(&w), Button::Right);
-    assert_eq!(right, Pressed::Nothing);
-    assert_eq!(powermode::active(), Some(Mode::Balanced));
-    assert!(w.pressable(chip(&w, Mode::Performance), rect(&w)));
-    assert_eq!(press(&w, chip(&w, Mode::Performance)), Pressed::Redraw);
-    assert_eq!(powermode::active(), Some(Mode::Performance));
-    gamemode::configure(&Config::default().gamemode);
-    gamemode::set(true, gamemode::By::User);
-    let game = Some(Running {
-        mode: Mode::Performance,
-        by: By::GameMode,
-    });
-    stand_in(Some(found(Some(status_at(30.0)), true, game)));
-    assert_eq!(press(&w, chip(&w, Mode::PowerSaver)), Pressed::Redraw);
-    assert_eq!(powermode::active(), Some(Mode::PowerSaver));
-    assert!(sums_up(&panel(&w, None), &w, "Performance for game mode"));
-    gamemode::set(false, gamemode::By::User);
+    let normal = chip(&w, NzxtMode::Normal);
+    assert!(!w.pressable(normal, rect(&w)));
+    assert_eq!(press(&w, normal), Pressed::Nothing);
+    assert_eq!(alone(), None);
+    let mut config = Config::default();
+    config.nzxt.control = false;
+    let off = widget_of(&config);
+    for mode in NzxtMode::ALL {
+        assert!(!off.pressable(chip(&off, mode), rect(&off)), "{mode:?}");
+        assert_eq!(press(&off, chip(&off, mode)), Pressed::Nothing);
+    }
+    stand_in(None);
+    assert_eq!(press(&w, chip(&w, NzxtMode::Full)), Pressed::Nothing);
+    assert_eq!(alone(), None);
 }
 
-/// While GameMode holds the governor at performance, which the drivers
-/// keep the other modes from, and without the daemon, where balanced's
-/// preset runs; in the alert's colour in place of the subtitle.
+/// Faint, with their dots, which a press does nothing on: the game mode's
+/// end would end a pick anyway. Its own chip stays chosen.
 #[test]
-fn a_mode_that_can_t_be_set_is_crossed_out_and_the_header_says_why() {
+fn while_the_game_mode_runs_the_other_chips_are_crossed_and_a_press_does_nothing() {
     powermode::stand_in();
     let w = widget();
-    stand_in(Some(found(
-        Some(status_at(30.0)),
-        true,
-        by_mode(Mode::Performance),
-    )));
-    assert!(powermode::ask(Mode::Performance));
-    powermode::stand_in_game();
-    let offered = powermode::offered();
-    let barred = Mode::ALL.map(|m| offered.barred(m));
-    assert_eq!(barred, [true, true, false]);
-    let alert = "Locked: GameMode holds performance";
-    assert_eq!(offered.alert.as_deref(), Some(alert));
-    for mode in [Mode::PowerSaver, Mode::Balanced] {
-        assert!(!w.pressable(chip(&w, mode), rect(&w)));
+    let t = theme();
+    let game = Some(Running {
+        mode: NzxtMode::Full,
+        by: By::GameMode,
+        power: None,
+    });
+    stand_in(Some(found(Some(status_at(30.0)), true, game)));
+    let faint = |c: Rgba| c.alpha(0.4);
+    assert_eq!(
+        dots(&panel(&w, None), &w),
+        [faint(t.good), faint(t.primary), t.bad]
+    );
+    for mode in NzxtMode::ALL {
+        assert!(!w.pressable(chip(&w, mode), rect(&w)), "{mode:?}");
         assert_eq!(press(&w, chip(&w, mode)), Pressed::Nothing);
     }
-    assert_eq!(powermode::active(), Some(Mode::Performance));
-    let in_alert = |scene: &Scene| {
-        let alert = theme().alert;
-        (scene.shapes.iter()).any(|s| s.coverage().is_some() && s.color() == alert)
-    };
-    assert!(in_alert(&panel(&w, None)));
-    powermode::stand_in_missing();
-    let offered = powermode::offered();
-    assert_eq!(Mode::ALL.map(|m| offered.barred(m)), [true, false, true]);
-    let alert = "Locked: power-profiles-daemon isn't running";
-    assert_eq!(offered.alert.as_deref(), Some(alert));
-    assert_eq!(press(&w, chip(&w, Mode::Performance)), Pressed::Nothing);
-    assert!(in_alert(&panel(&w, None)));
+    assert_eq!(alone(), None);
 }
 
 /// What the preset in force does, in two lines, and the button to the
@@ -386,19 +427,15 @@ fn the_small_panel_sums_up_the_running_preset_and_opens_the_settings() {
         by_mode(Mode::Balanced),
     )));
     let scene = panel(&w, None);
+    assert!(sums_up(&scene, &w, "Normal, as balanced runs it"));
     assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
-    assert!(sums_up(
-        &scene,
-        &w,
-        "Screen shows the liquid · Fixed lighting"
-    ));
     stand_in(Some(found(
         Some(status_at(30.0)),
         false,
         by_mode(Mode::Performance),
     )));
     let scene = panel(&w, None);
-    assert!(sums_up(&scene, &w, "Screen shows the liquid"));
+    assert!(sums_up(&scene, &w, "Full, as performance runs it"));
     assert!(w.pressable(button(&w), rect(&w)));
     assert_eq!(press(&w, button(&w)), Pressed::Settings(NAME));
     let right = w.press_panel(button(&w), rect(&w), Button::Right);
@@ -421,7 +458,7 @@ fn the_small_panel_sums_up_the_running_preset_and_opens_the_settings() {
 /// off, and the controller alone.
 #[test]
 fn the_summary_says_what_each_device_follows() {
-    let mut preset = Config::default().nzxt.balanced;
+    let mut preset = Config::default().nzxt.normal;
     let kraken = found(None, false, None);
     let both = found(None, true, None);
     let rgb = State {
@@ -432,83 +469,111 @@ fn the_summary_says_what_each_device_follows() {
     preset.fan.source = NzxtSource::Cpu;
     preset.screen.show = NzxtShows::Picture;
     preset.screen.picture = "~/Pictures/cat.gif".into();
-    let lines = summary(&preset, Mode::Balanced, &both, None);
+    let lines = summary(&preset, NzxtMode::Normal, &both, None);
     let want = [
         "Pump follows the liquid, fan the CPU",
         "Screen shows cat.gif · Fixed lighting",
     ];
     assert_eq!(lines, want);
     assert_eq!(
-        summary(&preset, Mode::Balanced, &kraken, None)[1],
+        summary(&preset, NzxtMode::Normal, &kraken, None)[1],
         "Screen shows cat.gif"
     );
     preset.screen.show = NzxtShows::Black;
     assert_eq!(
-        summary(&preset, Mode::Balanced, &kraken, None)[1],
+        summary(&preset, NzxtMode::Normal, &kraken, None)[1],
         "Screen black"
     );
     preset.lighting.effect = NzxtEffect::Off;
     assert_eq!(
-        summary(&preset, Mode::Balanced, &rgb, None),
+        summary(&preset, NzxtMode::Normal, &rgb, None),
         ["Lighting off", ""]
     );
 }
 
-/// Which the power mode's chips don't show. The two don't fit one line
-/// beside the Settings… button at the shipped size, so the mode takes the
-/// first, and the screen and the lighting give way to the cooling.
+/// Which the chips don't show. The two don't fit one line beside the
+/// Settings… button at the shipped size, so the mode takes the first, and
+/// the screen and the lighting give way to the cooling.
 #[test]
 fn while_the_game_mode_runs_a_preset_the_panel_names_its_mode_over_the_cooling() {
-    let mut preset = Config::default().nzxt.power_saver;
+    let mut preset = Config::default().nzxt.quiet;
     preset.pump.source = NzxtSource::Cpu;
     preset.fan.source = NzxtSource::Cpu;
+    let game = |mode| {
+        Some(Running {
+            mode,
+            by: By::GameMode,
+            power: None,
+        })
+    };
     assert_eq!(
         summary(
             &preset,
-            Mode::PowerSaver,
+            NzxtMode::Quiet,
             &found(None, true, None),
-            Some(By::GameMode)
+            game(NzxtMode::Quiet)
         ),
-        ["Power saver for game mode", "Pump and fan follow the CPU"]
+        ["Quiet for the game mode", "Pump and fan follow the CPU"]
     );
     powermode::stand_in();
     let w = widget();
-    let game = Some(Running {
-        mode: Mode::Performance,
-        by: By::GameMode,
-    });
-    stand_in(Some(found(Some(status_at(30.0)), true, game)));
+    stand_in(Some(found(
+        Some(status_at(30.0)),
+        true,
+        game(NzxtMode::Full),
+    )));
     let scene = panel(&w, None);
-    assert!(sums_up(&scene, &w, "Performance for game mode"));
+    assert!(sums_up(&scene, &w, "Full for the game mode"));
     assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
 }
 
-/// As it names the game mode's: a message chose it while GameMode held
-/// the power mode at performance, which the chips go on showing.
+/// Whose choice it is, which is what the chips can't show now that a
+/// power mode may run any NZXT mode, and balanced's for want of the
+/// daemon.
+#[test]
+fn the_first_line_says_which_power_mode_runs_the_nzxt_mode() {
+    let preset = Config::default().nzxt.quiet;
+    let kraken = found(None, false, None);
+    let first = |by, power| {
+        let running = Some(Running {
+            mode: NzxtMode::Quiet,
+            by,
+            power,
+        });
+        summary(&preset, NzxtMode::Quiet, &kraken, running)[0].clone()
+    };
+    for (power, said) in [
+        (Mode::PowerSaver, "Quiet, as the power saver runs it"),
+        (Mode::Balanced, "Quiet, as balanced runs it"),
+        (Mode::Performance, "Quiet, as performance runs it"),
+    ] {
+        assert_eq!(first(By::PowerMode, Some(power)), said);
+    }
+    assert_eq!(first(By::Fallback, None), "Quiet without a power mode");
+}
+
+/// As it names the game mode's: picked by hand, which holds until the
+/// power mode switches.
 #[test]
 fn the_summary_names_a_preset_run_alone() {
-    let preset = Config::default().nzxt.power_saver;
+    let preset = Config::default().nzxt.quiet;
+    let alone = Some(Running {
+        mode: NzxtMode::Quiet,
+        by: By::User,
+        power: None,
+    });
     assert_eq!(
-        summary(
-            &preset,
-            Mode::PowerSaver,
-            &found(None, true, None),
-            Some(By::User)
-        ),
+        summary(&preset, NzxtMode::Quiet, &found(None, true, None), alone),
         [
-            "Power saver for the cooler alone",
+            "Quiet until the power mode switches",
             "Pump and fan follow the liquid"
         ]
     );
     powermode::stand_in();
     let w = widget();
-    let alone = Some(Running {
-        mode: Mode::PowerSaver,
-        by: By::User,
-    });
     stand_in(Some(found(Some(status_at(30.0)), true, alone)));
     let scene = panel(&w, None);
-    assert!(sums_up(&scene, &w, "Power saver for the cooler alone"));
+    assert!(sums_up(&scene, &w, "Quiet until the power mode switches"));
 }
 
 /// With `nzxt.control` off, as for another program, in place of the
@@ -532,7 +597,7 @@ fn with_the_presets_off_the_panel_and_the_hover_say_so() {
         "The devices keep what they were last set"
     ));
     let hover = w.facts(&Zoned::now()).unwrap();
-    assert_eq!(hover.figures().last(), Some(&("Preset", "Off")));
+    assert_eq!(hover.figures().last(), Some(&("Mode", "Off")));
 }
 
 // ── On the command line ──────────────────────────────────────────────────────
@@ -554,18 +619,9 @@ fn the_command_line_says_what_each_preset_runs_at_the_liquid_now() {
     assert_eq!(
         rows,
         [
-            line(
-                "nzxt power-saver",
-                "Power saver's preset: pump 52% · fan 39% at 43 °C"
-            ),
-            line(
-                "nzxt balanced",
-                "Balanced's preset: pump 76% · fan 64% at 43 °C"
-            ),
-            line(
-                "nzxt performance",
-                "Performance's preset: pump 93% · fan 86% at 43 °C"
-            ),
+            line("nzxt quiet", "Quiet: pump 52% · fan 39% at 43 °C"),
+            line("nzxt normal", "Normal: pump 76% · fan 64% at 43 °C"),
+            line("nzxt full", "Full: pump 93% · fan 86% at 43 °C"),
         ]
     );
 }
@@ -576,7 +632,7 @@ fn the_command_line_says_what_each_preset_runs_at_the_liquid_now() {
 #[test]
 fn a_channel_on_the_cpu_says_the_cpu_s_temperature_too() {
     let mut config = Config::default();
-    config.nzxt.balanced.fan.source = NzxtSource::Cpu;
+    config.nzxt.normal.fan.source = NzxtSource::Cpu;
     let read = |cpu| State {
         cpu,
         ..found(Some(status_at(42.8)), true, by_mode(Mode::Balanced))
@@ -584,13 +640,13 @@ fn a_channel_on_the_cpu_says_the_cpu_s_temperature_too() {
     let balanced = |rows: Vec<(String, String)>| rows[1].1.clone();
     assert_eq!(
         balanced(abouts(&config, Some(read(Some(55.0))))),
-        "Balanced's preset: pump 76% · fan 42% at 43 °C, CPU 55 °C"
+        "Normal: pump 76% · fan 42% at 43 °C, CPU 55 °C"
     );
     let rows = abouts(&config, Some(read(Some(55.0))));
     assert!(rows[0].1.ends_with("at 43 °C"), "{}", rows[0].1);
     assert_eq!(
         balanced(abouts(&config, Some(read(None)))),
-        "Balanced's preset: pump 76% · fan 64% at 43 °C"
+        "Normal: pump 76% · fan 64% at 43 °C"
     );
 }
 

@@ -201,9 +201,9 @@ impl App for Shell {
             (video::changed, video::NAME),
         ] {
             if changed() {
-                // The NZXT devices follow the active mode's preset, the NZXT
-                // panel's chips show the mode and what can be set, and the
-                // settings mark the preset that runs.
+                // The NZXT devices run the NZXT mode the active mode names,
+                // the NZXT panel says which and why, and the settings mark
+                // the one that runs.
                 if name == crate::widgets::powermode::NAME {
                     crate::widgets::nzxt::mode_changed();
                     if self.content == Content::Widget(crate::widgets::nzxt::NAME) {
@@ -212,9 +212,11 @@ impl App for Shell {
                 }
                 let nzxt = name == crate::widgets::nzxt::NAME;
                 // A device found or gone, with or without the widget, which
-                // the power mode's reader follows for the presets.
+                // the power mode's reader follows for the presets, and a
+                // mode picked on the panel, which GameMode's signal ends.
                 if nzxt {
                     self.follow_power_mode();
+                    self.follow_gamemoded();
                 }
                 // The NZXT part of the settings shows the readings, with the
                 // pictures as they are made, and the power mode's panel has a

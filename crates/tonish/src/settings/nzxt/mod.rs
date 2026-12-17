@@ -1,4 +1,4 @@
-//! The NZXT presets in the settings, one power mode's at a time: a switch
+//! The NZXT modes' presets in the settings, one mode's at a time: a switch
 //! over them picks the mode and marks the one that runs, and under it are
 //! the pump's and the fan's curves, what the Kraken's screen shows and the
 //! RGB Controller's lighting. The rows are the NZXT part's, in
@@ -22,8 +22,8 @@ use super::{Metrics, Response, SEGMENT, Settings};
 use crate::changes::Value;
 use crate::chooser::{self, Choose};
 use crate::config::{
-    Config, MOST_PICTURES, NzxtCurves, NzxtEffect, NzxtPreset, NzxtScreen, NzxtSettings, NzxtShows,
-    NzxtSource, PUMP_LEAST, color_text,
+    Config, MOST_PICTURES, NzxtCurves, NzxtEffect, NzxtMode, NzxtPreset, NzxtScreen, NzxtSettings,
+    NzxtShows, NzxtSource, PUMP_LEAST, color_text,
 };
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
@@ -31,7 +31,6 @@ use crate::looks;
 use crate::settings::mixer::Hsv;
 use crate::widgets::Align;
 use crate::widgets::nzxt::{self as devices, Thumbnail};
-use crate::widgets::powermode::Mode;
 use curve::{Drawn, Editor};
 
 /// The screen's pictures, which the + after them adds to and a picture's ×
@@ -43,23 +42,23 @@ pub(super) const PICTURES: &str = "nzxt.pictures";
 macro_rules! path {
     ($mode:expr, $rest:literal) => {
         match $mode {
-            Mode::PowerSaver => concat!("nzxt.power_saver.", $rest),
-            Mode::Balanced => concat!("nzxt.balanced.", $rest),
-            Mode::Performance => concat!("nzxt.performance.", $rest),
+            NzxtMode::Quiet => concat!("nzxt.quiet.", $rest),
+            NzxtMode::Normal => concat!("nzxt.normal.", $rest),
+            NzxtMode::Full => concat!("nzxt.full.", $rest),
         }
     };
 }
 
-/// The switch's segments, wide enough for "Performance" at the largest
-/// font; the room the curve's frame keeps at its left for the duties'
-/// labels, its height, and the room under it for the temperatures'; a
-/// picture's cell, and the room between two; the radius of the × that
-/// takes a picture off, and how far its middle lies in from its cell's
-/// corner; a GIF's preview, and the room between it and its cell; how many
-/// of the effects' chips a line holds, which the colours line up under;
-/// and a colour's round, the rounds' spacing, a swatch's radius, the hue
-/// strip's thickness and how many pieces it is drawn in. Controls, which
-/// keep their own size as the font grows.
+/// The switch's segments, wide enough to keep the mark under the running
+/// one on one line; the room the curve's frame keeps at its left for the
+/// duties' labels, its height, and the room under it for the
+/// temperatures'; a picture's cell, and the room between two; the radius
+/// of the × that takes a picture off, and how far its middle lies in from
+/// its cell's corner; a GIF's preview, and the room between it and its
+/// cell; how many of the effects' chips a line holds, which the colours
+/// line up under; and a colour's round, the rounds' spacing, a swatch's
+/// radius, the hue strip's thickness and how many pieces it is drawn in.
+/// Controls, which keep their own size as the font grows.
 const MODE_W: f32 = 116.0;
 const CURVE_LEFT: f32 = 40.0;
 const CURVE_H: f32 = 150.0;
@@ -114,14 +113,14 @@ pub(super) enum Block {
     Modes,
     /// A channel's curve on one source, which its row shows while the
     /// channel follows it.
-    Curve(Mode, Channel, NzxtSource),
+    Curve(NzxtMode, Channel, NzxtSource),
     /// What the screen shows: a [`Cell`] each for the liquid, black and
     /// every one of `nzxt.pictures`, and the + after them.
-    Shows(Mode),
+    Shows(NzxtMode),
     /// The lighting's effect, its chips on two lines.
-    Effect(Mode),
+    Effect(NzxtMode),
     /// The lighting's colours, the palette's swatches and the hue strip.
-    Colours(Mode),
+    Colours(NzxtMode),
 }
 
 impl Block {
@@ -138,20 +137,20 @@ impl Block {
 /// What a press on a block is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Hit {
-    Mode(Mode),
+    Mode(NzxtMode),
     /// The editor of the curve of the row by this path.
     Curve(&'static str, curve::Hit),
-    Cell(Mode, Cell),
+    Cell(NzxtMode, Cell),
     /// The × of picture `usize` of `nzxt.pictures`, which takes it off.
-    Remove(Mode, usize),
-    Effect(Mode, NzxtEffect),
+    Remove(NzxtMode, usize),
+    Effect(NzxtMode, NzxtEffect),
     /// A colour of the lighting's, which a swatch or the hue then sets.
-    Slot(Mode, usize),
+    Slot(NzxtMode, usize),
     /// The round after the colours, which adds one.
-    More(Mode),
-    Swatch(Mode, usize),
+    More(NzxtMode),
+    Swatch(NzxtMode, usize),
     /// The hue strip, at a hue in degrees.
-    Hue(Mode, f32),
+    Hue(NzxtMode, f32),
 }
 
 /// A cell of what the screen shows, in their order.
@@ -191,7 +190,7 @@ impl Cell {
 pub(super) struct Presets {
     /// The mode picked at the switch; none for the one that runs, which the
     /// window opens on, and goes back to as what runs changes.
-    picked: Option<Mode>,
+    picked: Option<NzxtMode>,
     /// The preset the devices follow, as the window was last drawn: none
     /// before.
     running: Option<devices::Running>,
@@ -217,14 +216,16 @@ struct Held {
 }
 
 /// The settings' start of every setting of mode `mode`'s preset.
-fn prefix(mode: Mode) -> &'static str {
+fn prefix(mode: NzxtMode) -> &'static str {
     path!(mode, "")
 }
 
 /// The mode whose preset setting `path` is of, none for a setting of no
 /// preset.
-pub(super) fn preset_of(path: &str) -> Option<Mode> {
-    Mode::ALL.into_iter().find(|&m| path.starts_with(prefix(m)))
+pub(super) fn preset_of(path: &str) -> Option<NzxtMode> {
+    NzxtMode::ALL
+        .into_iter()
+        .find(|&m| path.starts_with(prefix(m)))
 }
 
 /// The room what a row says takes under its label, which has to be the
@@ -363,14 +364,13 @@ impl Settings {
         self.searching() || self.area().parts.iter().any(|p| p.widget == Some(name))
     }
 
-    /// The mode whose preset the devices follow: balanced while that isn't
-    /// known yet, as without power-profiles-daemon.
-    fn running(&self) -> Mode {
-        self.presets.running.map_or(Mode::Balanced, |r| r.mode)
+    /// The NZXT mode the devices run: normal while that isn't known yet.
+    fn running(&self) -> NzxtMode {
+        self.presets.running.map_or(NzxtMode::Normal, |r| r.mode)
     }
 
     /// The mode whose preset shows.
-    fn preset_mode(&self) -> Mode {
+    fn preset_mode(&self) -> NzxtMode {
         self.presets.picked.unwrap_or_else(|| self.running())
     }
 
@@ -380,10 +380,10 @@ impl Settings {
         preset_of(path).is_some_and(|m| m != self.preset_mode())
     }
 
-    /// Mode `mode`'s preset shows once the window is drawn again, as after
-    /// a press on its segment of the switch.
+    /// NZXT mode `mode`'s preset shows once the window is drawn again, as
+    /// after a press on its segment of the switch.
     #[cfg(test)]
-    pub(super) fn pick_preset(&mut self, mode: Mode) {
+    pub(super) fn pick_preset(&mut self, mode: NzxtMode) {
         self.presets.picked = Some(mode);
     }
 
@@ -391,8 +391,8 @@ impl Settings {
     /// `config`, which neither has, and has the NZXT thread tell the shell
     /// what the part shows while it shows.
     pub(super) fn take_presets(&mut self, config: &Config) {
-        // A change of what runs, by the power mode or the game mode, moves
-        // the switch to the preset that runs now, which the user picks
+        // A change of what runs, by the power mode, the game mode or a pick,
+        // moves the switch to the mode that runs now, which the user picks
         // another from afterwards as before.
         let running = devices::running();
         if running != self.presets.running {
@@ -446,7 +446,7 @@ impl Settings {
     fn points(
         &self,
         p: &Placed,
-        mode: Mode,
+        mode: NzxtMode,
         channel: Channel,
         source: NzxtSource,
     ) -> Vec<(f32, f32)> {
@@ -463,7 +463,7 @@ impl Settings {
         }
     }
 
-    fn colors(&self, mode: Mode) -> Vec<Rgba> {
+    fn colors(&self, mode: NzxtMode) -> Vec<Rgba> {
         (self.presets.settings.as_ref())
             .map(|s| s.preset(mode).lighting.colors.clone())
             .unwrap_or_default()
@@ -491,7 +491,7 @@ impl Settings {
                 let ([a, b], _) = switch_rect(p);
                 contains([a, b], local).then(|| {
                     let i = ((local.0 - a.x) / MODE_W) as usize;
-                    Hit::Mode(Mode::ALL[i.min(2)])
+                    Hit::Mode(NzxtMode::ALL[i.min(2)])
                 })
             }
             Block::Curve(mode, channel, source) => {
@@ -519,7 +519,7 @@ impl Settings {
         hit.map(super::layout::Hit::Nzxt)
     }
 
-    fn colour_at(&self, p: &Placed, mode: Mode, at: Point) -> Option<Hit> {
+    fn colour_at(&self, p: &Placed, mode: NzxtMode, at: Point) -> Option<Hit> {
         let near =
             |c: Point, r: f32| (at.x - c.x).powi(2) + (at.y - c.y).powi(2) <= (r + 2.0).powi(2);
         let n = self.colors(mode).len();
@@ -541,7 +541,7 @@ impl Settings {
     }
 
     pub(super) fn press_block(&mut self, hit: Hit, config: &Config, size: (f32, f32)) -> Response {
-        let colors = |mode: Mode| config.nzxt.preset(mode).lighting.colors.clone();
+        let colors = |mode: NzxtMode| config.nzxt.preset(mode).lighting.colors.clone();
         match hit {
             Hit::Mode(mode) => {
                 if mode == self.preset_mode() {
@@ -629,7 +629,7 @@ impl Settings {
     }
 
     /// The colour picked of `colors` set to `color`.
-    fn recolor(&self, mode: Mode, mut colors: Vec<Rgba>, color: Rgba) -> Response {
+    fn recolor(&self, mode: NzxtMode, mut colors: Vec<Rgba>, color: Rgba) -> Response {
         let slot = self.presets.slot.min(colors.len().saturating_sub(1));
         let Some(c) = colors.get_mut(slot) else {
             return Response::Nothing;
@@ -798,10 +798,10 @@ impl Settings {
         state: Option<&devices::State>,
     ) {
         let ([a, b], under) = switch_rect(p);
-        let words = Mode::ALL.map(Mode::title);
+        let words = NzxtMode::ALL.map(NzxtMode::title);
         let shown = self.preset_mode();
-        let chosen = Mode::ALL.iter().position(|&m| m == shown);
-        let lit = (Mode::ALL.iter()).position(|&m| self.lit(Hit::Mode(m).into()));
+        let chosen = NzxtMode::ALL.iter().position(|&m| m == shown);
+        let lit = (NzxtMode::ALL.iter()).position(|&m| self.lit(Hit::Mode(m).into()));
         let (at, c) = (card.at(a.x, a.y), card.looks());
         let look = config.controls.choice;
         looks::choice(
@@ -816,7 +816,10 @@ impl Settings {
             c,
         );
         let running = self.running();
-        let i = Mode::ALL.iter().position(|&m| m == running).unwrap_or(1);
+        let i = NzxtMode::ALL
+            .iter()
+            .position(|&m| m == running)
+            .unwrap_or(1);
         let x = a.x + (i as f32 + 0.5) * MODE_W;
         let size = card.m.small() - 0.5;
         let mark = match self.presets.running.map(|r| r.by) {
@@ -856,7 +859,7 @@ impl Settings {
         &self,
         card: &mut Card,
         p: &Placed,
-        mode: Mode,
+        mode: NzxtMode,
         config: &Config,
         state: Option<&devices::State>,
     ) {
@@ -968,7 +971,7 @@ impl Settings {
 
     /// The lighting's colours, the one a swatch or the hue sets ringed, the
     /// round that adds one, the swatches under them and the hue strip.
-    fn draw_colours(&self, card: &mut Card, p: &Placed, mode: Mode, config: &Config) {
+    fn draw_colours(&self, card: &mut Card, p: &Placed, mode: NzxtMode, config: &Config) {
         let lighting = &config.nzxt.preset(mode).lighting;
         let most = lighting.effect.colors();
         let n = lighting.colors.len();
@@ -1087,7 +1090,7 @@ fn removed(settings: &NzxtSettings, i: usize) -> Response {
     // A list written by hand may hold it twice.
     let left = pictures.contains(&gone);
     let mut change = vec![(PICTURES, Value::List(pictures))];
-    for mode in Mode::ALL {
+    for mode in NzxtMode::ALL {
         let screen = &settings.preset(mode).screen;
         if !left && screen.show == NzxtShows::Picture && screen.picture == gone {
             change.push((path!(mode, "screen.show"), text("liquid")));
