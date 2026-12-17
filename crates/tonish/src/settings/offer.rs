@@ -147,6 +147,9 @@ fn takes(row: &Row) -> Option<Takes> {
         Control::Paint(role) => Takes::Paint {
             behind: paints::behind(role),
         },
+        Control::Override { role, .. } => Takes::Paint {
+            behind: paints::behind(role.word()),
+        },
         Control::Badge(_) => Takes::Paint { behind: false },
         Control::Font => Takes::Font,
         Control::Scheme => Takes::Scheme,
@@ -165,6 +168,7 @@ fn takes(row: &Row) -> Option<Takes> {
         | Control::Codes(_)
         | Control::Offers(..)
         | Control::Button(..)
+        | Control::AddOverride { .. }
         | Control::Nzxt(_) => {
             return None;
         }

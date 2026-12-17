@@ -166,6 +166,7 @@ impl Settings {
             self.draw_schemes(card, size, config);
         }
         self.draw_profiles(card, size);
+        self.draw_overriding(card, size);
         self.draw_paints(card, size, config);
         match self.font_list {
             Some(top) => self.draw_fonts(card, size, top, config),
@@ -417,7 +418,14 @@ impl Settings {
             Control::Board(b) => self.draw_board(card, p, b, now),
             Control::Preview(which) => self.draw_preview(card, p, which, (config, screen), now),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
-            Control::Paint(role) => self.draw_paint(card, p, role, &value),
+            Control::Paint(role) => {
+                let theme = card.pen.theme;
+                self.draw_paint(card, p, theme, role, &value);
+            }
+            Control::Override { light, role } => {
+                let own = self.own_side(light);
+                self.draw_paint(card, p, &own, role.word(), &value);
+            }
             Control::Badge(kind) => self.draw_badge(card, p, kind, &value),
             Control::Nzxt(block) => self.draw_block(card, p, block, config),
             Control::Text(check) => {
@@ -436,6 +444,7 @@ impl Settings {
             Control::Button(word, _) => {
                 self.draw_button(card, p, word, self.lit(Hit::Button(path)))
             }
+            Control::AddOverride { light } => self.draw_add_override(card, p, light),
         }
         None
     }

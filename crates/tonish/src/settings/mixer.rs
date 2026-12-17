@@ -241,12 +241,13 @@ fn square_pixels(hue: f32, size: (usize, usize), r: f32) -> Arc<Pixmap> {
 impl Settings {
     /// The colour row `path` has now, which the picker opens at.
     fn colour_now(&self, path: &str, config: &Config) -> Rgba {
-        let theme = self.scheme();
         let Some(row) = row_of(path) else {
-            return theme.primary;
+            return self.scheme().primary;
         };
+        let theme = self.colours_of(row.control);
         let place = match row.control {
             Control::Paint(role) => super::paints::scheme_colour(&theme, role),
+            Control::Override { role, .. } => role.of(&theme),
             Control::Badge(kind) => icon_badge::role(kind).of(&theme),
             _ => theme.on_surface,
         };

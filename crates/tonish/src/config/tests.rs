@@ -32,6 +32,18 @@ fn on(width: f32, name: &str) -> Output {
 
 #[test]
 fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
+    let scheme = SideOverrides {
+        accent: Paint::Scheme,
+        second: Paint::Scheme,
+        alert: Paint::Scheme,
+        good: Paint::Scheme,
+        bad: Paint::Scheme,
+        text: Paint::Scheme,
+        surface: Paint::Scheme,
+        raised: Paint::Scheme,
+        shadow: Paint::Scheme,
+        outline: Paint::Scheme,
+    };
     let look = WidgetLook {
         color: Paint::Scheme,
         scale: 1.0,
@@ -152,6 +164,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 zen: false,
                 spicetify: false,
                 libreoffice: false,
+            },
+            overrides: Overrides {
+                dark: scheme,
+                light: scheme,
             },
         },
         launcher: LauncherSettings {
@@ -653,8 +669,22 @@ fn the_shipped_file_sets_every_setting() {
         ]
     );
     let shipped_theme: Table = shipped.get("theme").unwrap();
-    let theme = ["apps", "mode", "palette", "scheme", "wallpaper"];
+    let theme = [
+        "apps",
+        "mode",
+        "overrides",
+        "palette",
+        "scheme",
+        "wallpaper",
+    ];
     assert_eq!(keys(&shipped_theme), theme);
+    let overrides: Table = shipped_theme.get("overrides").unwrap();
+    assert_eq!(keys(&overrides), ["dark", "light"]);
+    let mut roles: Vec<String> = Role::ALL.map(|r| r.word().to_owned()).to_vec();
+    roles.sort();
+    for side in ["dark", "light"] {
+        assert_eq!(keys(&overrides.get(side).unwrap()), roles, "{side}");
+    }
     let apps = [
         "btop",
         "cava",
@@ -1933,6 +1963,56 @@ fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
     let err = settings(r#"return { theme = { palette = { "lilac" } } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: theme.palette"), "{err}");
     assert!(err.contains("\"lilac\" is neither #rrggbb"), "{err}");
+}
+
+/// An old file without them, or one that sets a few, leaves every other
+/// colour of both sides to the scheme.
+#[test]
+fn the_overrides_follow_the_scheme_until_set() {
+    let old = settings("return {}").unwrap().theme.overrides;
+    for role in Role::ALL {
+        assert_eq!(old.dark.get(role), Paint::Scheme, "{role:?}");
+        assert_eq!(old.light.get(role), Paint::Scheme, "{role:?}");
+    }
+    let text = r##"return { theme = { overrides = { dark = { surface = "#000000" } } } }"##;
+    let overrides = settings(text).unwrap().theme.overrides;
+    for role in Role::ALL {
+        let want = match role {
+            Role::Surface => Paint::Own(Rgba::from_hex(0x000000, 1.0)),
+            _ => Paint::Scheme,
+        };
+        assert_eq!(overrides.dark.get(role), want, "{role:?}");
+        assert_eq!(overrides.light.get(role), Paint::Scheme, "{role:?}");
+    }
+}
+
+/// Each side's colours take what every paint setting takes, under the
+/// words of the scheme's colours alone, and an error names the setting.
+#[test]
+fn an_override_takes_scheme_a_role_or_a_colour_and_refuses_the_rest() {
+    let side = |light: &str| {
+        let text = format!("return {{ theme = {{ overrides = {{ light = {{ {light} }} }} }} }}");
+        settings(&text).map(|c| c.theme.overrides.light)
+    };
+    let set = side(r##"accent = "scheme", outline = "second", surface = "#112233""##).unwrap();
+    assert_eq!(set.get(Role::Accent), Paint::Scheme);
+    assert_eq!(set.get(Role::Outline), Paint::Role(Role::Second));
+    assert_eq!(
+        set.get(Role::Surface),
+        Paint::Own(Rgba::from_hex(0x112233, 1.0))
+    );
+    let err = side(r#"outline = "lilac""#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: theme.overrides.light.outline: "),
+        "{err}"
+    );
+    assert!(err.contains(r#"none of "scheme", "accent""#), "{err}");
+    let err = side(r##"background = "#000000""##).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: theme.overrides.light"),
+        "{err}"
+    );
+    assert!(err.contains("background"), "{err}");
 }
 
 #[test]

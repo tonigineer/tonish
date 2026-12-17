@@ -22,6 +22,7 @@ use crate::config::{BadgeColors, Config, Paint, Role, color_text, paint_text, pa
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
+use crate::theme::schemes::{self, Scheme};
 use crate::widgets::Align;
 use crate::widgets::icon_badge::{self, Inside};
 
@@ -260,11 +261,36 @@ impl Settings {
         self.theme.clone().unwrap_or_else(Theme::builtin)
     }
 
+    /// The scheme's `light` side as its palette has it, which the
+    /// overrides of that side are read from.
+    pub(super) fn own_side(&self, light: bool) -> Theme {
+        let side = |s: &Scheme| s.side(light).theme.clone();
+        (self.own.as_ref()).map_or_else(|| side(&schemes::named(schemes::TONISH)), side)
+    }
+
+    /// The colours a row with `control` shows its paint in, and its sheet
+    /// offers: an override's side of the scheme as its palette has it, and
+    /// for any other row the window's.
+    pub(super) fn colours_of(&self, control: Control) -> Theme {
+        match control {
+            Control::Override { light, .. } => self.own_side(light),
+            _ => self.scheme(),
+        }
+    }
+
+    /// The colours the open sheet offers.
+    fn sheet_colours(&self) -> Theme {
+        match self.painting.and_then(row_of) {
+            Some(row) => self.colours_of(row.control),
+            None => self.scheme(),
+        }
+    }
+
     /// The open sheet laid out in its box `sheet`.
     pub(super) fn laid_sheet(&self, sheet: [Point; 2]) -> Sheet {
         let mixing = self.mixing.is_some();
         sheet_cells(
-            &self.scheme(),
+            &self.sheet_colours(),
             &self.palette,
             self.badge_open().map(shipped),
             self.behind_open(),
@@ -283,8 +309,11 @@ impl Settings {
 
     /// Whether the row whose sheet is open colours what lies [`behind`].
     fn behind_open(&self) -> bool {
-        (self.painting.and_then(row_of))
-            .is_some_and(|r| matches!(r.control, Control::Paint(role) if behind(role)))
+        (self.painting.and_then(row_of)).is_some_and(|r| match r.control {
+            Control::Paint(role) => behind(role),
+            Control::Override { role, .. } => behind(role.word()),
+            _ => false,
+        })
     }
 
     pub(super) fn sheet_height(&self) -> f32 {
@@ -355,11 +384,18 @@ impl Settings {
         }
     }
 
-    /// Row `p`'s control: the scheme's colour by `role`, ringed while the
-    /// setting follows it; then the button in the colour it has instead,
-    /// one of the scheme's others or its own, ringed while it has one.
-    pub(super) fn draw_paint(&self, card: &mut Card, p: &Placed, role: &str, value: &Value) {
-        let theme = card.pen.theme;
+    /// Row `p`'s control: the scheme's colour by `role` in `theme`, ringed
+    /// while the setting follows it; then the button in the colour it has
+    /// instead, one of the scheme's others in `theme` or its own, ringed
+    /// while it has one.
+    pub(super) fn draw_paint(
+        &self,
+        card: &mut Card,
+        p: &Placed,
+        theme: &Theme,
+        role: &str,
+        value: &Value,
+    ) {
         let scheme = scheme_colour(theme, role);
         let own = match parse_paint(value.text()).unwrap_or_default() {
             Paint::Scheme => None,
@@ -486,7 +522,7 @@ impl Settings {
         let s = self.sheet(size);
         card.fill(s, 10.0, card.pen.theme.surface.alpha(card.fade));
         card.fill(s, 10.0, card.ink(0.05));
-        let theme = card.pen.theme;
+        let theme = &self.sheet_colours();
         let badge = self.badge_open();
         let mixing = self.mixing.is_some();
         let (shipped, behind) = (badge.map(shipped), self.behind_open());

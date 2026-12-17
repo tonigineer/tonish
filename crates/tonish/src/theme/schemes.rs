@@ -130,6 +130,8 @@ pub const DIRECT: [(&str, &str); 6] = [
     ("selection_fg", "selectionFg"),
     ("selection_bg", "selectionBg"),
 ];
+pub const FOREGROUND: usize = 0;
+pub const BACKGROUND: usize = 1;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scheme {

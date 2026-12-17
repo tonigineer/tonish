@@ -45,6 +45,7 @@ mod metrics;
 mod mixer;
 mod nzxt;
 mod offer;
+mod overrides;
 mod paints;
 mod picker;
 mod presets;
@@ -309,10 +310,17 @@ pub struct Settings {
     profile_list: Option<Vec<String>>,
     /// The sheet of colours is open, for the row of this setting.
     painting: Option<&'static str>,
+    /// The colours an override can be added for are open, the light
+    /// side's where true.
+    overriding: Option<bool>,
     /// The colours the window was last drawn in, and the user's own, as
     /// the settings were last taken, which the sheet of colours offers.
     theme: Option<crate::theme::Theme>,
     palette: Vec<renderer::Rgba>,
+    /// The scheme the settings name, as its palette has it, without the
+    /// overrides, as the settings were last taken: the overrides' rows and
+    /// their sheet show its colours.
+    own: Option<crate::theme::schemes::Scheme>,
     /// The colour the picker of any colour shows, while it is open in the
     /// sheet, the part of it held, and its pixels as last drawn.
     mixing: Option<mixer::Hsv>,
@@ -562,6 +570,9 @@ impl Settings {
         if let Some(path) = self.painting {
             return self.press_paint(path, hit, local, size, config);
         }
+        if self.overriding.is_some() {
+            return self.press_overriding(hit);
+        }
         if let Some(k) = self.adding {
             return self.press_adding(k, hit);
         }
@@ -621,6 +632,11 @@ impl Settings {
                 self.painting = Some(path);
                 Response::Redraw
             }
+            Some(Hit::AddOverride(light)) => {
+                self.overriding = Some(light);
+                Response::Redraw
+            }
+            Some(Hit::Override(_)) => Response::Nothing,
             Some(Hit::Unset(path)) => {
                 // Reset, it has nothing to compare any more.
                 if self.changed.as_ref().is_some_and(|(p, _)| *p == path) {

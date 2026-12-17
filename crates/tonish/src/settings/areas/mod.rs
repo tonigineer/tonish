@@ -31,6 +31,8 @@ mod sound;
 mod system;
 mod workspaces;
 
+pub(super) use appearance::override_left_out;
+
 /// How a row sets its setting.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Control {
@@ -47,6 +49,21 @@ pub(super) enum Control {
     /// [`scheme_colour`](super::paints::scheme_colour) reads the name, or
     /// is one of its own picked from a sheet of colours.
     Paint(&'static str),
+    /// An override of the scheme's colour `role`, on its light side or its
+    /// dark: a paint row whose swatch and sheet take the scheme's own
+    /// colours of that side, which the overrides are read from, rather
+    /// than the pen's theme, which holds the overrides and may be the
+    /// other side.
+    Override {
+        light: bool,
+        role: config::Role,
+    },
+    /// The line under a side's overrides that adds one: it opens the
+    /// scheme's colours the side doesn't override yet, and the one picked
+    /// opens the sheet of colours on its row, which shows from then on.
+    AddOverride {
+        light: bool,
+    },
     /// A badge's colour, as [`Control::Paint`] is one, shown on a tile that
     /// holds the badge on its icon as the bar draws it, and named on one
     /// button, which opens the sheet of colours with tonish's for it first.
@@ -122,7 +139,7 @@ impl Control {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
             Control::Offers(_, offered) => offered().to_vec(),
             Control::Presets(presets) => (presets.all.iter()).map(|p| (p.name, p.name)).collect(),
-            Control::Paint(_) => vec![("Scheme", "scheme")],
+            Control::Paint(_) | Control::Override { .. } => vec![("Scheme", "scheme")],
             Control::Place(_) => super::arrange::places(),
             _ => Vec::new(),
         }
@@ -545,6 +562,7 @@ impl Row {
             | Control::Codes(_)
             | Control::Offers(..)
             | Control::Button(..)
+            | Control::AddOverride { .. }
             | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
             Control::Nzxt(block) => [self.path].into_iter().chain(block.also()).collect(),
             _ => vec![self.path],

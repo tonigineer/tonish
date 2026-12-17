@@ -148,6 +148,21 @@ export type Motion = {
     damping: number?,
 }
 
+-- One side's colours over every scheme's, each "scheme" for the scheme's
+-- own, another of its colours by its word, or "#rrggbb".
+export type SideOverrides = {
+    accent: string?,
+    second: string?,
+    alert: string?,
+    good: string?,
+    bad: string?,
+    text: string?,
+    surface: string?,
+    raised: string?,
+    shadow: string?,
+    outline: string?,
+}
+
 -- A widget's own look, each part the shell's until it is set: "scheme",
 -- "", 0, IconSet.Shell, IconStyle.Shell and HoverForm.Shell keep the
 -- shell's.
@@ -201,6 +216,10 @@ export type Settings = {
             zen: boolean?,
             spicetify: boolean?,
             libreoffice: boolean?,
+        }?,
+        overrides: {
+            dark: SideOverrides?,
+            light: SideOverrides?,
         }?,
     }?,
     bar: {

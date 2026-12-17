@@ -185,6 +185,46 @@ local settings: Settings = {
             spicetify = false,
             libreoffice = false,
         },
+
+        -- Colours of your own over every scheme's, a set for the dark side
+        -- and one for the light, so that a background meant for the dark
+        -- side never lies under the light side's dark text. Each of the
+        -- scheme's ten colours is "scheme", the scheme's own; another of
+        -- them by its word, as in outline = "accent", which is always the
+        -- scheme's own colour, never your override of it; or one of your
+        -- own, "#rrggbb". The surface is the background of the bar, the
+        -- frame and every panel. An override changes its own colour alone:
+        -- a surface of your own leaves the scheme's raised background as it
+        -- is. The apps above take the overrides too, and the terminal takes
+        -- its background from the surface and its text from the text. The
+        -- settings' Appearance area shows them under Colours & Text, where
+        -- the scheme picker shows every scheme with them.
+        overrides = {
+            dark = {
+                accent = "scheme",
+                second = "scheme",
+                alert = "scheme",
+                good = "scheme",
+                bad = "scheme",
+                text = "scheme",
+                surface = "scheme",
+                raised = "scheme",
+                shadow = "scheme",
+                outline = "scheme",
+            },
+            light = {
+                accent = "scheme",
+                second = "scheme",
+                alert = "scheme",
+                good = "scheme",
+                bad = "scheme",
+                text = "scheme",
+                surface = "scheme",
+                raised = "scheme",
+                shadow = "scheme",
+                outline = "scheme",
+            },
+        },
     },
 
     -- The bar along an edge of every monitor.
