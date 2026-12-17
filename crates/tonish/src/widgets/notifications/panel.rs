@@ -1,21 +1,26 @@
 //! The bell's panel: its band, with how many notifications ask for an
-//! answer and how long since the last came, over two tiles, their buttons
-//! in the look the settings chose for choices. Do not disturb's starts it
-//! for one of three lengths, and while it holds, says until when and how
-//! many it held back, with +1 hour and End in place of the lengths. The
-//! history's lists the notifications by app, the app with the newest first
-//! and its newest at the top: each with how long ago it came, its summary,
-//! its body up to four lines and its actions as buttons, a dot on those
-//! unseen as the panel opened, and × under the pointer; with Clear for
-//! each app, and Clear all. Opening it marks every notification seen. Past
-//! the most a panel grows to, the history scrolls inside its tile.
+//! answer and how long since the last came, over Do not disturb's tile and,
+//! while it keeps any, the history's. Do not disturb's starts it with a
+//! choice of three lengths, and while it holds, says until when and how
+//! many it held back, with +1 hour and End in place of the lengths, each
+//! in the look the settings chose for choices. The history's lists the
+//! notifications by app, the app with the newest first and its newest at
+//! the top: each with how long ago it came, its summary, its body up to
+//! four lines and its actions, a dot on those unseen as the panel opened,
+//! and × under the pointer; with Clear for each app, and Clear all. Its
+//! controls are words, which light up under the pointer, so that its
+//! notifications stand out rather than a key for everything they offer.
+//! Every control is as wide as its word. Opening it marks every
+//! notification seen. Past the most a panel grows to, the history scrolls
+//! inside its tile.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::time::Instant;
 
 use jiff::Zoned;
 use jiff::civil::Time;
-use renderer::{Point, RoundedRect, Scene};
+use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::server::{self, Notification, Reason, Serving, Urgency};
 use super::{Bodies, Dnd, Quiet, TRACK, dnd, dot, draw_icon, set_dnd, until_text};
@@ -23,8 +28,7 @@ use crate::fonts::{self, Family};
 use crate::icons::symbols::Symbol;
 use crate::looks::{self, Ink};
 use crate::units::{ago, minutes};
-use crate::widgets::lines;
-use crate::widgets::sheet::{self, BAND, INSET, PAD, SPACE, Sheet, clip};
+use crate::widgets::sheet::{self, BAND, INSET, PAD, SPACE, Sheet, TITLE_LINE, clip};
 use crate::widgets::{Align, Pen, Pressed, grown};
 
 /// At the shipped size: the panel's width, as the other panels with a band
@@ -40,21 +44,24 @@ const FOOT: f32 = 16.0;
 /// Where a tile's rows start and end across, at the shipped size.
 const ROW_X: f32 = INSET + PAD;
 const END: f32 = WIDTH - INSET - PAD;
-/// At the shipped size: Clear all's width, an app's Clear's, and the most
-/// an action's button takes, so that one or two of them don't stretch
-/// across the whole row.
-const CLEAR_ALL: f32 = 78.0;
-const CLEAR: f32 = 58.0;
-const ACTION: f32 = 120.0;
-/// At the shipped size: the width of +1 hour and of End, and the room
-/// between two of Do not disturb's buttons.
-const DND_BUTTON: f32 = 64.0;
+/// At the shipped size, the room between +1 hour and End.
 const DND_APART: f32 = 8.0;
+/// What the controls say, which the panel measures before it lays them
+/// out.
+const CLEAR_ALL_WORD: &str = "Clear all";
+const CLEAR_WORD: &str = "Clear";
+const EXTEND_WORD: &str = "+1 hour";
+const END_WORD: &str = "End";
+/// At the shipped size, how far past either side of a word that acts it
+/// takes a press, and lights up. It takes one as high as a button, so
+/// that it is as easy to hit as one.
+const REACH: f32 = 6.0;
 /// An item at the shipped size: the room above and under it; where its
 /// text starts, after its dot, and the room its time and × keep at the
 /// end of its first line; its summary's and its body's size and line, and
 /// how many of the body's lines show; the progress's room and thickness;
-/// and its actions' room above them and between two.
+/// its actions' room above them and between two, the row they are on,
+/// and how many of them show.
 const ITEM_TOP: f32 = 7.0;
 const ITEM_BOTTOM: f32 = 9.0;
 const TEXT_X: f32 = ROW_X + 12.0;
@@ -63,8 +70,13 @@ const SUMMARY: (f32, f32) = (12.0, 18.0);
 const BODY: (f32, f32) = (11.0, 15.0);
 const BODY_LINES: usize = 4;
 const PROGRESS: (f32, f32) = (6.0, 4.0);
-const ACTIONS: (f32, f32) = (8.0, 6.0);
+const ACTIONS: (f32, f32) = (8.0, 16.0);
+const ACTION_ROW: f32 = 16.0;
 const MOST_ACTIONS: usize = 3;
+/// Until the pen has measured them, a control is guessed to keep this
+/// much room round its word at the shipped size, about what a button
+/// keeps in most looks.
+const GUESSED_ROOM: f32 = 26.0;
 /// The most the panel grows to at the shipped size, past which the
 /// history scrolls, as the updates' news do, and how far a notch of the
 /// wheel scrolls it.
@@ -77,8 +89,8 @@ const TEXT_W: f32 = END - TEXT_X;
 /// What a press on the panel does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
-    /// Do not disturb's buttons: one for each length while it is off, and
-    /// +1 hour and End while it holds.
+    /// Do not disturb's controls: the choice's segment for each length
+    /// while it is off, and +1 hour and End while it holds.
     Start(Quiet),
     Extend,
     End,
@@ -103,18 +115,15 @@ enum Row<'a> {
         top: f32,
         height: f32,
     },
-    Empty {
-        text: &'static str,
-        top: f32,
-    },
 }
 
 struct Layout<'a> {
     hits: Vec<(Hit, [f32; 4])>,
     rows: Vec<Row<'a>>,
-    /// Do not disturb's tile and the history's, each from its top down.
+    /// Do not disturb's tile and the history's, each from its top down:
+    /// with nothing kept, the panel has no history.
     dnd: (f32, f32),
-    history: (f32, f32),
+    history: Option<(f32, f32)>,
     /// The history's window down the panel.
     view: (f32, f32),
     /// How high the whole history is, of which the window shows a part.
@@ -124,12 +133,24 @@ struct Layout<'a> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct State {
-    /// When Do not disturb's morning button ends it.
+    /// When Do not disturb's morning length ends it.
     morning: Time,
     /// Those unseen as it opened, which keep their dot while it shows.
     fresh: RefCell<Vec<u32>>,
     scroll: Cell<f32>,
     bodies: Bodies,
+    widths: RefCell<Widths>,
+}
+
+/// The controls' widths at the shipped size, as the pen measured them as
+/// the panel drew: the layout has none, for a press and for the panel's
+/// size, and guesses each from its word until then.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Widths {
+    /// Do not disturb's: the lengths' choice's, +1 hour's and End's.
+    dnd: Option<[f32; 3]>,
+    /// The history's words, by what they say.
+    words: HashMap<String, f32>,
 }
 
 impl State {
@@ -162,9 +183,8 @@ impl State {
             .filter(|(body, _)| *body == n.body)
             .map(|(_, lines)| lines.len());
         let lines = laid.unwrap_or_else(|| {
-            let guess = |t: &str| t.chars().count() as f32 * BODY.0 * 0.55;
             (n.body.lines())
-                .map(|l| fonts::wrap(l.trim(), TEXT_W, guess).len())
+                .map(|l| fonts::wrap(l.trim(), TEXT_W, |t| guess(t, BODY.0)).len())
                 .sum()
         });
         lines.min(BODY_LINES)
@@ -176,67 +196,84 @@ impl State {
             h += PROGRESS.0 + PROGRESS.1;
         }
         if !n.actions.is_empty() {
-            h += ACTIONS.0 + looks::CHOICE;
+            h += ACTIONS.0 + ACTION_ROW;
         }
         h
     }
 
+    /// How wide `word` is, which acts in the history, as measured, or
+    /// guessed until it has been.
+    fn word_width(&self, word: &str) -> f32 {
+        let measured = self.widths.borrow().words.get(word).copied();
+        measured.unwrap_or_else(|| guess(word, looks::WORD))
+    }
+
+    /// How wide Do not disturb's controls are, the lengths' choice, +1 hour
+    /// and End, as measured, or guessed until they have been.
+    fn dnd_widths(&self) -> [f32; 3] {
+        let measured = self.widths.borrow().dnd;
+        measured.unwrap_or_else(|| {
+            let word = |w: &str| guess(w, looks::WORD);
+            let lengths = Quiet::offered(self.morning).map(|q| word(&q.label()));
+            let widest = lengths.into_iter().fold(0.0, f32::max);
+            let control = |w: f32| w + GUESSED_ROOM;
+            [
+                lengths.len() as f32 * control(widest),
+                control(word(EXTEND_WORD)),
+                control(word(END_WORD)),
+            ]
+        })
+    }
+
     fn layout<'a>(&self, list: &'a [Notification], quiet: Option<&Dnd>) -> Layout<'a> {
         let mut hits = Vec::new();
-        // Do not disturb's buttons in the row under its title, either way,
-        // so that its tile keeps its height: off, a length in each third;
-        // on, +1 hour and End at the right, and the rest takes no press.
+        // Do not disturb's controls in the row under its title, either way,
+        // so that its tile keeps its height: off, the lengths' choice from
+        // the row's start, a segment for each; on, +1 hour and End at the
+        // right, and the rest takes no press.
         let top = BAND;
         let (y0, y1) = (top + TITLE, top + TITLE + looks::CHOICE);
+        let [lengths, extend, end] = self.dnd_widths();
         match quiet {
             None => {
                 let offered = Quiet::offered(self.morning);
-                let n = offered.len() as f32;
-                let w = (END - ROW_X - DND_APART * (n - 1.0)) / n;
+                let segment = lengths.min(END - ROW_X) / offered.len() as f32;
                 for (i, quiet) in offered.into_iter().enumerate() {
-                    let x = ROW_X + i as f32 * (w + DND_APART);
-                    hits.push((Hit::Start(quiet), [x, y0, x + w, y1]));
+                    let x = ROW_X + i as f32 * segment;
+                    hits.push((Hit::Start(quiet), [x, y0, x + segment, y1]));
                 }
             }
             Some(d) => {
-                let x = END - DND_BUTTON;
+                let x = END - end;
                 // Until I stop has no end to move.
                 if d.quiet != Quiet::Stopped {
-                    let x = x - DND_APART - DND_BUTTON;
-                    hits.push((Hit::Extend, [x, y0, x + DND_BUTTON, y1]));
+                    let x = x - DND_APART - extend;
+                    hits.push((Hit::Extend, [x, y0, x + extend, y1]));
                 }
                 hits.push((Hit::End, [x, y0, END, y1]));
             }
         }
         let dnd = (top, y1 + DND_FOOT);
+        if list.is_empty() {
+            return Layout {
+                hits,
+                rows: Vec::new(),
+                dnd,
+                history: None,
+                view: (dnd.1, dnd.1),
+                content: 0.0,
+                height: dnd.1 + FOOT,
+            };
+        }
         // The history, with Clear all at its title's right, where other
         // panels' tiles have their switch.
         let top = dnd.1 + SPACE;
-        if !list.is_empty() {
-            let middle = top + TITLE / 2.0;
-            let half = looks::CHOICE / 2.0;
-            hits.push((
-                Hit::ClearAll,
-                [END - CLEAR_ALL, middle - half, END, middle + half],
-            ));
-        }
+        let clear_all = [END - self.word_width(CLEAR_ALL_WORD), END];
+        hits.push((Hit::ClearAll, word_box(clear_all, top + TITLE_LINE)));
         let view_top = top + TITLE;
         let scroll = self.scroll.get();
         let mut rows = Vec::new();
         let mut y = 0.0;
-        if list.is_empty() {
-            let text = match server::serving() {
-                Serving::Yes => "Nothing new",
-                Serving::Waiting => "Another program shows notifications",
-                Serving::Unavailable => "Notifications unavailable",
-                Serving::Off => "Notifications are off",
-            };
-            rows.push(Row::Empty {
-                text,
-                top: view_top,
-            });
-            y = lines::ROW;
-        }
         // By app, in the order of each app's newest.
         let mut groups: Vec<(&str, Vec<&Notification>)> = Vec::new();
         for n in list {
@@ -258,11 +295,7 @@ impl State {
                 icon: icon.unwrap_or_default(),
                 top: at,
             });
-            let y0 = at + (GROUP - looks::CHOICE) / 2.0;
-            item_hits.push((
-                Hit::Clear(index),
-                [END - CLEAR, y0, END, y0 + looks::CHOICE],
-            ));
+            item_hits.push((Hit::Clear(index), self.clear_box(at)));
             y += GROUP;
             for n in items {
                 let at = view_top + y - scroll;
@@ -275,9 +308,8 @@ impl State {
                     at + ITEM_TOP + SUMMARY.1 + 2.0,
                 ];
                 item_hits.push((Hit::Close(n.id), close));
-                for (i, [x0, x1]) in buttons(n).into_iter().enumerate() {
-                    let y1 = at + height - ITEM_BOTTOM;
-                    item_hits.push((Hit::Action(n.id, i), [x0, y1 - looks::CHOICE, x1, y1]));
+                for (i, rect) in self.actions(n, at, height).into_iter().enumerate() {
+                    item_hits.push((Hit::Action(n.id, i), rect));
                 }
                 item_hits.push((Hit::Item(n.id), [ROW_X - 6.0, at, END + 6.0, at + height]));
                 y += height;
@@ -296,11 +328,38 @@ impl State {
             hits,
             rows,
             dnd,
-            history,
+            history: Some(history),
             view,
             content: y,
             height: history.1 + FOOT,
         }
+    }
+
+    /// The box of the Clear on an app's heading from `top` down, at its
+    /// end, at the shipped size.
+    fn clear_box(&self, top: f32) -> [f32; 4] {
+        let clear = [END - self.word_width(CLEAR_WORD), END];
+        word_box(clear, top + GROUP / 2.0)
+    }
+
+    /// The boxes of `n`'s actions' words, its item `height` high from `top`
+    /// down, at the shipped size: side by side on its last row from the
+    /// start of its text, each as wide as its word. Only those that would
+    /// reach past the row's end are cut short, and those with no room left
+    /// don't show.
+    fn actions(&self, n: &Notification, top: f32, height: f32) -> Vec<[f32; 4]> {
+        let middle = top + height - ITEM_BOTTOM - ACTION_ROW / 2.0;
+        let mut x = TEXT_X;
+        let mut boxes = Vec::new();
+        for (_, label) in n.actions.iter().take(MOST_ACTIONS) {
+            if x >= END {
+                break;
+            }
+            let w = self.word_width(label).min(END - x);
+            boxes.push(word_box([x, x + w], middle));
+            x += w + ACTIONS.1;
+        }
+        boxes
     }
 
     fn hit(&self, at: Point, p0: Point, size: f32) -> Option<Hit> {
@@ -411,6 +470,42 @@ impl State {
         if resized {
             server::tell();
         }
+        self.measure_controls(pen, list, size);
+    }
+
+    /// Measures the controls' words not measured yet, in the layout's
+    /// units: the words are [`looks::WORD`] to the em whatever the panel's
+    /// size, as the controls keep their height. A control's width changes
+    /// no height, and the layout that follows in the same draw places it,
+    /// so unlike a body's lines, it needs no new size.
+    fn measure_controls(&self, pen: &mut Pen, list: &[Notification], size: f32) {
+        let k = grown(size, 1.0);
+        let mut widths = self.widths.borrow_mut();
+        if widths.dnd.is_none() {
+            let labels = Quiet::offered(self.morning).map(Quiet::label);
+            let lengths = looks::choice_width(pen, &labels.each_ref().map(String::as_str));
+            let extend = looks::button_width(pen, pen.controls.choice, EXTEND_WORD);
+            // End is a choice of one, for the reason `draw_dnd` gives.
+            let end = looks::choice_width(pen, &[END_WORD]);
+            widths.dnd = Some([lengths, extend, end].map(|w| w / k));
+        }
+        let actions = (list.iter())
+            .flat_map(|n| n.actions.iter().take(MOST_ACTIONS))
+            .map(|(_, label)| label.as_str());
+        let words: Vec<&str> = [CLEAR_ALL_WORD, CLEAR_WORD]
+            .into_iter()
+            .chain(actions)
+            .collect();
+        for &word in &words {
+            if !widths.words.contains_key(word) {
+                let w = pen.width(word, looks::WORD) / k;
+                widths.words.insert(word.to_owned(), w);
+            }
+        }
+        // Those that went are measured no more.
+        widths
+            .words
+            .retain(|word, _| words.contains(&word.as_str()));
     }
 
     pub(super) fn draw(
@@ -449,22 +544,31 @@ impl State {
             Some(_) => Symbol::Moon,
             None => Symbol::Bell,
         };
-        let subtitle = kept(&list);
+        let subtitle = kept(&list, server::serving());
         let big = s.g(sheet::PAIR_BIG);
         let title = (symbol, "Notifications", Some(subtitle.as_str()));
         s.band(title, &pair, Family::Sans.into(), big);
         let layout = self.layout(&list, quiet.as_ref());
-        let (left, right) = (s.left(), s.right());
 
         let held = self.held(&list);
         draw_dnd(&mut s, &layout, quiet.as_ref(), held, &now, lit);
+        self.draw_history(&mut s, &layout, lit);
+        s.scene.set_window(before);
+    }
 
-        let (top, bottom) = layout.history;
+    /// The history's tile, where `layout` has one, with Clear all at its
+    /// title's end, and its rows in its window.
+    fn draw_history(&self, s: &mut Sheet, layout: &Layout, lit: Option<Hit>) {
+        let Some((top, bottom)) = layout.history else {
+            return;
+        };
+        let (left, right) = (s.left(), s.right());
         s.tile(left, right, top, bottom);
         s.tile_title(left, right, top, "History", "");
         for &(hit, rect) in &layout.hits {
             if hit == Hit::ClearAll {
-                button(&mut s, rect, "Clear all", lit == Some(hit));
+                let inks = (s.ink(0.5), s.ink(0.9));
+                word_button(s, rect, CLEAR_ALL_WORD, inks, lit == Some(hit));
             }
         }
         let window = [
@@ -474,18 +578,16 @@ impl State {
         let inside = clip(s.scene, window, [0.0, s.g(6.0), 0.0, s.g(10.0)]);
         for row in &layout.rows {
             match *row {
-                Row::Empty { text, top } => lines::draw_empty(&mut s, top, text),
                 Row::Group {
                     index,
                     app,
                     icon,
                     top,
-                } => draw_group(&mut s, index, app, icon, top, lit),
-                Row::Item { n, top, height } => self.draw_item(&mut s, n, top, height, lit),
+                } => self.draw_group(s, index, app, icon, top, lit),
+                Row::Item { n, top, height } => self.draw_item(s, n, top, height, lit),
             }
         }
         s.scene.set_window(inside);
-        s.scene.set_window(before);
     }
 
     fn draw_item(&self, s: &mut Sheet, n: &Notification, top: f32, height: f32, lit: Option<Hit>) {
@@ -556,13 +658,99 @@ impl State {
             let (track, fill) = (s.ink(TRACK), s.faded(theme.primary));
             crate::widgets::sheet::draw_meter(s.scene, room, Some(share), track, fill);
         }
-        for (i, [x0, x1]) in buttons(n).into_iter().enumerate() {
-            let y1 = top + height - ITEM_BOTTOM;
-            let (_, label) = &n.actions[i];
-            let lit = lit == Some(Hit::Action(n.id, i));
-            button(s, [x0, y1 - looks::CHOICE, x1, y1], label, lit);
+        // In the accent, as the words a page links with are, with a faint
+        // dot between two.
+        let inks = (theme.primary.faded(0.85 * s.fade), s.faded(theme.primary));
+        let boxes = self.actions(n, top, height);
+        for pair in boxes.windows(2) {
+            let ([_, _, end, _], [start, y0, _, y1]) = (pair[0], pair[1]);
+            let at = s.at(x((end + start) / 2.0), (y0 + y1) / 2.0);
+            let ink = s.ink(0.35);
+            s.pen
+                .write(s.scene, "·", at, Align::Middle, looks::WORD, ink);
+        }
+        for (i, (&rect, (_, label))) in boxes.iter().zip(&n.actions).enumerate() {
+            let on = lit == Some(Hit::Action(n.id, i));
+            word_button(s, rect, label, inks, on);
         }
     }
+
+    /// An app's heading in the history: its icon and its name, and its
+    /// Clear.
+    fn draw_group(
+        &self,
+        s: &mut Sheet,
+        index: usize,
+        app: &str,
+        icon: &str,
+        top: f32,
+        lit: Option<Hit>,
+    ) {
+        let middle = top + GROUP / 2.0;
+        let side = s.g(16.0);
+        let x = s.p0.x + s.g(ROW_X);
+        let y = s.p0.y + s.g(middle);
+        let rect = [
+            Point::new(x, y - side / 2.0),
+            Point::new(x + side, y + side / 2.0),
+        ];
+        let fade = s.fade;
+        draw_icon(s.scene, s.pen, icon, app, rect, fade);
+        let size = s.g(11.0);
+        let name_x = x + side + s.g(8.0);
+        let clear = self.clear_box(top);
+        let room = s.p0.x + s.g(clear[0] - 4.0) - name_x;
+        let name = s.pen.fit_in(Family::Sans, app, room, size);
+        let at = Point::new(name_x, y - s.pen.capitals(0.0, size));
+        let ink = s.ink(0.7);
+        s.pen.write(s.scene, &name, at, Align::Start, size, ink);
+        let inks = (s.ink(0.5), s.ink(0.9));
+        word_button(s, clear, CLEAR_WORD, inks, lit == Some(Hit::Clear(index)));
+    }
+}
+
+/// How wide `text` is at `size`, guessed from its letters, for the layout
+/// until the pen has measured it: a body's lines and the controls' words.
+fn guess(text: &str, size: f32) -> f32 {
+    text.chars().count() as f32 * size * 0.55
+}
+
+/// The box that a word that acts from `x0` to `x1` across takes a press
+/// in, round its `middle` down the layout, at the shipped size.
+fn word_box([x0, x1]: [f32; 2], middle: f32) -> [f32; 4] {
+    let half = looks::CHOICE / 2.0;
+    [x0 - REACH, middle - half, x1 + REACH, middle + half]
+}
+
+/// A word that acts, as the history's controls are, [`REACH`] in from
+/// either side of its box `rect` at the shipped size, as [`word_box`]
+/// has it: in `ink`, and under the pointer, `on`, in `lit` over a faint
+/// tint that fills the box but for a little above and under it.
+fn word_button(
+    s: &mut Sheet,
+    [x0, y0, x1, y1]: [f32; 4],
+    word: &str,
+    (ink, lit): (Rgba, Rgba),
+    on: bool,
+) {
+    let left = s.p0.x;
+    if on {
+        let color = s.ink(0.06);
+        s.scene.push(RoundedRect {
+            p0: s.at(left + s.g(x0), y0 + 3.0),
+            p1: s.at(left + s.g(x1), y1 - 3.0),
+            radii: [s.g(6.0); 4],
+            color,
+        });
+    }
+    // Half a pixel to spare: the box is as wide as the word measured, and
+    // the way through the layout's units can take a hair off that.
+    let room = s.g(x1 - x0 - 2.0 * REACH) + 0.5;
+    let word = s.pen.fit_in(Family::Sans, word, room, looks::WORD);
+    let at = s.at(left + s.g(x0 + REACH), (y0 + y1) / 2.0);
+    let ink = if on { lit } else { ink };
+    s.pen
+        .write(s.scene, &word, at, Align::Start, looks::WORD, ink);
 }
 
 /// The apps the history holds notifications from, in the order their
@@ -578,14 +766,22 @@ fn apps<'a>(list: impl IntoIterator<Item = &'a Notification>) -> Vec<&'a str> {
 }
 
 /// What the band says under its title: how many the history keeps, and
-/// from how many apps.
-fn kept(list: &[Notification]) -> String {
+/// from how many apps; or with nothing kept, why, where `serving` says
+/// that tonish shows none, as the bell's hover says it, since the panel
+/// has no history to say it in then.
+fn kept(list: &[Notification], serving: Serving) -> String {
     let apps = match apps(list).len() {
         1 => "1 app".to_owned(),
         n => format!("{n} apps"),
     };
+    let none = match serving {
+        Serving::Yes => "Nothing kept",
+        Serving::Waiting => "Another program shows them",
+        Serving::Unavailable => "Notifications unavailable",
+        Serving::Off => "Notifications are off",
+    };
     match list.len() {
-        0 => "Nothing kept".to_owned(),
+        0 => none.to_owned(),
         n => format!("{n} kept from {apps}"),
     }
 }
@@ -641,10 +837,11 @@ fn quiet_note(d: &Dnd, held: usize, now: &Zoned) -> String {
     }
 }
 
-/// Do not disturb's tile, where `layout` has it and its buttons. Off: its
-/// title, and a button for each length. On: tinted in the second colour,
-/// the moon, until when, naming the quiet hours where they turned it on,
-/// and under it [`quiet_note`] with `held`, beside +1 hour and End.
+/// Do not disturb's tile, where `layout` has it and its controls. Off: its
+/// title, and the lengths' choice, with none chosen. On: tinted in the
+/// second colour, the moon, until when, naming the quiet hours where they
+/// turned it on, and under it [`quiet_note`] with `held`, beside +1 hour
+/// and End.
 fn draw_dnd(
     s: &mut Sheet,
     layout: &Layout,
@@ -659,11 +856,24 @@ fn draw_dnd(
         s.tile(left, right, top, bottom);
         let note = "pop-ups wait in the history";
         s.tile_title(left, right, top, "Do not disturb", note);
-        for &(hit, rect) in hits {
-            if let Hit::Start(quiet) = hit {
-                button(s, rect, &quiet.label(), lit == Some(hit));
-            }
-        }
+        let starts: Vec<(Quiet, [f32; 4])> = (hits.iter())
+            .filter_map(|&(hit, rect)| match hit {
+                Hit::Start(quiet) => Some((quiet, rect)),
+                _ => None,
+            })
+            .collect();
+        let (Some(&(_, [x0, y0, _, y1])), Some(&(_, [_, _, x1, _]))) =
+            (starts.first(), starts.last())
+        else {
+            return;
+        };
+        let labels: Vec<String> = starts.iter().map(|&(quiet, _)| quiet.label()).collect();
+        let words: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let hover = (starts.iter()).position(|&(quiet, _)| lit == Some(Hit::Start(quiet)));
+        let ink = Ink::new(s.pen.theme, s.fade);
+        let at = s.control_at(x0, (y0 + y1) / 2.0);
+        let (width, look) = (s.g(x1 - x0), s.pen.controls.choice);
+        looks::choice(s.scene, s.pen, look, at, width, &words, None, hover, ink);
         return;
     };
     let second = s.pen.theme.secondary;
@@ -696,7 +906,7 @@ fn draw_dnd(
     s.pen.write(s.scene, &note, at, Align::Start, size, ink);
     for &(hit, rect) in hits {
         match hit {
-            Hit::Extend => button(s, rect, "+1 hour", lit == Some(hit)),
+            Hit::Extend => button(s, rect, EXTEND_WORD, lit == Some(hit)),
             Hit::End => {
                 // A choice of one, chosen, in the second colour, as the
                 // tile is: every look marks a chosen segment, where a
@@ -715,7 +925,7 @@ fn draw_dnd(
                     look,
                     at,
                     width,
-                    &["End"],
+                    &[END_WORD],
                     Some(0),
                     hover,
                     ink,
@@ -726,61 +936,14 @@ fn draw_dnd(
     }
 }
 
-/// An app's heading in the history: its icon and its name, and its Clear.
-fn draw_group(s: &mut Sheet, index: usize, app: &str, icon: &str, top: f32, lit: Option<Hit>) {
-    let middle = top + GROUP / 2.0;
-    let side = s.g(16.0);
-    let x = s.p0.x + s.g(ROW_X);
-    let y = s.p0.y + s.g(middle);
-    let rect = [
-        Point::new(x, y - side / 2.0),
-        Point::new(x + side, y + side / 2.0),
-    ];
-    let fade = s.fade;
-    draw_icon(s.scene, s.pen, icon, app, rect, fade);
-    let size = s.g(11.0);
-    let name_x = x + side + s.g(8.0);
-    let room = s.p0.x + s.g(END - CLEAR - 10.0) - name_x;
-    let name = s.pen.fit_in(Family::Sans, app, room, size);
-    let at = Point::new(name_x, y - s.pen.capitals(0.0, size));
-    let ink = s.ink(0.7);
-    s.pen.write(s.scene, &name, at, Align::Start, size, ink);
-    let y0 = middle - looks::CHOICE / 2.0;
-    let rect = [END - CLEAR, y0, END, y0 + looks::CHOICE];
-    button(s, rect, "Clear", lit == Some(Hit::Clear(index)));
-}
-
 /// A button that says `word` in `[x0, y0, x1, y1]` at the shipped size, in
 /// the choice's look the settings chose, as [`looks::button`] draws it.
-fn button(s: &mut Sheet, rect: [f32; 4], word: &str, lit: bool) {
+fn button(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], word: &str, lit: bool) {
     let ink = Ink::new(s.pen.theme, s.fade);
-    button_in(s, rect, word, lit, ink);
-}
-
-/// As [`button`], in `ink`.
-fn button_in(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], word: &str, lit: bool, ink: Ink) {
     let at = s.control_at(x0, (y0 + y1) / 2.0);
     let width = s.g(x1 - x0);
     let look = s.pen.controls.choice;
     looks::button(s.scene, s.pen, look, at, width, word, lit, ink);
-}
-
-/// An item's actions' buttons across the panel at the shipped size, as
-/// wide as each other, from the start of its text, each as wide as its
-/// share of the row but no wider than [`ACTION`].
-fn buttons(n: &Notification) -> Vec<[f32; 2]> {
-    let count = n.actions.len().min(MOST_ACTIONS);
-    if count == 0 {
-        return Vec::new();
-    }
-    let gap = ACTIONS.1;
-    let w = ((TEXT_W - gap * (count - 1) as f32) / count as f32).min(ACTION);
-    (0..count)
-        .map(|i| {
-            let x = TEXT_X + i as f32 * (w + gap);
-            [x, x + w]
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -791,10 +954,11 @@ mod tests {
     use renderer::snapshot::Picture;
 
     use super::*;
-    use crate::config::Config;
+    use crate::config::{Config, Controls};
     use crate::fonts::SHIPPED;
-    use crate::testing::with_pen;
-    use crate::widgets::notifications::server::{Signal, sample, stand_in, told};
+    use crate::looks::Look;
+    use crate::testing::{with_pen, written_in};
+    use crate::widgets::notifications::server::{Signal, sample, serve_as, stand_in, told};
 
     /// The panel's state with the shipped settings.
     fn state() -> State {
@@ -870,22 +1034,34 @@ mod tests {
     }
 
     /// The panel drawn at the shipped size, with the controls in the looks
-    /// `controls` gives, and rasterised.
-    fn painted(state: &State, controls: crate::config::Controls) -> Picture {
+    /// `controls` gives and the pointer at `pointer`, if anywhere.
+    fn drawn(state: &State, controls: Controls, pointer: Option<Point>) -> Scene {
         with_pen(|pen| {
             pen.controls = controls;
             let mut scene = Scene::new();
-            state.draw(&mut scene, rect(), 1.0, None, pen, SHIPPED);
-            Picture::paint((WIDTH, TALLEST), 1.0, &scene.shapes)
+            state.draw(&mut scene, rect(), 1.0, pointer, pen, SHIPPED);
+            scene
         })
     }
 
-    fn soft() -> crate::config::Controls {
-        crate::config::Controls {
-            slider: looks::Look::Soft,
-            toggle: looks::Look::Soft,
-            choice: looks::Look::Soft,
+    /// As [`drawn`], with the pointer off the panel, and rasterised.
+    fn painted(state: &State, controls: Controls) -> Picture {
+        let scene = drawn(state, controls, None);
+        Picture::paint((WIDTH, TALLEST), 1.0, &scene.shapes)
+    }
+
+    fn soft() -> Controls {
+        Controls {
+            slider: Look::Soft,
+            toggle: Look::Soft,
+            choice: Look::Soft,
         }
+    }
+
+    /// How many times `scene` writes `text` whole in the sans-serif font
+    /// at `size`.
+    fn written(scene: &Scene, text: &str, size: f32) -> usize {
+        written_in(scene, Family::Sans, text, size).map_or(0, |at| at.len())
     }
 
     /// The boxes in which two pictures of the panel differ, by the rows
@@ -912,7 +1088,6 @@ mod tests {
             .map(|r| match r {
                 Row::Group { app, .. } => format!("{app}:"),
                 Row::Item { n, .. } => n.summary.clone(),
-                Row::Empty { text, .. } => (*text).to_owned(),
             })
             .collect();
         assert_eq!(rows, ["Mail:", "Second", "First", "Chat:", "Hello"]);
@@ -1187,34 +1362,72 @@ mod tests {
 
     #[test]
     fn the_subtitle_counts_what_the_history_keeps_and_its_apps() {
-        assert_eq!(super::kept(&server::history()), "Nothing kept");
+        let says = || super::kept(&server::history(), Serving::Yes);
+        assert_eq!(says(), "Nothing kept");
         kept(sample("Mail", "First"));
-        assert_eq!(super::kept(&server::history()), "1 kept from 1 app");
+        assert_eq!(says(), "1 kept from 1 app");
         kept(sample("Chat", "Hello"));
         kept(sample("Mail", "Second"));
-        assert_eq!(super::kept(&server::history()), "3 kept from 2 apps");
+        assert_eq!(says(), "3 kept from 2 apps");
     }
 
-    /// Each as wide as the others across the tile's row, the room between
-    /// them taking no press; a press starts it for as long as its button
-    /// says, and the tile keeps its height.
+    /// With nothing kept, in the panel's band, as the bell's hover says
+    /// it, since the panel has no history to say it in.
+    #[test]
+    fn the_band_says_why_tonish_shows_none() {
+        let states = [
+            Serving::Yes,
+            Serving::Off,
+            Serving::Waiting,
+            Serving::Unavailable,
+        ];
+        assert_eq!(
+            states.map(|serving| super::kept(&[], serving)),
+            [
+                "Nothing kept",
+                "Notifications are off",
+                "Another program shows them",
+                "Notifications unavailable",
+            ]
+        );
+        serve_as(Serving::Waiting);
+        let scene = scene(&state());
+        let size = sheet::PAIR_SUBTITLE_SIZE;
+        // On one line, or on two, as the band has room for.
+        let says = |text: &str| {
+            written(&scene, text, size) == 1
+                || (text.match_indices(' ')).any(|(i, _)| {
+                    let (first, rest) = (&text[..i], &text[i + 1..]);
+                    written(&scene, first, size) == 1 && written(&scene, rest, size) == 1
+                })
+        };
+        assert!(says("Another program shows them"));
+        assert!(!says("Nothing kept"));
+    }
+
+    /// As one choice from the row's start, its segments touching and each
+    /// as wide as the others, short of the row's end, where the rest of
+    /// the row takes no press; a press starts it for as long as its
+    /// segment says, and the tile keeps its height.
     #[test]
     fn off_the_tile_offers_three_lengths_and_a_press_starts_one() {
         let labels = offered().map(Quiet::label);
         assert_eq!(labels, ["For 1 hour", "Until 08:00", "Until I stop"]);
         let state = state();
+        painted(&state, soft());
         let starts = offered().map(Hit::Start);
         assert_eq!(hits(&state), starts);
         let boxes = starts.map(|hit| hit_box(&state, hit));
         assert_eq!(boxes[0][0], ROW_X);
-        assert!((boxes[2][2] - END).abs() < 1e-3, "{boxes:?}");
+        assert!(boxes[2][2] < END, "{boxes:?}");
         for pair in boxes.windows(2) {
             let [a, b] = [pair[0], pair[1]];
-            assert!((b[0] - a[2] - DND_APART).abs() < 1e-3, "{a:?} {b:?}");
+            assert!((b[0] - a[2]).abs() < 1e-3, "{a:?} {b:?}");
             assert!(((a[2] - a[0]) - (b[2] - b[0])).abs() < 1e-3, "{a:?} {b:?}");
-            let between = Point::new((a[2] + b[0]) / 2.0, (a[1] + a[3]) / 2.0);
-            assert_eq!(state.hit(between, rect()[0], SHIPPED), None);
         }
+        let [.., y0, x1, y1] = boxes[2];
+        let past = Point::new((x1 + END) / 2.0, (y0 + y1) / 2.0);
+        assert_eq!(state.hit(past, rect()[0], SHIPPED), None);
         let list = server::history();
         let tile = laid(&state, &list).dnd;
         for quiet in offered() {
@@ -1266,8 +1479,9 @@ mod tests {
         }
     }
 
-    /// At the tile's right, where +1 hour is beside it for the others:
-    /// until you end it has no end to move.
+    /// At the tile's right, as wide as a choice of its word, where +1 hour
+    /// is beside it for the others, as wide as a button of its own: until
+    /// you end it has no end to move.
     #[test]
     fn until_i_stop_has_end_alone() {
         let state = state();
@@ -1275,14 +1489,18 @@ mod tests {
         d.extend();
         assert_eq!(d.until, None);
         set_dnd(Some(d));
+        painted(&state, soft());
         assert_eq!(hits(&state), [Hit::End]);
         let end = hit_box(&state, Hit::End);
-        assert_eq!((end[0], end[2]), (END - DND_BUTTON, END));
+        let fits = with_pen(|pen| looks::choice_width(pen, &[END_WORD]));
+        assert_eq!((end[0], end[2]), (END - fits, END));
         set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
         assert_eq!(hits(&state), [Hit::Extend, Hit::End]);
         assert_eq!(hit_box(&state, Hit::End), end);
         let extend = hit_box(&state, Hit::Extend);
-        assert_eq!(extend[2], END - DND_BUTTON - DND_APART);
+        let fits = with_pen(|pen| looks::button_width(pen, Look::Soft, EXTEND_WORD));
+        assert_eq!(extend[2], end[0] - DND_APART);
+        assert!((extend[2] - extend[0] - fits).abs() < 1e-3, "{extend:?}");
     }
 
     /// While the panel shows after it came: once seen, it waits for no
@@ -1306,9 +1524,9 @@ mod tests {
         assert_eq!(state.held(&server::history()), 0);
     }
 
-    /// Every button in the choices' look, with Do not disturb off and on,
-    /// each changing nothing but its own; and the toggles' look changes
-    /// nothing, with no switch on the panel.
+    /// Do not disturb's controls in the choices' look, off and on, each
+    /// changing with it, and nothing else, the history's words among them;
+    /// and the toggles' look changes nothing, with no switch on the panel.
     #[test]
     fn the_controls_take_the_looks_the_settings_chose() {
         let id = kept(with_a_button("Mail", "Hi"));
@@ -1318,16 +1536,16 @@ mod tests {
             let plain = painted(&state, soft());
             let toggled = painted(
                 &state,
-                crate::config::Controls {
-                    toggle: looks::Look::Brutal,
+                Controls {
+                    toggle: Look::Brutal,
                     ..soft()
                 },
             );
             assert!(differ(&plain, &toggled).is_empty(), "{quiet:?}");
             let chosen = painted(
                 &state,
-                crate::config::Controls {
-                    choice: looks::Look::Brutal,
+                Controls {
+                    choice: Look::Brutal,
                     ..soft()
                 },
             );
@@ -1337,8 +1555,7 @@ mod tests {
                 None => offered().map(Hit::Start).to_vec(),
                 Some(_) => vec![Hit::Extend, Hit::End],
             };
-            let rest = [Hit::ClearAll, Hit::Clear(0), Hit::Action(id, 0)];
-            let controls: Vec<[f32; 4]> = (dnd.into_iter().chain(rest))
+            let controls: Vec<[f32; 4]> = (dnd.into_iter())
                 .map(|hit| grown(hit_box(&state, hit)))
                 .collect();
             for control in &controls {
@@ -1347,7 +1564,114 @@ mod tests {
             }
             let inside = |p| controls.iter().any(|&c| within(p, c));
             assert!(changed.iter().all(|&p| inside(p)), "{quiet:?}");
+            for word in [Hit::ClearAll, Hit::Clear(0), Hit::Action(id, 0)] {
+                let at = hit_box(&state, word);
+                assert!(!changed.iter().any(|&p| within(p, at)), "{word:?}");
+            }
         }
+    }
+
+    /// Clear all, an app's Clear and an action: each lights up under the
+    /// pointer, lighter in the built-in dark scheme than at rest, or than
+    /// with the pointer elsewhere on its item, which lights the item too.
+    #[test]
+    fn the_history_s_controls_are_words_lit_under_the_pointer() {
+        let mut n = sample("Mail", "Hi");
+        n.actions = vec![("reply".into(), "Reply".into())];
+        let id = kept(n);
+        let state = state();
+        painted(&state, soft());
+        let at = |hit| middle(&state, hit);
+        let on_item = at(Hit::Item(id));
+        assert_eq!(state.hit(on_item, rect()[0], SHIPPED), Some(Hit::Item(id)));
+        let light = |pointer: Option<Point>, [x0, y0, x1, y1]: [f32; 4]| {
+            let scene = drawn(&state, soft(), pointer);
+            let picture = Picture::paint((WIDTH, TALLEST), 1.0, &scene.shapes);
+            let w = picture.w as usize;
+            let (xs, ys) = (x0 as usize..x1 as usize, y0 as usize..y1 as usize);
+            (ys.flat_map(|y| xs.clone().map(move |x| (y * w + x) * 4)))
+                .map(|i| picture.px[i..i + 3].iter().map(|&c| c as u32).sum::<u32>())
+                .sum::<u32>()
+        };
+        for (hit, elsewhere) in [
+            (Hit::ClearAll, None),
+            (Hit::Clear(0), None),
+            (Hit::Action(id, 0), Some(on_item)),
+        ] {
+            let control = hit_box(&state, hit);
+            let lit = light(Some(at(hit)), control);
+            assert!(lit > light(elsewhere, control), "{hit:?}");
+        }
+    }
+
+    /// In a monospaced font, as wide as the user's, and with the choices
+    /// in Hardware's look, whose lamp takes a button's room: the history's
+    /// words and the lengths take at least their words' widths, and less
+    /// than the keys' fixed widths (78, 58, 120 and a third of the row),
+    /// and every word on the panel is written whole, +1 hour's too.
+    #[test]
+    fn every_control_is_as_wide_as_its_word() {
+        with_pen(|pen| {
+            pen.fonts.choose(&crate::config::Font {
+                family: "monospace".into(),
+                size: SHIPPED,
+                weight: 400,
+            });
+        });
+        let mut n = sample("Mail", "Hi");
+        n.actions = vec![("reply".into(), "Reply".into())];
+        let id = kept(n);
+        let state = state();
+        let hardware = Controls {
+            choice: Look::Hardware,
+            ..soft()
+        };
+        let scene = drawn(&state, hardware, None);
+        let width = |word: &str| with_pen(|pen| pen.width(word, looks::WORD));
+        let words = [
+            (Hit::ClearAll, CLEAR_ALL_WORD, 78.0),
+            (Hit::Clear(0), CLEAR_WORD, 58.0),
+            (Hit::Action(id, 0), "Reply", 120.0),
+        ];
+        for (hit, word, key) in words {
+            let [x0, _, x1, _] = hit_box(&state, hit);
+            assert!(x1 - x0 - 2.0 * REACH >= width(word), "{word}");
+            assert!(x1 - x0 < key, "{word}");
+            assert_eq!(written(&scene, word, looks::WORD), 1, "{word}");
+        }
+        let third = (END - ROW_X - 2.0 * DND_APART) / 3.0;
+        for quiet in offered() {
+            let [x0, _, x1, _] = hit_box(&state, Hit::Start(quiet));
+            let word = quiet.label();
+            assert!(x1 - x0 >= width(&word) && x1 - x0 < third, "{word}");
+            assert_eq!(written(&scene, &word, looks::WORD), 1, "{word}");
+        }
+        set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
+        let scene = drawn(&state, hardware, None);
+        for word in [EXTEND_WORD, END_WORD] {
+            assert_eq!(written(&scene, word, looks::WORD), 1, "{word}");
+        }
+    }
+
+    /// Off and on, the panel ends under Do not disturb's tile, with no
+    /// History tile, nor Clear all; and once one is kept, it has them.
+    #[test]
+    fn with_nothing_kept_the_panel_has_no_history() {
+        let state = state();
+        for quiet in [None, Some(Quiet::Hour)] {
+            set_dnd(quiet.map(|q| q.from(&Zoned::now())));
+            let layout = laid(&state, &[]);
+            assert!(layout.rows.is_empty(), "{quiet:?}");
+            assert_eq!(layout.history, None, "{quiet:?}");
+            assert!(!hits(&state).contains(&Hit::ClearAll), "{quiet:?}");
+            let bottom = layout.dnd.1 + FOOT;
+            assert_eq!(state.size(&[]), (WIDTH, bottom), "{quiet:?}");
+            assert_eq!(written(&scene(&state), "History", 10.0), 0, "{quiet:?}");
+        }
+        kept(sample("Mail", "First"));
+        assert!(laid(&state, &server::history()).history.is_some());
+        assert!(hits(&state).contains(&Hit::ClearAll));
+        assert_eq!(written(&scene(&state), "History", 10.0), 1);
     }
 
     /// Inside the history's tile, past the most the panel grows to, a notch
