@@ -11,13 +11,14 @@ flat in vec4 v_color;
 flat in vec4 v_melt;
 flat in vec4 v_clip;
 flat in vec4 v_wave;
-flat in vec4 v_neck;
+flat in vec4 v_meniscus;
 flat in vec4 v_more;
 flat in vec4 v_bulge;
 flat in vec4 v_window;
 flat in vec4 v_fade;
 flat in vec4 v_sweep;
 flat in vec4 v_shadow;
+flat in vec4 v_give;
 
 uniform vec2 u_size;
 uniform float u_scale;
@@ -26,10 +27,13 @@ uniform vec2 u_origin;
 out vec4 o_color;
 
 // Wave::WIDTH and Bulge::SPREAD in shapes/sdf.rs.
-const float WAVE_WIDTH = 9.0;
+const float WAVE_WIDTH = 22.0;
 const float BULGE_SPREAD = 20.0;
 // TAPER in shapes/sdf.rs.
 const float TAPER = 24.0;
+// Give::CLEAR and Give::LEAST in shapes/sdf.rs.
+const float CLEAR = 0.1;
+const float LEAST = 1e-3;
 const float PI = 3.14159265358979;
 
 // taper in shapes/sdf.rs: 0 at the extent's ends, 1 from TAPER in, and its
@@ -50,54 +54,73 @@ float edge_end(float s, float across) {
     return along > 0.0 && across > 0.0 ? length(vec2(along, across)) : max(along, across);
 }
 
-// edge_distance in shapes/sdf.rs: how far p is out of the edge's side, its
-// waves and bulge included, divided by the length of the slope's normal.
-float edge_distance(vec2 p) {
-    float e = dot(v_melt.xy, p) - v_melt.z;
-    float s = abs(v_melt.y) > 0.5 ? p.x : p.y;
+// surface in shapes/sdf.rs: how high the edge's waves and its bulge stand at
+// s along it, and the slope there.
+vec2 surface(float s) {
     // 0 for none, as the instance packs them; either may be negative.
     if (v_wave.y == 0.0 && v_bulge.y == 0.0) {
-        return edge_end(s, e);
+        return vec2(0.0);
     }
     vec2 t = taper(s);
     float b = (s - v_bulge.x) / BULGE_SPREAD;
-    float hb = v_bulge.y * exp(-b * b);
-    float sb = hb * -2.0 * b / BULGE_SPREAD;
-    if (v_wave.y == 0.0) {
-        float slope = sb * t.x + hb * t.y;
-        return edge_end(s, (e - hb * t.x) / sqrt(1.0 + slope * slope));
+    float h = v_bulge.y * exp(-b * b);
+    float slope = h * -2.0 * b / BULGE_SPREAD;
+    if (v_wave.y != 0.0) {
+        vec2 u = (s - v_wave.x + vec2(v_wave.z, -v_wave.z)) / WAVE_WIDTH;
+        vec2 crests = v_wave.y * exp(-u * u);
+        h += crests.x + crests.y;
+        slope += dot(crests, u) * -2.0 / WAVE_WIDTH;
     }
-    float r = s - v_wave.x;
-    float u = (abs(r) - v_wave.z) / WAVE_WIDTH;
-    float h = v_wave.y * exp(-u * u);
-    float slope = h * -2.0 * u / WAVE_WIDTH;
-    slope = (slope * sign(r) + sb) * t.x + (h + hb) * t.y;
-    return edge_end(s, (e - (h + hb) * t.x) / sqrt(1.0 + slope * slope));
+    return vec2(h * t.x, slope * t.x + h * t.y);
 }
 
-// Neck::point in shapes/sdf.rs: t of the way up the curve square to the
-// edge, whose normal is v_melt.xy, at both its ends.
-vec2 neck_point(float t) {
-    vec2 n = v_melt.xy;
-    vec2 d = v_neck.zw - v_neck.xy;
-    float rise = dot(d, n);
-    vec2 w = d - n * rise;
-    return v_neck.xy + n * rise * t + w * (t * t * (3.0 - 2.0 * t));
+// edge_distance in shapes/sdf.rs: how far p, s along the edge, is out of the
+// edge's side, whose waves and bulge h has, divided by the length of the
+// slope's normal.
+float edge_distance(vec2 p, float s, vec2 h) {
+    float e = dot(v_melt.xy, p) - v_melt.z;
+    return edge_end(s, (e - h.x) / sqrt(1.0 + h.y * h.y));
 }
 
-// segment in shapes/sdf.rs.
-float segment(vec2 p, vec2 a, vec2 b) {
-    vec2 ab = b - a;
-    float l2 = dot(ab, ab);
-    float t = l2 > 0.0 ? clamp(dot(p - a, ab) / l2, 0.0, 1.0) : 0.0;
-    return length(p - a - ab * t);
+// ellipse in shapes/sdf.rs.
+float ellipse(vec2 p, vec2 radii, float lean, float runs) {
+    vec2 q = p / radii;
+    float r = max(length(q), 1e-6);
+    vec2 g = q / (r * radii) * vec2(runs, 1.0);
+    return (r - 1.0) / max(length(vec2(g.x, g.y - g.x * lean)), 1e-6);
 }
 
-// Neck::distance in shapes/sdf.rs.
-float neck_distance(vec2 p) {
-    float short_ = clamp(v_more.y, 0.0, 0.5);
-    vec2 a = neck_point(short_), b = neck_point(0.5), c = neck_point(1.0 - short_);
-    return min(segment(p, a, b), segment(p, b, c)) - v_more.x;
+// Meniscus::join in shapes/sdf.rs: base with the liquid between the edge and
+// the box added, at s along the edge and v out of it. The rise is below 0 for
+// a parted bridge's two drops.
+float meniscus(float base, float s, float v, float height, float middle) {
+    float rise = abs(v_meniscus.z);
+    float spread = v_more.x, turn = v_more.w;
+    vec2 radii = v_more.yz;
+    float past = v - middle;
+    bool parted = v_meniscus.z < 0.0;
+    bool far = parted && v > rise * 0.5;
+    float lean = far ? -v_meniscus.w : v_meniscus.w;
+    v = far ? rise - v : v;
+    float at = (far ? v_meniscus.y : v_meniscus.x) + lean * clamp(v, 0.0, rise);
+    float reach = parted ? rise * 0.5 : rise;
+    v = far ? v : v - height * (1.0 - clamp(v / reach, 0.0, 1.0));
+    lean = s < at ? -lean : lean;
+    float x = abs(s - at), tip = v_wave.w;
+    float off = parted ? length(vec2(x, tip)) : x;
+    float runs = parted && off > 1e-6 ? x / off : 1.0;
+    vec2 q = vec2(off - spread, v - radii.y);
+    vec2 g = q / (radii * radii);
+    float d = 1e9;
+    if (q.x <= 0.0 && g.y <= (turn + 1e-4) * length(g)) {
+        d = -ellipse(q, radii, lean, runs);
+    }
+    if (parted) {
+        float across = clamp((spread - tip) / radii.x, 0.0, 1.0);
+        float height = radii.y * (1.0 - sqrt(1.0 - across * across));
+        d = min(d, length(vec2(x, v - height)));
+    }
+    return min(base, max(d, past));
 }
 
 // round_union in shapes/sdf.rs.
@@ -147,26 +170,87 @@ float wedge(float d, vec2 p) {
     return max(d, side);
 }
 
+// Form::bends in shapes/sdf.rs, in the order of Form::ALL.
+const mat3x4 FORMS[5] = mat3x4[5](
+    mat3x4(0.0, 1.3, 0.0, -0.3, 0.0, 0.39, 0.0, -0.09, -0.35, 0.0, 0.0, 0.0),
+    mat3x4(0.0, 0.3, 1.0, -0.1, -0.7, 0.0, 0.0, -0.2, -0.25, 0.45, 0.15, 1.5),
+    mat3x4(0.5, 0.0, 0.0, 0.35, -0.5, 0.0, 0.0, -0.35, 0.9, 0.9, 0.1, 0.8),
+    mat3x4(0.0, 0.9, 0.3, -0.1, -0.25, 0.0, 0.0, -0.1, -0.35, 0.65, -0.1, 0.0),
+    mat3x4(0.0, 0.7, 0.3, 0.1, -0.15, 0.0, 0.0, -0.4, 0.25, 0.25, -0.55, 0.0)
+);
+
+// smooth in shapes/sdf.rs.
+float smooth_step(float t) {
+    t = clamp(t, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// Give::trails in shapes/sdf.rs, for a box with a tail, in one direction.
+float trail(float by, float tail, float on, float aside) {
+    float front = smooth_step(on * sign(by) * 0.5 + 0.5);
+    float q = 1.0 - aside * aside;
+    return by * (tail * q * q * (1.0 - front) + aside * aside * front);
+}
+
+// Give::before in shapes/sdf.rs: where p was before the box gave.
+vec2 given(vec2 p) {
+    bool level = abs(v_melt.y) > 0.5;
+    vec2 half_size = max(v_box.zw + v_give.w, LEAST);
+    vec2 c = p - v_box.xy;
+    vec2 at = level ? vec2(c.x, c.y * v_melt.y) : vec2(c.y, c.x * v_melt.x);
+    vec2 h = level ? half_size : half_size.yx;
+    float middle = dot(v_melt.xy, v_box.xy) - v_melt.z - v_give.w;
+    // 30 is Give::ROOT in shapes/sdf.rs.
+    float root = max(middle - h.y - abs(v_give.x), 30.0);
+    float gives = smooth_step((middle + at.y) / root);
+    float a = clamp(at.x / h.x, -1.0, 1.0);
+    float q = 1.0 - a * a;
+    vec4 bends = vec4(q, q * q, q * q * q, 1.0);
+    float w = clamp(at.y / h.y * 0.5 + 0.5, 0.0, 1.0);
+    float near = 1.0 - smooth_step(w);
+    mat3x4 form = FORMS[int(v_shadow.w)];
+    float away = v_give.x * mix(dot(form[1], bends), dot(form[0], bends), near);
+    float ends = dot(form[2].xyz, vec3(near, 1.0 - near, 4.0 * w * (1.0 - w)));
+    float wide = -a * (1.5 - 0.5 * a * a) * v_give.x * ends;
+    vec2 uv = c / half_size;
+    vec2 moved;
+    float tail = form[2].w;
+    if (tail <= 0.0) {
+        float low = clamp(uv.y * 0.5 + 0.5, 0.0, 1.2);
+        float end = clamp(uv.x, -1.2, 1.2);
+        moved = vec2(v_give.y * low * low, v_give.z * end * end);
+    } else {
+        uv = clamp(uv, -1.0, 1.0);
+        moved = vec2(trail(v_give.y, tail, uv.x, uv.y), trail(v_give.z, tail, uv.y, uv.x));
+    }
+    moved += level ? vec2(wide, away * v_melt.y) : vec2(away * v_melt.x, wide);
+    moved *= gives;
+    float toward = -dot(v_melt.xy, moved);
+    moved += v_melt.xy * max(toward - (1.0 - CLEAR) * max(middle + at.y, 0.0), 0.0);
+    return p + moved;
+}
+
 // Sdf::distance in shapes/sdf.rs is the same function, which the tests hold
 // against every shape's own distance. A change here needs the same change
 // there. Not named distance, which is a built-in that Mesa, unlike NVIDIA,
 // refuses to have redefined.
-float signed_distance(vec2 p) {
+float signed_distance(vec2 at) {
+    vec2 p = v_melt.w >= 0.0 && v_give.xyz != vec3(0.0) ? given(at) : at;
     float d = rounded_box(v_box.xy, v_box.zw, v_radii, p);
     if (v_melt.w >= 0.0) {
-        // The round union with the edge's side, then the neck, which blends
-        // no wider than the distance to the edge's nearer end, as room in
-        // shapes/sdf.rs does, then the clip.
-        float e = edge_distance(p);
+        // melted in shapes/sdf.rs: the round union with the edge's side, or
+        // the plain one and the liquid between the two, then the clip.
         float s = abs(v_melt.y) > 0.5 ? p.x : p.y;
-        float room = max(min(s - v_bulge.z, v_bulge.w - s), 0.0);
-        d = round_union(e, d, v_melt.w);
-        if (v_more.w > 0.5) {
-            d = round_union(d, neck_distance(p), min(v_more.z, room));
+        vec2 h = surface(s);
+        d = round_union(edge_distance(p, s, h), d, v_meniscus.z != 0.0 ? 0.0 : v_melt.w);
+        if (v_meniscus.z != 0.0) {
+            float v = dot(v_melt.xy, p) - v_melt.z;
+            float middle = dot(v_melt.xy, v_box.xy) - v_melt.z;
+            d = meniscus(d, s, v, h.x, middle);
         }
         vec2 clip_center = (v_clip.xy + v_clip.zw) * 0.5;
         vec2 clip_half = (v_clip.zw - v_clip.xy) * 0.5;
-        d = max(d, rounded_box(clip_center, clip_half, vec4(0.0), p));
+        d = max(d, rounded_box(clip_center, clip_half, vec4(0.0), at));
     }
     d = v_cut.z > 0.0 ? max(d, v_cut.z - length(p - v_cut.xy)) : d;
     d = v_cut.w > 0.0 ? abs(d) - v_cut.w * 0.5 : d;

@@ -230,6 +230,14 @@ fn show_with(s: &mut Settings, size: (f32, f32), path: &str, config: &Config) ->
     // or in a group taller than the room, its own.
     let most = s.lay(size).run.most();
     *s.scrolled_mut() = still((top - v0.y).clamp(0.0, most));
+    // Out from under an animation held at the top of the room, which comes
+    // down as the page does where the end of its part had pushed it up.
+    while let Some([_, h1]) = s.lay(size).held
+        && shown(s).group[0].y < h1.y - 0.01
+    {
+        let at = s.scrolled().at - (h1.y - shown(s).group[0].y);
+        *s.scrolled_mut() = still(at.clamp(0.0, most));
+    }
     let mut p = shown(s);
     if p.top() + p.height > v1.y {
         let at = s.scrolled().at + p.top() - v0.y;

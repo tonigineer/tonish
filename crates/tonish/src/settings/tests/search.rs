@@ -100,7 +100,7 @@ fn what_the_search_found_shows_in_place_of_the_page_without_tabs_or_headings() {
     let p = s.placed(FLOATING, "animation.wobble.amount").unwrap();
     assert_eq!(p.group[0].y, s.view(FLOATING)[0].y, "from its top");
     // A motion found shows no animation, which belongs to its part.
-    assert!(s.lay(FLOATING).stage.is_none());
+    assert!(s.lay(FLOATING).stages.is_empty());
     // An area picked shows itself again, where it was.
     let win = window(FLOATING);
     let system = amid(s.area_rect(area("System"), FLOATING));

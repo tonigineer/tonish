@@ -214,9 +214,18 @@ impl Edge {
     }
 
     /// The monitor on the card's side of the edge, which what a card casts
-    /// is cut to.
-    pub(super) fn beyond(&self) -> Window {
-        Window::new(self.rect((0.0, 0.0), (self.along_screen(), self.across_screen())))
+    /// is cut to, fading in over `fade` from the edge.
+    pub(super) fn beyond(&self, fade: f32) -> Window {
+        let rect = self.rect((0.0, 0.0), (self.along_screen(), self.across_screen()));
+        Window {
+            rect,
+            fade: match self.side {
+                Side::Right => [fade, 0.0, 0.0, 0.0],
+                Side::Below => [0.0, fade, 0.0, 0.0],
+                Side::Left => [0.0, 0.0, fade, 0.0],
+                Side::Above => [0.0, 0.0, 0.0, fade],
+            },
+        }
     }
 
     /// The side of the edge away from the card, as a

@@ -21,7 +21,10 @@ fn the_sidebar_holds_the_fourteen_areas_and_each_its_parts() {
         ("App Colours", vec!["App Colours"]),
         ("Bar", vec!["Bar"]),
         ("Screens", vec!["Scale & Brightness", "Frame & Corners"]),
-        ("Panels & Motion", vec!["Panels", "Hovers", "Motion"]),
+        (
+            "Panels & Motion",
+            vec!["Panels", "Hovers", "Motion", "Liquid"],
+        ),
         (
             "Sound",
             vec!["Sound", "Indicator", "Fullscreen Line", "Video"],
@@ -263,15 +266,16 @@ fn every_part_of_an_area_follows_the_one_before_under_its_heading() {
                 assert_eq!((h0.x, h1.x), across, "{of}");
                 assert_eq!(h1.y - h0.y, m().heading(), "{of}");
                 let next = laid.headings.get(i + 1).map(|(_, [n0, _])| n0.y);
-                // The part's groups, and the motions' animation in the part
-                // that holds it.
+                // The part's groups, and the animation of its motions where
+                // it holds any.
                 let mut boxes: Vec<_> = (laid.rows.iter())
                     .filter(|p| place(p.row.path).1 == part)
                     .map(|p| p.group)
                     .collect();
                 boxes.extend(
-                    laid.stage
-                        .filter(|[a, b]| a.y >= h1.y && next.is_none_or(|n| b.y <= n)),
+                    (laid.stages.iter())
+                        .filter(|(of, _)| *of == part)
+                        .map(|(_, stage)| *stage),
                 );
                 let top = boxes.iter().map(|[a, _]| a.y).fold(f32::MAX, f32::min);
                 let bottom = boxes.iter().map(|[_, b]| b.y).fold(f32::MIN, f32::max);
@@ -609,9 +613,9 @@ fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts()
     };
     let laid = s.lay(FLOATING);
     let parts: Vec<_> = laid.headings.iter().map(|&(part, _)| part).collect();
-    assert_eq!(parts, [0, 2]);
+    assert_eq!(parts, [0, 2, 3]);
     let tabs = s.tab_rects(FLOATING);
-    assert_eq!(tabs.len(), 3);
+    assert_eq!(tabs.len(), 4);
     let win = window(FLOATING);
     let at = amid(tabs[1].1);
     assert_eq!(s.press(at, win, &config, SCREEN, &none()), Response::Redraw);

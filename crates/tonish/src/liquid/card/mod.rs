@@ -9,12 +9,12 @@ mod tests;
 
 use std::time::Instant;
 
-use engine::PopupSpec;
+use engine::{PopupSpec, Side};
 use renderer::Point;
 
 use super::edge::along_across;
-use super::pose::BREAKS;
-use super::{Collapse, Dock, Edge, Pose};
+use super::pose::{BREAKS, held, nearing, wet};
+use super::{Dock, Edge, Pose};
 use crate::config::{Animation, Motion, Wobble};
 use crate::motion::{Spring, smoothstep};
 
@@ -27,14 +27,48 @@ const RESIZE: Motion = Motion {
     damping: 1.0,
 };
 
-/// The drop a broken neck leaves shrinks away in the 0.7 seconds of
-/// Vitreus's stray drop, long enough to be seen. Neither it nor a neck that
-/// reaches out again overshoots, which would grow either back.
-const STRAY: Motion = Motion::within(0.7);
-const NECK: Motion = Motion {
-    stiffness: 400.0,
+/// The liquid follows the card this closely, and its foot on the edge follows
+/// a card that moves along it about as closely, on [`FOOT`]: near enough that
+/// it never looks left behind, and far enough that it flows rather than is
+/// dragged.
+pub(crate) const BOND: Motion = Motion {
+    stiffness: 700.0,
     damping: 1.0,
 };
+/// The two drops of a parted bridge draw back a little slower, so that they
+/// are seen, and settle without a bounce, which would grow them back.
+pub(crate) const RECOIL: Motion = Motion {
+    stiffness: 130.0,
+    damping: 1.0,
+};
+const FOOT: Motion = Motion {
+    stiffness: 600.0,
+    damping: 1.0,
+};
+/// The bond at which the drop left on the edge has all but fallen back into
+/// it: the waves start under what is left of it, which runs out with them.
+const FALLEN: f32 = -0.55;
+/// How far the liquid leans at the most, along the edge for each pixel out of
+/// it: further, it would shear rather than trail.
+const LEAN: f32 = 0.25;
+
+/// How far the liquid draws a card's side out at the most, in pixels at a
+/// deform of 1, how far on the way to where it lets go it has, and how much of
+/// that the two drops do that reach for each other.
+const DRAWN: f32 = 22.0;
+const DRAWN_BY: f32 = 0.7;
+const REACHING_OUT: f32 = 0.7;
+/// No more than this share of the gap: further, the liquid in what is left of
+/// it would fold over itself.
+const DRAWN_MOST: f32 = 0.28;
+/// How far what trails its motion does so, for each pixel a second it moves
+/// across and down, and at the most.
+const SWING: (f32, f32) = (0.02, 14.0);
+const SAGS: (f32, f32) = (0.014, 10.0);
+/// The springs it gives on count in hundreds of pixels, so that they settle
+/// once no one could see them move, rather than after a thousandth of a
+/// pixel.
+const GIVES: f32 = 100.0;
 
 /// As Vitreus's drawers land, at the same share of the way out: the far
 /// side is kicked further out, a few pixels at the most, and springs back
@@ -67,11 +101,11 @@ pub(crate) const BREAK_WOBBLE: f32 = -300.0;
 const REJOIN_WOBBLE: f32 = 200.0;
 const DOCK_WOBBLE: f32 = -120.0;
 
-/// A neck reaching a free card again kicks the edge out toward it, by this
+/// Liquid that meets a free card again kicks the edge out toward it, by this
 /// share of the kick at a dock: Vitreus's 80 for its 200.
 const REJOIN_KICK: f32 = 0.4;
 
-/// Vitreus's waves run 1.1 seconds where a neck breaks, and 0.6 where a
+/// Vitreus's waves run 1.1 seconds where a bridge breaks, and 0.6 where a
 /// card docks or folds, which `ripples.duration` sets the first of: the
 /// others run through the same waves this much faster.
 const QUICK_RIPPLE: f32 = 1.1 / 0.6;
@@ -95,7 +129,7 @@ pub(crate) fn shake(w: f32, wobble: &Wobble) -> (f32, f32) {
     (0.008 / 3.0 * w, -0.002 / 3.0 * w)
 }
 
-/// The necks from the edges across its corners reach out to it, and go, in
+/// The bridges from the edges across its corners reach out to it, and go, in
 /// about a tenth of a second, without overshooting. The bar's island lets
 /// go into the bar and a card on the same motion, since a hand on the grip
 /// starts both.
@@ -185,11 +219,26 @@ pub struct Card {
     /// How much it stretches along and across: springs that chase its
     /// speed, so that it overshoots into a squash and wobbles once it stops.
     squash: (Spring, Spring),
-    /// From 0 as the neck breaks to 1 once the drop it left has shrunk
-    /// away.
-    shrink: Spring,
-    /// As [`Pose::neck`].
-    neck: Spring,
+    /// As [`Pose::bond`], but for what [`wet`] adds near the edge, and
+    /// [`Pose::foot`].
+    bond: Spring,
+    foot: Spring,
+    /// Whether the liquid joins it to its edge, from when the two drops meet
+    /// until it lets go: it holds on further out than it reaches.
+    bonded: bool,
+    /// Whether the drop left on the edge has yet to fall back into it, which
+    /// sends the waves out: earlier, they would dent it.
+    falls: bool,
+    /// As [`Pose::lean`] and [`Pose::parted`].
+    lean: f32,
+    parted: f32,
+    /// As [`Pose::drawn`], [`Pose::drawn_by`], [`Pose::swing`] and
+    /// [`Pose::sag`], on the wobble's spring, in hundreds of pixels
+    /// ([`GIVES`]).
+    taut: Spring,
+    taut_by: Side,
+    swing: Spring,
+    sag: Spring,
     /// From 0 to 1 as the pin shows.
     pin: Spring,
     /// As [`Pose::reaching`].
@@ -205,8 +254,6 @@ pub struct Card {
     /// most.
     grown: f32,
     most: f32,
-    /// Seconds since the neck last broke.
-    since: f32,
     /// While the grip is held: where on the card it was taken, from the
     /// card's middle, along and across.
     held: Option<(f32, f32)>,
@@ -214,7 +261,7 @@ pub struct Card {
     /// [`MOVED`] from there, and the card counts as `moved` from then on.
     taken: Option<(f32, f32)>,
     moved: bool,
-    /// Off its edge since its neck broke, until it docks again: a neck that
+    /// Off its edge since its bridge broke, until it docks again: a bridge that
     /// reaches out to it again doesn't bring it back by itself.
     out: bool,
     hover: bool,
@@ -227,18 +274,15 @@ pub struct Card {
     /// from its top, its middle.
     pub button: (f32, f32),
     /// Where waves started on the edge, how far they have run, in seconds
-    /// of the waves a broken neck leaves, and how many of those a second
+    /// of the waves a broken bridge leaves, and how many of those a second
     /// takes them through: a clock rather than a spring, since
     /// [`wave`](crate::liquid::wave) works out their whole course from it.
     ripple: Option<(f32, f32, f32)>,
     /// Waves have run since it began to fold back, so it leaves only one
     /// set.
     folded: bool,
-    /// Where the neck last broke: along the edge, and how far out from it
-    /// the card's near side was.
-    broke: (f32, f32),
-    /// How far the card had left the edge at the last frame, to see it cross
-    /// the points where the neck breaks and joins.
+    /// How far the card had left the edge at the last frame, to see it come
+    /// back against the edge, which kicks the edge.
     was: f32,
     /// When its last frame was drawn, which the next one steps from. `None`
     /// while it rests, so that a motion starting after a pause starts with
@@ -293,8 +337,16 @@ impl Card {
             across: Spring::new(card.across),
             bounce: Spring::new(0.0),
             squash: (Spring::new(0.0), Spring::new(0.0)),
-            shrink: Spring::new(1.0),
-            neck: Spring::new(1.0),
+            bond: Spring::new(1.0),
+            foot: Spring::new(card.along),
+            bonded: true,
+            falls: false,
+            lean: 0.0,
+            parted: f32::INFINITY,
+            taut: Spring::new(0.0),
+            taut_by: edge.side,
+            swing: Spring::new(0.0),
+            sag: Spring::new(0.0),
             pin: Spring::new(0.0),
             reaching: Spring::new(0.0),
             landing: Spring::new(0.0),
@@ -305,7 +357,6 @@ impl Card {
             opening: 0.0,
             grown: 0.0,
             most: 0.0,
-            since: f32::INFINITY,
             held: None,
             taken: None,
             moved: false,
@@ -316,7 +367,6 @@ impl Card {
             button: (26.0, 36.0),
             ripple: None,
             folded: false,
-            broke: (home, 0.0),
             was: 0.0,
             drawn: None,
         }
@@ -331,8 +381,7 @@ impl Card {
     pub fn float(&mut self, middle: (f32, f32), at_once: bool) {
         let (along, across) = self.edge.local(middle);
         self.out = true;
-        self.neck = Spring::new(0.0);
-        self.shrink = Spring::new(1.0);
+        self.dry();
         if at_once {
             self.along = Spring::new(along);
             self.across = Spring::new(across);
@@ -396,11 +445,13 @@ impl Card {
     /// Something moves, so that it needs another frame. Holding the grip
     /// still needs none: the next drag asks for one.
     pub fn moving(&self) -> bool {
-        self.springs().iter().any(|s| !s.settled())
-            || self
-                .ripple
-                .is_some_and(|(_, t, _)| t < self.anim.ripples.duration)
-            || self.arriving()
+        self.springs().iter().any(|s| !s.settled()) || self.rippling() || self.arriving()
+    }
+
+    /// Waves run on its edge.
+    fn rippling(&self) -> bool {
+        self.ripple
+            .is_some_and(|(_, t, _)| t < self.anim.ripples.duration)
     }
 
     /// Waiting for what it holds to arrive, which takes frames of its own: a
@@ -424,7 +475,7 @@ impl Card {
     }
 
     /// Every spring, for what each of them is asked alike.
-    fn springs(&self) -> [&Spring; 15] {
+    fn springs(&self) -> [&Spring; 18] {
         [
             &self.grow,
             &self.along,
@@ -432,8 +483,8 @@ impl Card {
             &self.bounce,
             &self.squash.0,
             &self.squash.1,
-            &self.shrink,
-            &self.neck,
+            &self.bond,
+            &self.foot,
             &self.sized.0,
             &self.sized.1,
             &self.pin,
@@ -441,10 +492,13 @@ impl Card {
             &self.landing,
             &self.shown,
             &self.island,
+            &self.taut,
+            &self.swing,
+            &self.sag,
         ]
     }
 
-    fn springs_mut(&mut self) -> [&mut Spring; 15] {
+    fn springs_mut(&mut self) -> [&mut Spring; 18] {
         [
             &mut self.grow,
             &mut self.along,
@@ -452,8 +506,8 @@ impl Card {
             &mut self.bounce,
             &mut self.squash.0,
             &mut self.squash.1,
-            &mut self.shrink,
-            &mut self.neck,
+            &mut self.bond,
+            &mut self.foot,
             &mut self.sized.0,
             &mut self.sized.1,
             &mut self.pin,
@@ -461,6 +515,9 @@ impl Card {
             &mut self.landing,
             &mut self.shown,
             &mut self.island,
+            &mut self.taut,
+            &mut self.swing,
+            &mut self.sag,
         ]
     }
 
@@ -487,26 +544,127 @@ impl Card {
             dock: self.dock,
             straight: self.edge.straight,
             corners: self.corners,
-            joined: true,
-            collapse: None,
-            neck: self.neck.value.clamp(0.0, 1.0),
+            bond: self.bond.value.clamp(-1.0, 1.0),
+            foot: self.foot.value,
+            lean: self.lean,
+            parted: self.parted,
+            drawn: {
+                let most = DRAWN_MOST * self.gap().max(0.0);
+                (self.taut.value * GIVES).clamp(-most, most)
+            },
+            drawn_by: self.taut_by,
+            swing: self.swing.value * GIVES,
+            sag: self.sag.value * GIVES,
             handle: if self.passive || self.bare { 0.0 } else { 1.0 },
             landing: self.landing.value,
             shown: self.shown.value.clamp(0.0, 1.0),
             island: self.island.value.clamp(0.0, 1.0),
         };
-        // Broken, it reaches for the card again only once the card is well
-        // back inside where it would break, and the drop has gone.
-        let det = card.detached(self.edge.side);
-        card.joined = (!self.out && det < 0.995)
-            || (self.out && det < 0.9 && self.since > 0.45 / self.anim.pace);
-        let left = (1.0 - self.shrink.value).clamp(0.0, 1.0);
-        card.collapse = (!card.joined && left > 0.001).then_some(Collapse {
-            along: self.broke.0,
-            out: self.broke.1,
-            left,
-        });
+        card.bond = match self.passive && self.out {
+            true => -1.0,
+            false => {
+                let wet = wet(card.bond, self.gap(), 1.0);
+                card.bond + (wet - card.bond) * card.over(self.edge.side)
+            }
+        };
         card
+    }
+
+    /// How far out of its edge its side there is.
+    fn gap(&self) -> f32 {
+        let depth = along_across(self.edge.side, (self.sized.0.value, self.sized.1.value)).1;
+        self.across.value - depth / 2.0
+    }
+
+    /// No liquid between it and its edge, nor any drop left of it.
+    fn dry(&mut self) {
+        self.bonded = false;
+        self.falls = false;
+        self.bond = Spring::new(-1.0);
+        self.foot = Spring::new(self.along.value);
+        self.lean = 0.0;
+        self.parted = f32::INFINITY;
+    }
+
+    /// Aims the liquid between it and its edge, `det` of the way to where it
+    /// lets go, as wide as [`held`] has it while the two are joined, and once
+    /// they have parted, drawn back as far as they don't reach for each other.
+    fn flow(&mut self, det: f32, dt: f32) {
+        let a = self.anim;
+        let (gap, thickness) = (self.gap().max(0.0), a.detaching.thickness);
+        if self.passive && self.out || self.closing() && self.out {
+            self.bonded = false;
+        } else if !self.bonded && self.pose().bond >= 0.0 && nearing(det, thickness) > 0.0 {
+            // The two drops meet.
+            self.bonded = true;
+            self.falls = false;
+            self.bounce.velocity += REJOIN_KICK * a.attaching.kick;
+            self.wobble(REJOIN_WOBBLE);
+        }
+        if self.bonded && det > BREAKS {
+            self.bonded = false;
+        }
+        let target = match self.bonded {
+            true => held(det, thickness),
+            false if self.passive || self.closing() && self.out => -1.0,
+            false => nearing(det, thickness),
+        };
+        // The liquid pulls at the card as it is drawn out, and lets go of it at
+        // once, so that it springs back past where it was.
+        let pulls = match self.bonded {
+            true => smoothstep(0.0, DRAWN_BY, det),
+            false if target > -1.0 => REACHING_OUT * (1.0 + target).min(1.0),
+            false => 0.0,
+        };
+        if self.taut_by != self.edge.side
+            && (self.taut.value.abs() * GIVES < 0.3 || self.pose().gives(&self.edge) < 0.02)
+        {
+            self.taut = Spring::new(0.0);
+            self.taut_by = self.edge.side;
+        }
+        let pulls = if self.taut_by == self.edge.side {
+            pulls
+        } else {
+            0.0
+        };
+        aim(
+            &mut self.taut,
+            DRAWN / GIVES * a.wobble.deform * pulls,
+            a.wobble.motion(),
+        );
+        let receding = !self.bonded && target < self.bond.value;
+        aim(
+            &mut self.bond,
+            target,
+            a.flowing(if receding { RECOIL } else { BOND }),
+        );
+        if self.falls && self.bond.value < FALLEN {
+            self.falls = false;
+            self.ripple = Some((self.foot.value, 0.0, 1.0));
+        }
+        let along = self.along.value;
+        if self.bond.value <= -0.999 || gap < 0.5 {
+            // Nothing stands on the edge, or nothing is between the two.
+            self.foot = Spring::new(along);
+            self.lean = 0.0;
+            self.parted = f32::INFINITY;
+        } else if self.bond.value >= 0.0 || !receding {
+            aim(&mut self.foot, along, a.flowing(FOOT));
+            let most = LEAN * gap;
+            self.foot.value = self.foot.value.clamp(along - most, along + most);
+            self.lean = (along - self.foot.value) / gap;
+            self.parted = match self.bond.value >= 0.0 {
+                true => gap / 2.0,
+                // Reaching again before they had drawn back, the drops rise
+                // to half the gap there is by now.
+                false => self.parted + 600.0 * dt,
+            };
+        } else {
+            // Parted, the edge's drop stays where it stood.
+            let here = self.foot.value;
+            aim(&mut self.foot, here, a.flowing(FOOT));
+            self.foot.velocity = 0.0;
+        }
     }
 
     /// From 0 to 1, how far it hides what the bar it opened from holds. The
@@ -540,7 +698,7 @@ impl Card {
         crate::hang::around(rect, self.border)
     }
 
-    /// Advances everything by `dt` seconds, and sees the neck break or
+    /// Advances everything by `dt` seconds, and sees the bridge break or
     /// join.
     pub fn step(&mut self, dt: f32) {
         let a = self.anim;
@@ -596,6 +754,24 @@ impl Card {
             squash(self.along.velocity / a.pace, &a.wobble),
             squash((self.across.velocity - growing) / a.pace, &a.wobble),
         );
+        // What it does on the monitor, whichever edge it is along: its bottom
+        // trails its top, which a hand holds, and its ends its middle. Growing
+        // out of the bar, its far side is what moves.
+        let trails = a.wobble.deform / GIVES;
+        let o = self.edge.at(0.0, 0.0);
+        let v = self
+            .edge
+            .at(self.along.velocity, self.across.velocity - growing);
+        let grows = match self.edge.side {
+            Side::Below => self.grow.velocity * self.sized.1.value,
+            Side::Above => -self.grow.velocity * self.sized.1.value,
+            _ => 0.0,
+        };
+        let at_most = |v: f32, (each, most): (f32, f32)| most * (v / a.pace * each / most).tanh();
+        let swing = trails * at_most(v.x - o.x, SWING);
+        let sag = trails * at_most(v.y - o.y + grows, SAGS);
+        aim(&mut self.swing, swing, a.wobble.motion());
+        aim(&mut self.sag, sag, a.wobble.motion());
         aim(&mut self.squash.0, along, a.wobble.motion());
         aim(&mut self.squash.1, across, a.wobble.motion());
         for s in self.springs_mut() {
@@ -611,7 +787,6 @@ impl Card {
         }
         self.grown = self.grow.value;
         self.most = self.most.max(self.grown);
-        self.since += dt;
         if self.out && !self.closing() {
             self.nearest((self.along.value, self.across.value));
         }
@@ -620,43 +795,29 @@ impl Card {
             // than jump after a pause.
             *t += dt.min(0.1) * *rate;
         }
-        if self.neck.target < 1.0 && self.pose().joined {
-            aim(&mut self.neck, 1.0, a.paced(NECK));
-            self.bounce.velocity += REJOIN_KICK * a.attaching.kick;
-            self.wobble(REJOIN_WOBBLE);
-        }
         let mut det = self.pose().detached(self.edge.side);
         if self.held.is_some() && !self.out && det > BREAKS {
             // In a corner, the edge across still holds it: it hangs from
-            // that one instead, and the neck to this one thins away as one
-            // across a corner does.
+            // that one instead.
             if let Some(dock) = self.held_across(det) {
                 self.switch(dock);
                 det = self.pose().detached(self.edge.side);
             }
         }
         if self.held.is_some() && !self.out && det > BREAKS {
-            // The neck breaks: the card is free, the edge is kicked back
-            // into what it bounds, which shows only as it springs out again,
-            // the card being drawn over that and unable to take from it,
-            // and the drop the neck leaves shrinks away where it hung. It lets
-            // go of the keyboard and of clicks outside once it is let go: the
-            // grab's surface has the held button, and destroyed under it, its
-            // release would reach no surface on sway.
+            // The liquid lets go: the card is free, and the edge is kicked
+            // back into what it bounds, which shows only as it springs out
+            // again, the card being drawn over that and unable to take from
+            // it. It lets go of the keyboard and of clicks outside once it is
+            // let go: the grab's surface has the held button, and destroyed
+            // under it, its release would reach no surface on sway.
             self.out = true;
             self.bounce.velocity -= a.detaching.kick;
             self.wobble(BREAK_WOBBLE);
-            self.ripple = Some((self.along.value, 0.0, 1.0));
-            let pose = self.pose();
-            let near = pose.across - pose.depth(self.edge.side) / 2.0 * pose.grow.max(0.0);
-            self.broke = (pose.along, near);
-            self.since = 0.0;
-            self.neck = Spring::new(0.0);
-            self.shrink = Spring::new(0.0);
-            aim(&mut self.shrink, 1.0, a.paced(STRAY));
+            self.falls = true;
         } else if self.held.is_none() && self.out && !self.closing() && det < 0.995 && !self.passive
         {
-            // Let go free, it came near enough for a neck on its way to
+            // Let go free, it came near enough for a bridge on its way to
             // rest: the edge pulls it in. A hover floats against its edge
             // on purpose, and stays.
             self.dock();
@@ -670,6 +831,7 @@ impl Card {
             self.ripple = Some((self.along.value, 0.0, QUICK_RIPPLE));
         }
         self.was = det;
+        self.flow(det, dt);
         if self.closing() && !self.folded && det < 0.5 && self.grow.value < 0.06 {
             // All but back in the edge: it leaves waves where it went in.
             self.folded = true;

@@ -15,15 +15,16 @@ layout(location = 2) in vec4 a_cut;   // the circle cut out, centre and radius; 
 layout(location = 3) in vec4 a_color; // straight alpha
 layout(location = 4) in vec4 a_melt;  // the edge's normal and offset, the corners' radius; radius < 0: none
 layout(location = 5) in vec4 a_clip;  // the melted shape's clip, as its corners
-layout(location = 6) in vec4 a_wave;  // waves on the edge: centre, amplitude, reach, and 0
-layout(location = 7) in vec4 a_neck;  // the neck's ends
-layout(location = 8) in vec4 a_more;  // the neck's radius, how short of its ends, its blend; w 0 for none, else 1
+layout(location = 6) in vec4 a_wave;  // waves on the edge: centre, amplitude, reach; how far the meniscus's tips are rounded off
+layout(location = 7) in vec4 a_meniscus; // its foot, head, rise, below 0 for two drops and 0 for none, and lean
+layout(location = 8) in vec4 a_more;  // its circles' spread, radii and turn
 layout(location = 9) in vec4 a_bulge; // the bulge's centre and height
 layout(location = 10) in vec4 a_window; // the window's corners
 layout(location = 11) in vec4 a_fade;   // its edges' fades: left, top, right, bottom
 layout(location = 12) in vec4 a_sweep;  // the shape's part kept: pivot, from, turn; turn < 0: all
-layout(location = 13) in vec4 a_shadow; // how far it is moved, and how wide its edge fades; 0 for neither
+layout(location = 13) in vec4 a_shadow; // how far it is moved, how wide its edge fades, and the form it gives in
 layout(location = 14) in vec4 a_hidden; // framebuffer pixels a later shape covers, as corners; none if not right of left
+layout(location = 15) in vec4 a_give;   // how the box gives: drawn, swing, sag, and how far in it is
 
 uniform vec2 u_size; // the framebuffer, physical pixels
 uniform float u_scale;
@@ -37,13 +38,14 @@ flat out vec4 v_color;
 flat out vec4 v_melt;
 flat out vec4 v_clip;
 flat out vec4 v_wave;
-flat out vec4 v_neck;
+flat out vec4 v_meniscus;
 flat out vec4 v_more;
 flat out vec4 v_bulge;
 flat out vec4 v_window;
 flat out vec4 v_fade;
 flat out vec4 v_sweep;
 flat out vec4 v_shadow;
+flat out vec4 v_give;
 
 void main() {
     // The corners come from the vertex index, so the quad needs no vertex
@@ -81,11 +83,12 @@ void main() {
     v_melt = a_melt;
     v_clip = a_clip;
     v_wave = a_wave;
-    v_neck = a_neck;
+    v_meniscus = a_meniscus;
     v_more = a_more;
     v_bulge = a_bulge;
     v_window = a_window;
     v_fade = a_fade;
     v_sweep = a_sweep;
     v_shadow = a_shadow;
+    v_give = a_give;
 }

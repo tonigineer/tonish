@@ -8,7 +8,7 @@
 //! A widget's part comes from its module in `settings/widgets/`, and the
 //! area only names it.
 
-use super::presets::{self, Preset};
+use super::presets::{self, Presets};
 use crate::changes::{Changes, Value};
 use crate::config::{self, Config};
 use crate::icons::sets::IconSet;
@@ -64,9 +64,10 @@ pub(super) enum Control {
     /// shows the command alone, which is what it runs: the check says what
     /// an empty one does, faint in the field, or what is wrong with it.
     Command(Check),
-    /// Every animation setting at once, a segment for each preset, as a
-    /// choice is; none lit while the settings are none of them.
-    Presets(&'static [Preset]),
+    /// Every animation setting at once, or every one of the liquid's or of
+    /// the panel's, a segment for each preset, as a choice is; none lit
+    /// while the settings are none of them.
+    Presets(Presets),
     /// A font family, picked from every one fontconfig has.
     Font,
     /// The colour scheme, picked from every one there is.
@@ -120,7 +121,7 @@ impl Control {
         match self {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
             Control::Offers(_, offered) => offered().to_vec(),
-            Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
+            Control::Presets(presets) => (presets.all.iter()).map(|p| (p.name, p.name)).collect(),
             Control::Paint(_) => vec![("Scheme", "scheme")],
             Control::Place(_) => super::arrange::places(),
             _ => Vec::new(),
@@ -536,7 +537,7 @@ impl Row {
     /// whose own row has its arrow, and for what sets nothing.
     pub(super) fn paths(&self) -> Vec<&'static str> {
         match self.control {
-            Control::Presets(_) => presets::paths(),
+            Control::Presets(presets) => presets.paths(),
             Control::Arrange => super::arrange::list_paths(),
             Control::Place(_)
             | Control::Board(_)
@@ -665,7 +666,7 @@ pub(super) const fn preview(path: &'static str, which: Preview, when: fn(&Config
     }
 }
 
-/// What the presets' row is while the animation settings are none of them.
+/// What a row of presets is while the settings they set are none of them.
 pub(super) const CUSTOM: &str = "Custom";
 
 pub(super) fn largest(radii: [f32; 4]) -> f32 {

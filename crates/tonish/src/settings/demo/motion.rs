@@ -1,17 +1,22 @@
-use renderer::shapes::{Bulge, Neck, Wave};
-use renderer::{Liquid, Point, Rgba};
+use engine::{OutputId, PopupSpec, Side, SurfaceId};
+use renderer::shapes::{Meniscus, Wave};
+use renderer::{Liquid, Point, Rgba, Scene, Shape, Window};
 
 use super::marks::{dashes, pointer};
 use super::{Ctx, View};
-use crate::liquid;
+use crate::config::{Animation, Paint, PanelShape, Shadow};
+use crate::hang;
+use crate::liquid::{self, Card, Edge, Look, Pose, Span};
 use crate::motion::{Spring, smoothstep};
 use crate::panel::Orientation;
 use crate::settings::areas::largest;
 use crate::settings::layout::rect;
+use crate::settings::presets;
 use crate::widgets::Align;
 
-/// The panel on its journey, as wide as panels are for their size, which
-/// sets how thick its neck of goo is.
+// ── The journey ──────────────────────────────────────────────────────────────
+
+/// The panel on its journey, as wide as panels are for their size.
 const OFF: (f32, f32) = (340.0, 150.0);
 
 /// How long the journey takes, which every motion's demo loops on, and its
@@ -24,24 +29,25 @@ const PULL: f32 = 0.9;
 const PULL_FOR: f32 = 0.7;
 const LET_GO: f32 = 1.9;
 const FOLD: f32 = 2.3;
-/// How far past the neck's breaking the hand pulls, and the farthest it
-/// breaks that the stage has room for: the distance slider's most.
+/// How far past where the liquid lets go the hand pulls, and the farthest
+/// that is that the stage has room for: the distance slider's most.
 const BEYOND: f32 = 50.0;
 const FARTHEST: f32 = 300.0;
 const STEP: f32 = 1.0 / 120.0;
+/// How long the drop the panel leaves on the bar takes to fall back into it.
+const FALL: f32 = 0.15;
 
 /// A panel off the bar, `card` on the stage, what it holds, and the bar
 /// along the top of the stage, its line's outside `edge` down, drawn as one
-/// liquid with `neck`, `wave` and `bulge`, as [`liquid::draw`] draws them:
-/// the line round what the panel holds, then the fill a border in. Its
-/// corners at the edge curve into the bar while they are in it, and flatten
-/// as they rise to the bar's line, as a card's do.
-fn goo(
+/// shape with the `liquid` between the two and the `wave` on the bar, as
+/// [`liquid::draw`] draws them: the line round what the panel holds, then the
+/// fill a border in. In the bar, its corners there curve out into it.
+fn joined(
     ctx: &mut Ctx,
     v: View,
     edge: f32,
     card: [Point; 2],
-    (neck, wave, bulge): (Option<Neck>, Option<Wave>, Option<Bulge>),
+    (liquid, wave): (Option<Span>, Option<Wave>),
 ) {
     let c = ctx.c.clone();
     let s = v.s;
@@ -52,9 +58,20 @@ fn goo(
         .radius
         .map(|r| (r * s).min((p1.x - p0.x).min(p1.y - p0.y) / 2.0) + b);
     let [p0, p1] = crate::hang::around(card, b);
-    let into = largest(radii) + b + 1.0;
     let curve = (c.panel.inverse_radius * s - b).max(0.0);
-    let blend = curve * (1.0 - smoothstep(-into, 0.0, p0.y - edge));
+    // Come away from the bar, the liquid joins the two instead.
+    let off = p0.y > edge;
+    let meniscus: Option<Meniscus> = liquid.filter(|_| off).and_then(|l| {
+        Span {
+            round: radii[0].max(radii[1]),
+            gap: p0.y - edge,
+            half: (p1.x - p0.x) / 2.0,
+            flare: liquid::flare(curve, p0.y - edge, &c.animation.liquid),
+            ..l
+        }
+        .meniscus()
+    });
+    let blend = if off { 0.0 } else { curve };
     let [a, z] = ctx.stage;
     let shape = |inset: f32, color: Rgba| Liquid {
         p0: Point::new(p0.x + inset, p0.y + inset),
@@ -62,15 +79,12 @@ fn goo(
         radii: radii.map(|r| (r - inset).max(0.0)),
         normal: Point::new(0.0, 1.0),
         offset: edge - inset,
-        blend: blend + inset,
+        blend: if off { 0.0 } else { blend + inset },
         wave,
-        bulge,
-        neck: neck.map(|n| Neck {
-            radius: n.radius - inset,
-            blend: n.blend + inset,
-            ..n
-        }),
+        bulge: None,
+        meniscus: meniscus.map(|m| m.inset(inset)),
         extent: Liquid::ENDLESS,
+        give: None,
         bounds: [a, z],
         color,
     };
@@ -92,82 +106,59 @@ fn track(ctx: &mut Ctx, reach: f32) -> (View, f32) {
     (v, t)
 }
 
-/// A neck of goo from the bar's edge at `edge` to a panel's side at `top`,
-/// `x` across, `det` of the way to where it breaks, for a panel `wide`
-/// across, as [`liquid::draw`] makes it.
-fn neck(ctx: &Ctx, x: f32, (edge, top): (f32, f32), det: f32, wide: f32) -> Neck {
-    let ring = wide * 0.2 * ctx.c.animation.detaching.thickness;
-    let (radius, blend) = liquid::goo(ring, det);
-    Neck {
-        from: Point::new(x, edge),
-        to: Point::new(x, top),
-        radius,
-        blend,
-        short: liquid::SHORT,
-    }
-}
-
-/// A panel pulled `off` out of the bar on the stage of [`track`], its box
-/// `card` on the monitor, its middle `x` across, as [`liquid::draw`] draws a
-/// card pulled off: its side at the bar peeled out of it, the bar swelling
-/// toward it and a neck between the two while it is `held`, and `since`
-/// seconds after the neck broke, waves and the drop it left, the side
-/// springing back as that shrinks. Returns where its grip is.
+/// A panel `off` out of the bar on the stage of [`track`], its box `card` on
+/// the monitor, its middle `x` across, as [`liquid::draw`] draws a card
+/// pulled off: joined to the bar by as much liquid as `bond` says, which
+/// parted at a gap of `parted`, and waves on the bar `since` seconds after
+/// it did. Returns where its grip is.
 fn off_bar(
     ctx: &mut Ctx,
     (v, t): (View, f32),
-    (x, mut card): (f32, [Point; 2]),
+    (x, card): (f32, [Point; 2]),
     off: f32,
-    held: bool,
+    (bond, parted): (f32, f32),
     since: Option<f32>,
 ) -> Point {
     let (s, a) = (v.s, ctx.c.animation);
     let edge = v.p(0.0, t).y;
     let along = v.p(x, 0.0).x;
-    // As the card's `attach`, the drop shrinking on its spring once broken.
-    let attach = since.map_or(1.0, |t| {
-        let w = 6.64 / 0.7 * t;
-        (1.0 + w) * (-w).exp()
-    });
-    let det = ((off - 14.0) / (a.detaching.distance - 14.0)).clamp(0.0, 1.0);
-    let into = largest(ctx.c.panel.radius) + 2.0 * ctx.c.border + 1.0;
-    let (sag, side) = liquid::peel(det, into, off, a.detaching.thickness, attach);
-    let side = side + (off - side) * (1.0 - attach);
-    card[1].y = card[1].y.max(t + side + 1.0);
     let mut card = v.rect(card);
-    card[0].y = edge + side * s;
-    let neck = match since {
-        None => (held && det > 0.001).then(|| neck(ctx, along, (edge, card[0].y), det, OFF.0 * s)),
-        Some(_) => {
-            let r = liquid::STRAY * attach * s;
-            Some(Neck {
-                from: Point::new(along, edge + 0.7 * r),
-                to: Point::new(along, edge + 0.7 * r),
-                radius: r,
-                blend: 7.0 * s * (r / (3.0 * s)).min(1.0),
-                short: 0.0,
-            })
-        }
+    if off <= 0.5 && since.is_none() {
+        // In the bar, its corners there hide in it.
+        card[0].y = edge - (largest(ctx.c.panel.radius) + 2.0 * ctx.c.border + 1.0) * s;
+    }
+    let liquid = Span {
+        half: 0.0,
+        round: 0.0,
+        gap: 0.0,
+        flare: 0.0,
+        room: f32::INFINITY,
+        bond,
+        parted: parted * s / 2.0,
+        foot: along,
+        lean: 0.0,
+        head: along,
+        blunt: a.liquid.roundness,
     };
-    let wave = since.and_then(|since| {
-        liquid::wave(along, since, &a.ripples).map(|w| Wave {
+    // The waves run once the drop on the bar has fallen back into it.
+    let fall = FALL * a.liquid.viscosity;
+    let fallen = since.map(|since| since - fall).filter(|&t| t > 0.0);
+    let wave = fallen.and_then(|t| {
+        liquid::wave(along, t, &a.ripples).map(|w| Wave {
             amplitude: w.amplitude * s,
             reach: w.reach * s,
             ..w
         })
     });
-    let bulge = (sag > 0.05).then_some(Bulge {
-        center: along,
-        height: sag * s,
-    });
-    goo(ctx, v, edge, card, (neck, wave, bulge));
+    joined(ctx, v, edge, card, (Some(liquid), wave));
     v.p(x, t + off + 9.0)
 }
 
 /// Where the journey is: how far the panel has grown out, how much it is
 /// stretched, how far its far side sags as it lands, how far off the bar
-/// it is, how far what it holds shows, where the hand is, and when the neck
-/// broke.
+/// it is, how far what it holds shows, where the hand is, when the liquid let
+/// go, and how much of it there is, as a card's bond, and the gap it parted
+/// at.
 struct Journey {
     grown: f32,
     squash: f32,
@@ -176,11 +167,13 @@ struct Journey {
     shown: f32,
     hand: f32,
     broke: Option<f32>,
+    bond: f32,
+    parted: f32,
 }
 
 /// The journey `p` seconds in, with every spring as the settings have it,
 /// stepped as the shell steps a card. The bar holds the panel back from
-/// the hand, the less the more the neck has stretched, until it breaks.
+/// the hand, the less the more the liquid has stretched, until it lets go.
 fn journey(ctx: &Ctx, p: f32) -> Journey {
     let a = ctx.c.animation;
     let d = a.detaching.distance.min(FARTHEST);
@@ -188,6 +181,7 @@ fn journey(ctx: &Ctx, p: f32) -> Journey {
     let hand = |time: f32| reach * smoothstep(PULL, PULL + PULL_FOR, time);
     let (mut grow, mut off, mut squash) = (Spring::new(0.0), Spring::new(0.0), Spring::new(0.0));
     let (mut landing, mut shown) = (Spring::new(0.0), Spring::new(0.0));
+    let (mut bond, mut parted) = (Spring::new(1.0), f32::INFINITY);
     let mut broke = None;
     let mut time = 0.0;
     while time < p {
@@ -218,8 +212,27 @@ fn journey(ctx: &Ctx, p: f32) -> Journey {
         off.aim(to, a.drag.stiffness, a.drag.damping);
         let k = liquid::squash(off.velocity, &a.wobble);
         squash.aim(k, a.wobble.stiffness, a.wobble.damping);
+        let (to, m) = match broke {
+            Some(_) => (-1.0, liquid::RECOIL),
+            None => (
+                liquid::held((off.value - 14.0) / (d - 14.0), a.detaching.thickness),
+                liquid::BOND,
+            ),
+        };
+        let m = a.flowing(m);
+        bond.aim(to, m.stiffness, m.damping);
+        if bond.value >= 0.0 {
+            parted = off.value;
+        }
         let was = grow.value;
-        for s in [&mut grow, &mut off, &mut squash, &mut landing, &mut shown] {
+        for s in [
+            &mut grow,
+            &mut off,
+            &mut squash,
+            &mut landing,
+            &mut shown,
+            &mut bond,
+        ] {
             s.step(STEP);
         }
         if time < FOLD && was < liquid::LANDED && grow.value >= liquid::LANDED {
@@ -236,11 +249,13 @@ fn journey(ctx: &Ctx, p: f32) -> Journey {
         shown: shown.value.clamp(0.0, 1.0),
         hand: hand(p),
         broke,
+        bond: bond.value.clamp(-1.0, 1.0),
+        parted,
     }
 }
 
 /// The journey drawn as it is `p` seconds in: the bar along the stage's
-/// top, the dashes where the neck breaks if `marked`, the panel, and the
+/// top, the dashes where the liquid lets go if `marked`, the panel, and the
 /// hand pulling it, a thread from its grip while the bar holds it back.
 fn draw_journey(ctx: &mut Ctx, p: f32, marked: bool) {
     let (v, t) = track(ctx, ctx.farthest.min(FARTHEST) + BEYOND);
@@ -281,9 +296,9 @@ fn draw_journey(ctx: &mut Ctx, p: f32, marked: bool) {
         let far = t + j.off + deep + j.landing;
         rect(x - wide / 2.0, t + j.off, x + wide / 2.0, far)
     };
-    let held = j.broke.is_none() && g >= 0.002;
     let since = j.broke.map(|b| p - b);
-    let grip = off_bar(ctx, (v, t), (x, card), j.off, held, since);
+    let bond = if g < 0.002 { -1.0 } else { j.bond };
+    let grip = off_bar(ctx, (v, t), (x, card), j.off, (bond, j.parted), since);
     contents(ctx, v.rect(card), j.shown, p);
     if (PULL..LET_GO).contains(&p) {
         let at = Point::new(grip.x, v.p(0.0, t + j.hand + 9.0).y.max(grip.y));
@@ -301,18 +316,9 @@ pub(super) fn feel(ctx: &mut Ctx) {
     ctx.say("grows out, is pulled off the bar and folds away");
 }
 
-pub(super) fn wobble(ctx: &mut Ctx) {
-    draw_journey(ctx, ctx.phase(), false);
-    if ctx.c.animation.wobble.amount == 0.0 {
-        ctx.say("rigid as it moves");
-    } else {
-        ctx.say("stretches as it speeds, wobbles as it stops");
-    }
-}
-
 pub(super) fn distance(ctx: &mut Ctx) {
     draw_journey(ctx, ctx.phase(), true);
-    ctx.say("the neck breaks at the dashes");
+    ctx.say("the liquid lets go at the dashes");
 }
 
 pub(super) fn hold(ctx: &mut Ctx) {
@@ -320,10 +326,333 @@ pub(super) fn hold(ctx: &mut Ctx) {
     ctx.say("the bar holds it back from the hand");
 }
 
-pub(super) fn ripples(ctx: &mut Ctx) {
-    draw_journey(ctx, ctx.phase(), false);
-    ctx.say("waves run along the bar as it breaks away");
+// ── The liquid, close up ─────────────────────────────────────────────────────
+
+/// How long the pull takes that every setting of the liquid shows, close up,
+/// and its moments: the hand pulls the panel off the bar from `OUT.0` to
+/// `OUT.1`, brings it back from `BACK.0` to `BACK.1`, where the liquid has
+/// hold of it again, and lets go, and the bar draws it in.
+pub(super) const PULLED: f32 = 5.0;
+const OUT: (f32, f32) = (0.3, 1.5);
+const BACK: (f32, f32) = (2.8, 3.6);
+/// How much of the bar a picture shows at the least, how far past where the
+/// liquid lets go the hand pulls, and the room under the panel's top there.
+const WIDE: f32 = 400.0;
+const PAST: f32 = 30.0;
+const ROOM: f32 = 22.0;
+/// How long the panel has had to open and come to rest before the pull.
+const OPENED: f32 = 2.0;
+/// While the liquid parts, a pull that shows what shape it takes plays this
+/// many times as slowly, since that is over in a quarter of a second.
+const PARTS: (f32, f32) = (1.1, 1.9);
+const SLOWER: f32 = 3.0;
+pub(super) const SLOWED: f32 = PULLED + (SLOWER - 1.0) * (PARTS.1 - PARTS.0);
+
+/// Where in the pull a slowed one is `p` seconds in.
+fn slowed(p: f32) -> f32 {
+    let parting = (p - PARTS.0).clamp(0.0, SLOWER * (PARTS.1 - PARTS.0));
+    p - parting + parting / SLOWER
 }
+
+/// How long the pull takes that every setting of the panel shows, and when
+/// the hand moves it aside and back, and back to the bar.
+pub(super) const MOVED: f32 = 6.2;
+const ASIDE: [(f32, f32); 2] = [(2.0, 2.35), (2.8, 3.15)];
+const MOVED_BACK: (f32, f32) = (3.9, 4.6);
+
+/// What the hand does with a panel: how far aside it moves it once it is
+/// off, and when it brings it back.
+#[derive(Clone, Copy)]
+struct Pull {
+    aside: f32,
+    back: (f32, f32),
+}
+
+impl Pull {
+    const UP_AND_DOWN: Self = Self {
+        aside: 0.0,
+        back: BACK,
+    };
+    const ALL_ROUND: Self = Self {
+        aside: 130.0,
+        back: MOVED_BACK,
+    };
+
+    /// Where the hand is `t` seconds in, from where it took the panel, which
+    /// comes off `distance` out.
+    fn hand(&self, t: f32, distance: f32) -> (f32, f32) {
+        let [there, back] = ASIDE.map(|(from, to)| smoothstep(from, to, t));
+        let near = 1.0 - 0.8 * smoothstep(self.back.0, self.back.1, t);
+        let out = (distance + PAST) * smoothstep(OUT.0, OUT.1, t) * near;
+        (self.aside * (there - back), out)
+    }
+}
+
+/// The panel `time` seconds into the pull, below an edge at 0, its middle 0
+/// along it when it hangs there, and where the hand is. It is a [`Card`] with
+/// the motion as it is set, so that whatever a setting changes about the
+/// liquid shows here as it does on the bar.
+fn pulled(a: &Animation, look: &Look, pull: Pull, time: f32) -> (Edge, Pose, (f32, f32)) {
+    const FAR: f32 = 10_000.0;
+    let edge = Edge {
+        side: Side::Below,
+        edge: 0.0,
+        overlap: look.edges.border,
+        screen: (FAR, FAR),
+        straight: (-FAR, FAR),
+        bar: None,
+    };
+    let spec = PopupSpec {
+        parent: (OutputId(0), SurfaceId(0)),
+        at: (0, 0),
+        size: (FAR as u32, FAR as u32),
+        grab: false,
+        on_demand: false,
+        input: Vec::new(),
+        parent_at: (0, 0),
+    };
+    let middle = FAR / 2.0;
+    let dock = look.dock(edge, OFF);
+    let mut card = Card::new(spec, vec![dock], OFF, middle, *a, look.edges.border);
+    let step = |card: &mut Card, seconds: f32| {
+        for _ in 0..(seconds / STEP).round() as usize {
+            card.step(STEP);
+        }
+    };
+    step(&mut card, OPENED);
+    let d = a.detaching.distance.min(FARTHEST);
+    let grip = 9.0;
+    let mut t = 0.0;
+    while t < time {
+        if t < pull.back.1 {
+            if !card.held() && t >= OUT.0 - 0.2 {
+                card.hold((middle, grip));
+            }
+            if card.held() {
+                let (aside, out) = pull.hand(t, d);
+                card.drag((middle + aside, grip + out));
+            }
+        } else if card.held() {
+            card.release();
+        }
+        step(&mut card, STEP);
+        t += STEP;
+    }
+    let pose = card.pose();
+    let moved = Pose {
+        along: pose.along - middle,
+        foot: pose.foot - middle,
+        ripple: pose.ripple.map(|(at, since)| (at - middle, since)),
+        ..pose
+    };
+    (edge, moved, pull.hand(time, d))
+}
+
+/// The pull drawn `p` seconds in, by [`liquid::draw`] as on the bar, with
+/// everything it takes in pixels as large as the picture has it.
+fn close_up(ctx: &mut Ctx, p: f32) {
+    draw_pull(ctx, Pull::UP_AND_DOWN, ROOM, p);
+}
+
+/// The panel whole, moved aside too, with what it holds.
+fn whole(ctx: &mut Ctx) {
+    let below = OFF.1 + 2.0 * ROOM;
+    draw_pull(ctx, Pull::ALL_ROUND, below, ctx.phase());
+}
+
+fn draw_pull(ctx: &mut Ctx, pull: Pull, below: f32, p: f32) {
+    let (a, b) = (ctx.c.animation, ctx.c.border);
+    let t = ctx.c.bar.thickness + b;
+    let v = ctx.strip(t + ctx.farthest.min(FARTHEST) + PAST + below, WIDE);
+    ctx.backdrop(v);
+    let s = v.s;
+    let mut look = Look::new(&ctx.c, &a);
+    let (edge, pose, hand) = pulled(&a, &look, pull, p);
+    let [p0, p1] = ctx.stage;
+    let x = (p0.x + p1.x) / 2.0;
+    // On a whole pixel, or the bar's last row and the liquid's first, each
+    // half there, would leave a faint line between them.
+    let y = (v.p(0.0, t).y * ctx.pen.scale).round() / ctx.pen.scale;
+
+    let line = ctx.line();
+    let fill = ctx.fill();
+    if b > 0.0 {
+        ctx.rect((p0.x, p0.y), (p1.x, y), line);
+    }
+    ctx.rect((p0.x, p0.y), (p1.x, y - b * s), fill);
+
+    look.edges.radii = look.edges.radii.map(|r| r * s);
+    look.edges.inverse_radius *= s;
+    look.edges.border *= s;
+    look.edges.border_color = Paint::Own(hang::line_color(ctx.c.border_color, &ctx.t));
+    look.shadow = Shadow {
+        softness: look.shadow.softness * s,
+        distance: look.shadow.distance * s,
+        ..look.shadow
+    };
+    look.ripples.height *= s;
+    look.ripples.reach *= s;
+    let edge = Edge {
+        edge: y,
+        overlap: edge.overlap * s,
+        screen: (p1.x, p1.y),
+        straight: (p0.x - WIDE, p1.x + WIDE),
+        ..edge
+    };
+    let pose = Pose {
+        along: x + pose.along * s,
+        across: pose.across * s,
+        size: (pose.size.0 * s, pose.size.1 * s),
+        line: pose.line * s,
+        bounce: pose.bounce * s,
+        ripple: pose.ripple.map(|(at, since)| (x + at * s, since)),
+        reach: pose.reach * s,
+        dock: (f32::NEG_INFINITY, f32::INFINITY),
+        straight: (f32::NEG_INFINITY, f32::INFINITY),
+        foot: x + pose.foot * s,
+        parted: pose.parted * s,
+        drawn: pose.drawn * s,
+        swing: pose.swing * s,
+        sag: pose.sag * s,
+        landing: pose.landing * s,
+        ..pose
+    };
+    let mut drawn = Scene::new();
+    liquid::draw(&mut drawn, &edge, None, &look, &pose, &ctx.t);
+    let from = ctx.scene.shapes.len();
+    for shape in drawn.shapes {
+        ctx.push(shape.clip(Window::new([p0, p1])));
+    }
+    ctx.scene.fade(from, ctx.fade);
+
+    let top = y + pose.across - pose.size.1 / 2.0;
+    if below > ROOM {
+        let half = pose.size.0 / 2.0;
+        let card = [
+            Point::new(pose.along - half, top),
+            Point::new(pose.along + half, top + pose.size.1),
+        ];
+        contents(ctx, card, 1.0, p / MOVED);
+    }
+    if (OUT.0 - 0.2..pull.back.1 + 0.1).contains(&p) {
+        let grip = top.max(y) + 9.0;
+        let at = Point::new(x + hand.0 * s, (y + (hand.1 + 9.0) * s).max(grip));
+        if pull.aside == 0.0 && at.y > grip + 2.0 {
+            let thread = ctx.ink(0.35);
+            ctx.rect((x - 0.6, grip), (x + 0.6, at.y), thread);
+        }
+        pointer(ctx, at);
+    }
+}
+
+/// A liquid: everything of it at once.
+pub(super) fn liquid(ctx: &mut Ctx) {
+    close_up(ctx, ctx.phase());
+    let preset = presets::LIQUIDS.which(&ctx.c.animation);
+    ctx.say(match preset.map(|p| p.name) {
+        Some("Water") => "thin and quick: it parts early, and its waves run far",
+        Some("Mercury") => "heavy, round drops, which gather themselves up at once",
+        Some("Calm") => "parts as the panel leaves, with hardly a wave",
+        Some("Oil") => "stays wide for longer, and sinks back without hurry",
+        Some("Honey") => "draws out long and sinks back slowly, without a wave",
+        _ => "parts as the panel leaves, and its drops sink back",
+    });
+}
+
+pub(super) fn viscosity(ctx: &mut Ctx) {
+    close_up(ctx, ctx.phase());
+    ctx.say(match ctx.c.animation.liquid.viscosity {
+        v if v < 0.75 => "thin as water: it parts and sinks back at once",
+        v if v > 1.5 => "thick as honey: it draws out long and sinks back slowly",
+        _ => "parts as the panel leaves, and its drops sink back",
+    });
+}
+
+pub(super) fn thickness(ctx: &mut Ctx) {
+    close_up(ctx, slowed(ctx.phase()));
+    ctx.say("how wide it stays as it is drawn out, slowed as it parts");
+}
+
+pub(super) fn spread(ctx: &mut Ctx) {
+    close_up(ctx, slowed(ctx.phase()));
+    ctx.say("how far it runs out along the bar, slowed as it parts");
+}
+
+pub(super) fn roundness(ctx: &mut Ctx) {
+    close_up(ctx, slowed(ctx.phase()));
+    ctx.say("the two drops it parts into, slowed as it parts");
+}
+
+pub(super) fn ripples(ctx: &mut Ctx) {
+    close_up(ctx, ctx.phase());
+    if ctx.c.animation.ripples.height == 0.0 {
+        ctx.say("the drop falls back into a still bar");
+    } else {
+        ctx.say("waves run apart from where the drop falls back");
+    }
+}
+
+pub(super) fn recoil(ctx: &mut Ctx) {
+    close_up(ctx, ctx.phase());
+    ctx.say("the bar's edge springs as the liquid lets go");
+}
+
+// ── The panel, whole ─────────────────────────────────────────────────────────
+
+/// How a panel behaves: everything of it at once.
+pub(super) fn panel(ctx: &mut Ctx) {
+    whole(ctx);
+    let preset = presets::PANELS.which(&ctx.c.animation);
+    ctx.say(match preset.map(|p| p.name) {
+        Some("Stiff") => "keeps its shape, whatever pulls at it",
+        Some("Putty") => "gives a lot, and goes back without a wobble",
+        Some("Calm") => "gives to the liquid, and wobbles softly",
+        Some("Rubber") => "gives, and snaps back with a quick wobble",
+        Some("Jelly") => "gives a lot, and wobbles on for long",
+        _ => "gives to the liquid, and wobbles as it stops",
+    });
+}
+
+pub(super) fn shape(ctx: &mut Ctx) {
+    whole(ctx);
+    ctx.say(match ctx.c.animation.wobble.shape {
+        PanelShape::Drop => "points at the bar, and hangs full and round",
+        PanelShape::Round => "swells on every side",
+        PanelShape::Bell => "narrow at the bar, and wide below",
+        PanelShape::Waist => "is drawn long, and narrow in its middle",
+        PanelShape::Arch => "bends toward the bar, its corners trailing",
+    });
+}
+
+pub(super) fn deform(ctx: &mut Ctx) {
+    whole(ctx);
+    if ctx.c.animation.wobble.deform == 0.0 {
+        ctx.say("keeps its shape as the liquid pulls at it");
+    } else {
+        ctx.say("bends to the liquid, and trails the hand");
+    }
+}
+
+pub(super) fn wobble(ctx: &mut Ctx) {
+    whole(ctx);
+    if ctx.c.animation.wobble.amount == 0.0 {
+        ctx.say("rigid as it moves");
+    } else {
+        ctx.say("stretches as it speeds, wobbles as it stops");
+    }
+}
+
+pub(super) fn speed(ctx: &mut Ctx) {
+    whole(ctx);
+    ctx.say("how quickly it springs back, and wobbles");
+}
+
+pub(super) fn settling(ctx: &mut Ctx) {
+    whole(ctx);
+    ctx.say("how soon it comes to rest: low, it wobbles on");
+}
+
+// ── What the panel holds ─────────────────────────────────────────────────────
 
 /// What the panel holds on its journey, so that it reads as a panel: the
 /// traffic's, its title, the rates down and up, and a graph of the last

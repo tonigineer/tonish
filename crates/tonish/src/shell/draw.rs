@@ -174,7 +174,7 @@ impl Shell {
         let mut layers = liquid::Layers::default();
         let mut bars = Vec::new();
         for &p in &cards {
-            // A hover is no liquid, which would give it a neck, a wobble
+            // A hover is no liquid, which would give it a bridge, a wobble
             // and a grip, and draw the bar's body on the popup: a plain
             // card, drawn below.
             if p.is_passive() {

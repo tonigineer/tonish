@@ -8,7 +8,7 @@ const WIDTH: f32 = 640.0;
 /// A demo's box, `WIDTH` wide and as high as `height` makes it.
 fn frame() -> [Point; 2] {
     let a = Point::new(1200.0, 100.0);
-    [a, Point::new(a.x + WIDTH, a.y + height(WIDTH))]
+    [a, Point::new(a.x + WIDTH, a.y + height(WIDTH, rows()))]
 }
 
 fn demoed() -> impl Iterator<Item = &'static Row> {
@@ -19,12 +19,12 @@ fn row(path: &str) -> &'static Row {
     rows().find(|r| r.path == path).unwrap()
 }
 
-/// Every tenth of a second through the journey.
+/// Every tenth of a second through the longest of the animations.
 fn times() -> impl Iterator<Item = f32> {
-    (0..(motion::JOURNEY * 10.0) as usize).map(|k| k as f32 / 10.0 + 0.05)
+    (0..(motion::SLOWED * 10.0) as usize).map(|k| k as f32 / 10.0 + 0.05)
 }
 
-fn drawn(row: &Row, c: &Config, time: f32, held: Option<f32>, before: Option<&Value>) -> Scene {
+fn drawn(row: &Row, c: &Config, time: f32, held: Option<Value>, before: Option<&Value>) -> Scene {
     let mut scene = Scene::new();
     with_pen(|pen| {
         draw(
@@ -95,7 +95,7 @@ fn only_the_motions_but_the_frames_have_an_animation() {
         assert_eq!(shows(row.path), motion, "{}", row.path);
     }
     let paths: std::collections::HashSet<_> = demoed().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 5);
+    assert_eq!(paths.len(), 18);
 }
 
 #[test]
@@ -135,7 +135,9 @@ fn a_demo_differs_at_its_setting_s_least_and_most() {
 }
 
 /// With the settings as they are, every motion's demo shows the panel in
-/// the same place at the same moment: only what each marks differs.
+/// the same place at the same moment: only what each marks differs. So do
+/// the liquid's, close up, those of them slowed as it parts, and the
+/// panel's.
 #[test]
 fn every_motion_s_demo_is_the_same_journey() {
     let c = Config::default();
@@ -148,12 +150,23 @@ fn every_motion_s_demo_is_the_same_journey() {
             .map(|[a, b]| [a.x, a.y, b.x, b.y].map(|v| (v * 4.0) as i32))
             .collect()
     };
-    for time in [0.1, 0.6, 1.2, 1.8, 2.6] {
-        let journeys: Vec<_> = (demoed().filter(|r| r.path != "animation"))
-            .map(|row| journey(&drawn(row, &c, time, None, None)))
+    for lasts in [
+        motion::JOURNEY,
+        motion::PULLED,
+        motion::SLOWED,
+        motion::MOVED,
+    ] {
+        let same: Vec<_> = (demoed().filter(|r| r.path != "animation"))
+            .filter(|r| plan(r.path).unwrap().1 == lasts)
             .collect();
-        assert!(!journeys[0].is_empty());
-        assert!(journeys.windows(2).all(|w| w[0] == w[1]), "at {time}");
+        assert!(same.len() > 1);
+        for time in [0.1, 0.6, 1.2, 1.8, 2.6] {
+            let journeys: Vec<_> = (same.iter())
+                .map(|row| journey(&drawn(row, &c, time, None, None)))
+                .collect();
+            assert!(!journeys[0].is_empty());
+            assert!(journeys.windows(2).all(|w| w[0] == w[1]), "at {time}");
+        }
     }
 }
 
@@ -173,6 +186,35 @@ fn the_presets_show_side_by_side_in_their_buttons_order_the_user_s_named() {
     assert!(shown[0].1.ends_with("· yours"));
 }
 
+/// With a fifth, the user's own, they keep in the room four of them have.
+#[test]
+fn the_user_s_own_motions_and_the_presets_fit_in_the_presets_room() {
+    let mut own = Config::default();
+    own.animation.wobble.amount = 0.7;
+    let presets = row("animation");
+    let [a, b] = frame();
+    let high = height(b.x - a.x, [presets]);
+    for s in &drawn(presets, &own, 1.0, None, None).shapes {
+        let [p0, p1] = s.bounds();
+        assert!(p0.x >= a.x - 2.0 && p1.x <= b.x + 2.0, "{p0:?} {p1:?}");
+        assert!(p1.y <= a.y + high + 2.0, "{p1:?} past {high}");
+    }
+}
+
+/// A liquid to try shows beside the liquid as it is, and not beside
+/// itself once it is picked.
+#[test]
+fn a_liquid_under_the_pointer_shows_beside_the_user_s() {
+    let c = Config::default();
+    let text = |s: &str| Value::Text(s.into());
+    let names = |tried: Option<Value>| pictures(row("animation.liquid"), &c, SCREEN, tried, None);
+    assert_eq!(names(None), [(text("Default"), "Now".into())]);
+    let honey = names(Some(text("Honey")));
+    assert_eq!(honey[0], (text("Default"), "Now".into()));
+    assert_eq!(honey[1], (text("Honey"), "Try".into()));
+    assert_eq!(names(Some(text("Default"))).len(), 1);
+}
+
 #[test]
 fn a_motion_shows_itself_now_and_before_and_after_a_change() {
     let c = Config::default();
@@ -181,7 +223,7 @@ fn a_motion_shows_itself_now_and_before_and_after_a_change() {
         |held, before| -> Vec<(Value, String)> { pictures(wobble, &c, SCREEN, held, before) };
     assert_eq!(names(None, None), [(Value::Number(1.0), "Now".into())]);
     // While its slider is held, as it is and as the pointer has it.
-    let held = names(Some(1.6), None);
+    let held = names(Some(Value::Number(1.6)), None);
     assert_eq!(held[0], (Value::Number(1.0), "Before".into()));
     assert_eq!(held[1], (Value::Number(1.6), "After".into()));
     // Let go, as it was and as it is now.
@@ -197,20 +239,20 @@ fn a_motion_shows_itself_now_and_before_and_after_a_change() {
 fn the_pictures_compared_show_at_one_size_the_farthest_s() {
     let c = Config::default();
     let distance = row("animation.detaching.distance");
-    let held = pictures(distance, &c, SCREEN, Some(290.0), None);
+    let held = pictures(distance, &c, SCREEN, Some(Value::Number(290.0)), None);
     assert_eq!(farthest(distance, &c, &held), 290.0);
-    let short = pictures(distance, &c, SCREEN, Some(40.0), None);
+    let short = pictures(distance, &c, SCREEN, Some(Value::Number(40.0)), None);
     assert_eq!(
         farthest(distance, &c, &short),
         c.animation.detaching.distance
     );
     // A setting that pulls no further has the user's distance.
     let wobble = row("animation.wobble.amount");
-    let shown = pictures(wobble, &c, SCREEN, Some(1.6), None);
+    let shown = pictures(wobble, &c, SCREEN, Some(Value::Number(1.6)), None);
     assert_eq!(farthest(wobble, &c, &shown), c.animation.detaching.distance);
 }
 
-// ── The wallpaper ───────────────────────────────────────────────────────────
+// ── The wallpaper ────────────────────────────────────────────────────────────
 
 /// Has the pictures show a wallpaper whose colour says where on the
 /// monitor each of its pixels is: red across, from 0 at the left side to
@@ -249,7 +291,7 @@ fn wallpapers(scene: &Scene) -> Vec<Shown> {
 fn a_motion_s_picture_shows_the_part_of_the_wallpaper_its_view_holds() {
     pretend_wallpaper();
     let [a, b] = frame();
-    for (path, count) in [("animation.wobble.amount", 1), ("animation", 4)] {
+    for (path, count) in [("animation.detaching.pull", 1), ("animation", 4)] {
         let scene = drawn(row(path), &Config::default(), 1.0, None, None);
         let shown = wallpapers(&scene);
         assert_eq!(shown.len(), count, "{path}");
@@ -268,14 +310,14 @@ fn a_motion_s_picture_shows_the_part_of_the_wallpaper_its_view_holds() {
     }
     // A panel pulled further needs a view of more of the monitor.
     let near = drawn(
-        row("animation.wobble.amount"),
+        row("animation.detaching.pull"),
         &Config::default(),
         1.0,
         None,
         None,
     );
     let [_, far] = extremes(row("animation.detaching.distance"));
-    let far = drawn(row("animation.wobble.amount"), &far, 1.0, None, None);
+    let far = drawn(row("animation.detaching.pull"), &far, 1.0, None, None);
     let [(_, _, [_, near]), (_, _, [_, far])] = [wallpapers(&near)[0], wallpapers(&far)[0]];
     assert!(
         far.0 > near.0 + 50.0 && far.1 > near.1 + 50.0,

@@ -2,6 +2,7 @@ use super::{Card, RESIZE, aim};
 use engine::Side;
 
 use crate::liquid::edge::{flush_at, within};
+use crate::liquid::pose::REACHES;
 use renderer::Point;
 
 use crate::liquid::{Dock, Edge, Pose};
@@ -177,7 +178,8 @@ impl Card {
         self.along.value += d;
         self.along.target += d;
         self.dock = (self.dock.0 + d, self.dock.1 + d);
-        self.broke.0 += d;
+        self.foot.value += d;
+        self.foot.target += d;
         if let Some((at, _, _)) = &mut self.ripple {
             *at += d;
         }
@@ -328,12 +330,14 @@ impl Card {
         .detached(dock.edge.side)
     }
 
-    /// Free, it belongs to the edge it comes nearest, so that a neck
-    /// reaches out to it from there, and it docks there. Only once a neck
+    /// Free, it belongs to the edge it comes nearest, so that a bridge
+    /// reaches out to it from there, and it docks there. Only once a bridge
     /// could reach it, so that the waves it left stay on the edge it left
     /// while it is far from every edge, and only for an edge clearly
-    /// nearer, so that it doesn't flick between two at a corner. `at` is
-    /// where its middle is, or is headed, along and across its edge.
+    /// nearer, so that it doesn't flick between two at a corner. While a hand
+    /// still holds it and the edge it left still moves, the other waits until
+    /// its liquid reaches out, so that the waves run out where they are. `at`
+    /// is where its middle is, or is headed, along and across its edge.
     pub(super) fn nearest(&mut self, at: (f32, f32)) {
         let here = self.detached_from(
             &Dock {
@@ -352,9 +356,13 @@ impl Card {
             .filter(|(i, d)| before(*i, d))
             .map(|(_, d)| (*d, self.detached_from(d, at)))
             .min_by(|a, b| a.1.total_cmp(&b.1));
+        let near = match self.held.is_some() && (self.rippling() || self.bond.value > -0.999) {
+            true => REACHES,
+            false => 1.0,
+        };
         if let Some((dock, det)) = best
             && dock.edge != self.edge
-            && det < 1.0
+            && det < near
             && det < here - 0.02
         {
             self.switch(dock);
@@ -374,7 +382,7 @@ impl Card {
     }
 
     /// Moves it onto `dock`'s edge, keeping where it is on the monitor and
-    /// how it moves there. The waves, the kick and the drop belong to the
+    /// how it moves there. The waves, the kick and the liquid belong to the
     /// edge it leaves, and go.
     pub(super) fn switch(&mut self, dock: Dock) {
         let (from, to) = (self.edge, dock.edge);
@@ -407,11 +415,16 @@ impl Card {
         self.dock = dock.range;
         self.corners = dock.corners;
         self.ripple = None;
-        for s in [&mut self.bounce, &mut self.shrink] {
-            s.value = s.target;
-            s.velocity = 0.0;
-        }
+        self.bounce.value = self.bounce.target;
+        self.bounce.velocity = 0.0;
         self.was = self.pose().detached(to.side);
+        // The liquid is the edge's: what stood on the one it leaves goes, and
+        // on one far off there is none yet.
+        if self.out || self.was >= 0.995 {
+            self.dry();
+        }
+        self.foot = Spring::new(self.along.value);
+        self.lean = 0.0;
     }
 }
 

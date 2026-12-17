@@ -15,11 +15,12 @@
 //! line, which `:` opens. Where the window is wide enough, a card beside
 //! the column describes the row under the pointer, in place of the lines
 //! under each label, and the page's scrollbar runs before the column with
-//! the parts' names on it. Above the motions' settings is an animation of
+//! the parts' names on it. Above each part's motions is an animation of
 //! what the one under the pointer changes, from `demo/`, which runs only
-//! while it is in sight, and among the sound's indicator's, a preview of
-//! it, from `preview.rs`. They grow with the font, by the sizes in
-//! `metrics.rs`.
+//! while it is in sight, and stays at the top of the room while the part's
+//! rows scroll under it, where the room is high enough. Among the sound's
+//! indicator's settings is a preview of it, from `preview.rs`. They grow
+//! with the font, by the sizes in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
@@ -269,12 +270,12 @@ pub struct Settings {
     /// settings to ask a row's `when` with, as finding what a press is on
     /// has none.
     left_out: HashSet<&'static str>,
-    /// The motion whose animation shows, by its path, and since when: the last
-    /// one the pointer was on, which stays as the pointer goes to read about
-    /// it.
-    focus: Option<(&'static str, Instant)>,
-    /// Whether the motions' animation was in sight as the window was last
-    /// drawn.
+    /// The motions whose animation shows, by their paths, and since when, one
+    /// at the most for each part: the last of its own the pointer was on,
+    /// which stays as the pointer goes to read about it.
+    focus: Vec<(&'static str, Instant)>,
+    /// Whether an animation of the motions was in sight as the window was
+    /// last drawn.
     staged: bool,
     /// The lines what each row does takes, by its path and the width it is
     /// set in, and the palette's note, by its words, measured as the rows
@@ -409,6 +410,17 @@ impl Settings {
             .map(|(_, _, v)| v)
     }
 
+    /// The preset or the choice of `row` whose button the pointer is on,
+    /// where its animation shows one of them at a time.
+    fn tried(&self, row: &Row) -> Option<Value> {
+        (demo::one_at_a_time(row)
+            .then(|| row.control.options())?
+            .iter())
+        .enumerate()
+        .find(|&(i, _)| self.lit(Hit::Segment(row.path, i)))
+        .map(|(_, (_, v))| Value::Text((*v).into()))
+    }
+
     /// Whether a press at `at`, on the window `card`, does something, where
     /// [`Settings::cursor`] shows a hand.
     #[cfg(test)]
@@ -453,9 +465,9 @@ impl Settings {
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
             && demo::shows(row.path)
-            && self.focus.is_none_or(|(path, _)| path != row.path)
+            && !self.focus.iter().any(|(path, _)| *path == row.path)
         {
-            self.focus = Some((row.path, Instant::now()));
+            self.look_at(row, Instant::now());
             // Another motion looked at drops the last one's comparison.
             if self
                 .changed

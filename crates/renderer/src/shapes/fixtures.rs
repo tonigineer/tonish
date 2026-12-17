@@ -201,14 +201,15 @@ pub fn liquid() -> Liquid {
         blend: 6.0,
         wave: None,
         bulge: None,
-        neck: None,
+        meniscus: None,
         extent: Liquid::ENDLESS,
+        give: None,
         bounds: [Point::new(0.0, 0.0), Point::new(60.0, 35.0)],
         color: orange(),
     }
 }
 
-/// [`liquid`] pulled off its edge, a neck joining the two, the edge
+/// [`liquid`] pulled off its edge, a leaning bridge joining the two, the edge
 /// swelling under it.
 pub fn pulled() -> Liquid {
     Liquid {
@@ -218,17 +219,53 @@ pub fn pulled() -> Liquid {
             center: 30.0,
             height: 3.0,
         }),
-        neck: Some(super::Neck {
-            from: Point::new(26.0, 10.0),
-            to: Point::new(30.0, 16.0),
-            radius: 3.0,
-            blend: 6.0,
-            short: 0.25,
+        blend: 0.0,
+        meniscus: Some(super::Meniscus {
+            foot: 28.5,
+            head: 30.0,
+            lean: 0.25,
+            rise: 6.0,
+            spread: 5.0,
+            radii: Point::new(2.5, 3.0),
+            turn: 1.0,
+            tip: None,
         }),
         // The bar ends 10 past the box on either side.
         extent: [10.0, 50.0],
         bounds: [Point::new(0.0, 0.0), Point::new(60.0, 36.0)],
         ..liquid()
+    }
+}
+
+/// [`pulled`], its bridge parted into two drops with round tips.
+pub fn parted() -> Liquid {
+    Liquid {
+        meniscus: Some(super::Meniscus {
+            foot: 29.0,
+            head: 30.0,
+            lean: 0.1,
+            rise: 6.0,
+            spread: 5.0,
+            radii: Point::new(5.5, 5.5),
+            turn: 0.0,
+            tip: Some(0.6),
+        }),
+        ..pulled()
+    }
+}
+
+/// [`pulled`], the box giving to the liquid that draws its side out and to
+/// its own way down and to the right.
+pub fn giving() -> Liquid {
+    Liquid {
+        give: Some(super::Give {
+            form: super::Form::Drop,
+            drawn: 1.6,
+            swing: 2.0,
+            sag: 1.5,
+            inset: 0.0,
+        }),
+        ..pulled()
     }
 }
 
@@ -364,12 +401,21 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
             center: dice.coordinate(-5.0, w + 5.0),
             height: dice.between(-6.0, 10.0),
         }),
-        neck: (dice.roll() < 0.4).then(|| super::Neck {
-            from: Point::new(x + dice.between(-r, r), y + dice.between(-r, r)),
-            to: Point::new(x + dice.between(-r, r), y + dice.between(-2.0 * r, 2.0 * r)),
-            radius: dice.between(-2.0, r),
-            blend: dice.between(0.0, 24.0),
-            short: dice.between(0.0, 0.5),
+        meniscus: (dice.roll() < 0.4).then(|| {
+            let s = if normal.y != 0.0 { x } else { y };
+            let (rise, spread) = (dice.between(0.5, 2.0 * r), dice.between(0.5, 3.0 * r));
+            let foot = s + dice.between(-r, r);
+            let lean = dice.between(-0.5, 0.5);
+            super::Meniscus {
+                foot,
+                head: foot + lean * rise,
+                lean,
+                rise,
+                spread,
+                radii: Point::new(dice.between(0.5, 2.0 * r), dice.between(0.5, 2.0 * r)),
+                turn: dice.between(-1.0, 1.0),
+                tip: (dice.roll() < 0.5).then(|| dice.between(0.0, spread)),
+            }
         }),
         extent: if dice.roll() < 0.5 {
             Liquid::ENDLESS
@@ -381,6 +427,14 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
                 s + dice.between(-half, 2.0 * half),
             ]
         },
+        give: (dice.roll() < 0.4).then(|| super::Give {
+            form: super::Form::ALL[dice.between(0.0, 4.99) as usize],
+            drawn: dice.between(-6.0, 8.0),
+            // As far as holds a point back from the edge's side.
+            swing: dice.between(-30.0, 30.0),
+            sag: dice.between(-30.0, 30.0),
+            inset: dice.between(0.0, 2.0),
+        }),
         bounds: [
             Point::new(rect.p0.x - reach, rect.p0.y - reach),
             Point::new(rect.p1.x + reach, rect.p1.y + reach),

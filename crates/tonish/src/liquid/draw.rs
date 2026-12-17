@@ -1,11 +1,11 @@
 //! The card as one liquid with the edge, from its pose.
 
 use engine::Side;
-use renderer::shapes::{Bulge, Neck, Wave};
+use renderer::shapes::{Bulge, Form, Give, Meniscus, Wave};
 use renderer::{Fillet, Liquid, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::edge::Bar;
-use super::pose::{BREAKS, GRIP, GRIP_IN};
+use super::pose::{BREAKS, GRIP, GRIP_IN, nearing, wet};
 use super::{Dock, Edge, Pose};
 use crate::config::{self, Animation, Config, Ripples};
 use crate::hang::{self, Edges};
@@ -13,15 +13,20 @@ use crate::motion::smoothstep;
 use crate::theme::Theme;
 
 /// What the settings make of every card: its corners, the line round it,
-/// its shadow, and how its neck and the waves it leaves look.
+/// its shadow, how its liquid and the waves it leaves look, and what it gives
+/// into.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// Before they are fitted to a card's depth.
     pub edges: Edges,
     pub shadow: config::Shadow,
-    /// A multiple of the shipped neck's width.
+    /// How long the liquid between a card and its edge holds its width, as
+    /// `held` in `pose.rs` has it.
     pub thickness: f32,
+    pub liquid: config::Liquid,
     pub ripples: Ripples,
+    /// What a card gives into.
+    pub form: Form,
 }
 
 impl Look {
@@ -38,14 +43,10 @@ impl Look {
             },
             shadow: c.shadow,
             thickness: anim.detaching.thickness,
+            liquid: anim.liquid,
             ripples: anim.ripples,
+            form: anim.wobble.shape.form(),
         }
-    }
-
-    /// How wide a neck from a card `length` long along its edge is, at its
-    /// ends, `grown` of the way out.
-    fn ring(&self, length: f32, grown: f32) -> f32 {
-        length * grown * self.thickness * 0.2
     }
 
     /// Fitted to a card of `size` hanging on `side` of its edge.
@@ -113,16 +114,30 @@ impl Look {
     }
 }
 
-/// How wide a gap between two parallel sides, as a share of its radius, a
-/// round union joins.
-const BRIDGE: f32 = 2.0 - std::f32::consts::SQRT_2;
+// ── The liquid ───────────────────────────────────────────────────────────────
+
+/// How far either side of its middle a drop's tip is rounded off once it has
+/// sunk back, for each pixel the bridge was wide at its foot as it parted, at
+/// a roundness of 1: wide enough that it goes down as a swell rather than as
+/// a spike.
+const BLUNT: f32 = 1.7;
+
+/// How much further the liquid reaches along its edge, past the card's
+/// concave corners, for each pixel of the gap, at a spread of 1.
+const SPREADS: f32 = 0.8;
+
+/// How far past its card's sides the liquid reaches over a gap of `gap`, from
+/// concave corners of `curve`, for [`Span::flare`].
+pub(crate) fn flare(curve: f32, gap: f32, l: &config::Liquid) -> f32 {
+    curve + SPREADS * l.spread * gap
+}
 
 /// The waves the card leaves on the edge, `t` seconds after they
-/// started, as on water after a drop falls in, on Vitreus's course: they
-/// run apart from 12 pixels out to 102, on a critically damped spring that
-/// is all but there by the end, fast at first and slowing, and die away as
-/// they go, at their highest, `height`, a sixth of the way out, a ninth of
-/// the way through.
+/// started, as on water after a drop falls in: from one swell where it fell
+/// they run apart as far as they reach, on a critically damped spring that is
+/// all but there by the end, fast at first and slowing. They rise and die away
+/// without a step in how fast, and are at their highest, `height`, a third of
+/// the way out, by when the swell has split.
 pub(crate) fn wave(center: f32, t: f32, r: &Ripples) -> Option<Wave> {
     if t >= r.duration {
         return None;
@@ -131,49 +146,207 @@ pub(crate) fn wave(center: f32, t: f32, r: &Ripples) -> Option<Wave> {
     let p = 1.0 - (1.0 + w) * (-w).exp();
     Some(Wave {
         center,
-        amplitude: r.height * 1.2 * (1.0 - p) * (6.0 * p).min(1.0),
-        reach: 12.0 + 90.0 * p,
+        amplitude: r.height * 6.75 * p * (1.0 - p).powi(2),
+        reach: r.reach * p,
     })
 }
 
-/// How thick a neck of goo `ring` wide is, `det` of the way to where it
-/// breaks, and how far it melts. It thins as it stretches, and just before
-/// the break, its ends a quarter of the way short of the edge and the card,
-/// it no longer reaches them across the blend and hangs between them as a
-/// drop.
-pub(crate) fn goo(ring: f32, det: f32) -> (f32, f32) {
-    (
-        ring * mix(0.625, 0.11, (det / 0.95).clamp(0.0, 1.0)),
-        0.27 * ring,
-    )
+/// The liquid between a card's side and its edge at one moment, which
+/// [`Span::meniscus`] turns into the circles it is bounded by.
+pub(crate) struct Span {
+    /// Half the card's length along the edge, and the radius of its corners
+    /// at the edge.
+    pub half: f32,
+    pub round: f32,
+    /// How far its side is out of the edge, below 0 for one still in it.
+    pub gap: f32,
+    /// How far the concave corners reach past the card's sides, while the
+    /// liquid is as wide as the card.
+    pub flare: f32,
+    /// How far the edge runs on from the liquid's middle, to the nearer end.
+    pub room: f32,
+    /// As [`Pose::bond`], [`Pose::parted`], [`Pose::foot`] and
+    /// [`Pose::lean`], and the card's middle along the edge.
+    pub bond: f32,
+    pub parted: f32,
+    pub foot: f32,
+    pub lean: f32,
+    pub head: f32,
+    /// How blunt the drops' tips are, as [`config::Liquid::roundness`].
+    pub blunt: f32,
 }
 
-/// How short of the edge and the card a neck's ends stop.
-pub(crate) const SHORT: f32 = 0.25;
+/// How much of the card's straight side the drop on it may take up: over a
+/// wider gap, the bridge and its drops are longer than wide.
+const FOOTING: f32 = 0.85;
 
-/// A card pulled `det` of the way to where it leaves its edge, `attach` of
-/// it still the edge's, as [`draw`] has them: how far the edge swells toward
-/// it, and how far out of the edge its side there is, from `into` the edge to
-/// no further than `own`, the card's own side, both out of the edge.
-pub(crate) fn peel(det: f32, into: f32, own: f32, thickness: f32, attach: f32) -> (f32, f32) {
-    let pulled = (det / BREAKS).min(1.0);
-    let k = 0.7 * pulled;
-    let sag = SAG * thickness * 4.0 * k * (1.0 - k) * (1.0 - 0.5 * k) * attach;
-    let side = mix(-into, sag + HOLD, smoothstep(0.2, 1.0, pulled)).min(own);
-    (sag, side)
+/// How much of the way between the circles' middles the bridge keeps at its
+/// thinnest, as wide as the card.
+const WAIST: f32 = 0.25;
+
+/// How much rounder than its own the card's corners at the edge become as it
+/// is drawn off, for each pixel of the gap, and at the most: liquid on its way
+/// into a bridge has no sharp shoulders.
+const SHOULDERS: (f32, f32) = (0.25, 16.0);
+/// How far past flat a card whose shape swells may be pressed in, as a share of
+/// its shorter side.
+const HOLLOW: f32 = 0.03;
+
+impl Span {
+    /// Where the circles on either side of the liquid are, rolling in from
+    /// the card's sides: at a bond of 1 each is the concave corner between
+    /// the edge and the card's side, then it rolls round the card's corner
+    /// and in under the card, as wide as the gap there, until the two meet.
+    /// None where there is nothing to join, or a drop too low to show.
+    pub fn meniscus(&self) -> Option<Meniscus> {
+        let liquid = if self.bond >= 0.0 {
+            self.bridge()
+        } else {
+            self.drops()
+        }?;
+        // Circles of no size bound nothing, and the distance divides by them:
+        // with the card's side still in its edge and no room beside it, as on
+        // a bar no longer than the card, or with no gap for a drop to stand
+        // in, as under a card stretched as it springs back beside its edge.
+        let sized = liquid.radii.x.min(liquid.radii.y).min(liquid.spread);
+        (sized > 0.0 && liquid.rise > 0.0).then_some(liquid)
+    }
+
+    /// How far from its middle the circles are as the bridge parts, where they
+    /// are as wide as `half` of the gap: as far as that, or where the card is
+    /// too short for that, as far as it has room for.
+    fn pinched(&self, half: f32) -> f32 {
+        half.min(FOOTING * (self.half - self.round)).max(1.0)
+    }
+
+    /// How far it leans with the circles `spread` from its middle: only while
+    /// they are under the card's straight side, since a leaning circle
+    /// touches no corner.
+    fn leaning(&self, spread: f32) -> f32 {
+        let k = self.half - self.round;
+        self.lean * smoothstep(k, 0.6 * k, spread)
+    }
+
+    fn bridge(&self) -> Option<Meniscus> {
+        let (k, m) = (self.half - self.round, self.gap + self.round);
+        let bond = self.bond.min(1.0);
+        let full = (self.half + self.flare).min(self.room);
+        let pinched = self.pinched(self.gap / 2.0);
+        let spread = mix(pinched.min(full), full, bond);
+        let beside = spread - self.half;
+        // How much narrower than a circle, which fades as it widens, and the
+        // widest that leaves a bridge between the two: where the liquid
+        // hardly spreads, a short card's would meet long before it parts.
+        let narrow = mix((pinched / (self.gap / 2.0).max(1.0)).min(1.0), 1.0, bond);
+        let widest = spread * (1.0 - WAIST * bond);
+        let (radii, turn) = if spread <= k {
+            // Under the card's straight side.
+            if self.gap <= 0.0 {
+                return None;
+            }
+            let b = self.gap / 2.0;
+            (Point::new((narrow * b).min(widest), b), 1.0)
+        } else if beside >= m {
+            (Point::new(beside, beside), 0.0)
+        } else {
+            // Round its corner, which a circle touches where this says, and
+            // an ellipse where it finds it.
+            let circle =
+                ((spread - k).powi(2) + m * m - self.round.powi(2)) / (2.0 * (m + self.round));
+            let a = (narrow * circle).min(widest).max(beside);
+            if a > 0.9999 * circle {
+                let turn = (m - circle) / (circle + self.round).max(1e-3);
+                (Point::new(circle, circle), turn)
+            } else if a < beside + 1e-3 {
+                (Point::new(a, m), 0.0)
+            } else {
+                let (b, turn) = self.touch(spread, a);
+                (Point::new(a, b), turn)
+            }
+        };
+        let lean = self.leaning(spread);
+        Some(Meniscus {
+            foot: self.head - lean * self.gap.max(0.0),
+            head: self.head,
+            lean,
+            // One in the edge still has no way to lean over.
+            rise: self.gap.max(1.0),
+            spread,
+            radii,
+            turn,
+            tip: None,
+        })
+    }
+
+    /// The ellipse `a` wide either side of `spread` that touches the edge and
+    /// the card's corner: how high its middle is, and how steeply it faces
+    /// the corner. From the corner's side to under it, the height at which an
+    /// ellipse through that point touches the edge falls behind the one whose
+    /// slope there is the corner's, and the two meet once.
+    fn touch(&self, spread: f32, a: f32) -> (f32, f32) {
+        let (k, m) = (self.half - self.round, self.gap + self.round);
+        let at = |t: f32| {
+            let across = (spread - k - self.round * t.cos()) / a;
+            let flat = (1.0 - across * across).max(0.0).sqrt();
+            let through = (m - self.round * t.sin()) / (1.0 + flat);
+            (through, a * flat / (across * t.tan()).max(1e-6))
+        };
+        let (mut lo, mut hi) = (0.0, std::f32::consts::FRAC_PI_2);
+        for _ in 0..24 {
+            let t = (lo + hi) / 2.0;
+            let (through, sloped) = at(t);
+            if sloped > through {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        (at(lo).0, lo.sin())
+    }
+
+    /// The bridge parted: what it leaves on either side, two drops that sink
+    /// back and spread, whose tips surface tension rounds.
+    fn drops(&self) -> Option<Meniscus> {
+        let back = -self.bond;
+        let half = self.parted.min(self.gap / 2.0);
+        let pinched = self.pinched(half).min(self.room).max(1.0);
+        // As much longer than wide as the bridge was, and round once they are
+        // low. Seen so much shorter, its sides are circles.
+        let long = mix((half / pinched).max(1.0), 1.0, back);
+        let foot = (pinched * (1.0 + 0.5 * back))
+            .min(self.half - self.round)
+            .min(self.room)
+            .max(1.0);
+        let tip = BLUNT * self.blunt * pinched * back * (2.0 - back);
+        // The circles touch the edge at the drop's foot, and are as steep at
+        // its tip as it is high for its width there: all of a quarter as it
+        // parts, and less at once, so that no thread stays.
+        let spread = foot.hypot(tip);
+        let across = spread - tip;
+        let steep = (1.0 - back).powi(2);
+        if steep * across * long < 0.1 {
+            return None;
+        }
+        let side = across * (1.0 + steep * steep) / (2.0 * steep);
+        let lean = self.leaning(pinched);
+        Some(Meniscus {
+            foot: self.foot + (self.lean - lean) * 2.0 * half,
+            head: self.head,
+            lean: lean * (1.0 - back),
+            rise: self.gap,
+            spread,
+            radii: Point::new(side, side * long),
+            turn: 0.0,
+            tip: Some(tip),
+        })
+    }
 }
-
-/// Vitreus's Desk pulled off its frame, in pixels at a `thickness` of 1:
-/// the frame swells toward it by up to `SAG` times 0.77, 0.6 of the way to
-/// the break, and the drop the break leaves is `STRAY` round. `HOLD` is how
-/// far past the swelling the card's side comes out as the neck breaks.
-const SAG: f32 = 24.0;
-pub(crate) const STRAY: f32 = 10.0;
-const HOLD: f32 = 8.0;
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
+
+// ── Drawing a card ───────────────────────────────────────────────────────────
 
 /// The radii of a card off the edge: the corners at the edge, hidden in it
 /// while the card hangs, round like the ones across from them.
@@ -185,14 +358,12 @@ fn free(side: Side, radii: [f32; 4]) -> [f32; 4] {
     free
 }
 
-/// The card, the neck of goo that joins it to its edge while it is pulled
-/// off and the drop it leaves as it breaks, the edge with its kick and
-/// waves, and the grip, in the bar's colour and melted into the edge, so
-/// that they read as one liquid, with the body of `bar`, the bar's edge,
-/// where it has one. Early in its opening the card is narrow along the edge
-/// and reaches out like a drop leaving it, as pleama-rs's cards do; pulled
-/// off, it peels out of the edge, which swells toward it, and the neck
-/// carries the join until it parts.
+/// The card, the liquid that joins it to its edge while it is pulled off and
+/// the drops it leaves as it parts, the edge with its kick and waves, and
+/// the grip, in the bar's colour and as one shape with the edge, with the
+/// body of `bar`, the bar's edge, where it has one. Early in its opening the
+/// card is narrow along the edge and reaches out like a drop leaving it, as
+/// pleama-rs's cards do.
 pub fn draw(
     scene: &mut Scene,
     edge: &Edge,
@@ -252,49 +423,54 @@ pub fn add(
         edge,
         b,
         g,
-        det,
         into,
-        l,
         ends,
         straight,
         run,
         curve,
         shown,
         joined,
-        sag,
-        own_near,
         near,
         far,
-        pulled,
         card_box,
         island,
     } = laid(edge, look, card);
     let edge = &edge;
-    // Forming again, the neck grows out of both, its ends reaching them until
-    // it has its thickness, so that it never shows in the air first. Broken,
-    // it leaves Vitreus's stray drop on the edge where it hung, rather than
-    // following the card, a round one partly sunk in it.
-    let ring = look.ring(l, g.min(1.0));
-    let neck = if joined && det > 0.001 {
-        Some(Bridge::neck((card.along, near), ring, det, card.neck))
-    } else {
-        card.collapse.filter(|_| shown).map(|c| {
-            let r = STRAY * c.left;
-            Bridge {
-                from: (c.along, 0.7 * r),
-                to: (c.along, 0.7 * r),
-                radius: r,
-                blend: 7.0 * (r / 3.0).min(1.0),
-                short: 0.0,
+    // Into a corner, where two shapes make up the card, it stops giving.
+    let give = {
+        let gives = card.gives(&own);
+        // What swells springs back no further than a little past flat: pressed
+        // in as far as it was drawn out, its round sides would be hollow.
+        let drawn = match card.drawn < 0.0 && look.form.rounds().1 > 0.0 {
+            true => {
+                let most = HOLLOW * card.size.0.min(card.size.1);
+                -most * (-card.drawn / most).tanh()
             }
-        })
+            false => card.drawn,
+        };
+        let g = Give {
+            form: look.form,
+            drawn: if card.drawn_by == own.side || !joined {
+                drawn * gives
+            } else {
+                0.0
+            },
+            swing: card.swing * gives,
+            sag: card.sag * gives,
+            inset: 0.0,
+        };
+        (g.most() > 0.02 && island <= 0.0).then_some(g)
     };
-    // The edge kicked as the neck breaks or joins shows only as it springs
-    // out. The bar's island has nothing between it and the bar to kick or
+    let card_box = match &give {
+        Some(g) => card_box.fuller(edge.side, g),
+        None => card_box,
+    };
+    // The edge kicked as the bridge breaks or joins, or as the card docks,
+    // shows only as it springs out. The bar's island has nothing between it and the bar to kick or
     // set waves running.
-    let height = (sag + card.bounce).max(0.0) * (1.0 - island);
+    let height = card.bounce.max(0.0) * (1.0 - island);
     let bulge = (shown && height > 0.05).then_some(Bulge {
-        center: card.collapse.map_or(card.along, |c| c.along),
+        center: card.foot,
         height,
     });
     let wave = (card.ripple.filter(|_| island < 1.0))
@@ -311,11 +487,32 @@ pub fn add(
         card.corners
     };
     // The card's own corners at the edge, no wider than the straight edge
-    // reaches past its sides; the neck brings its own blend. Toward a
-    // corner, the edge across cuts off what would curve into nothing.
+    // reaches past its sides. Toward a corner, the edge across cuts off what
+    // would curve into nothing.
     let room = |end: f32, corner: Option<Edge>| corner.map_or(end.max(0.0), |_| f32::INFINITY);
     let space = room(ends.0 - straight.0, corners[0]).min(room(straight.1 - ends.1, corners[1]));
-    let blend = (curve * (1.0 - smoothstep(-into, 0.0, near))).min(space);
+    // Come away from its edge, the card is joined to it by the liquid across
+    // the gap instead, which starts out as those same corners. They reach
+    // further as the gap opens, as liquid does that is drawn out.
+    let pull = (card.across - card.depth(own.side) / 2.0).max(0.0) * (1.0 - island);
+    let gap = card_box.across.0;
+    let liquid = (shown && pull > 0.01).then(|| Span {
+        half: (ends.1 - ends.0) / 2.0,
+        round: card_box.radii[hang::near(edge.side)[0]]
+            .max(card_box.radii[hang::near(edge.side)[1]]),
+        gap,
+        flare: flare(curve, pull, &look.liquid).min(space),
+        room: room(card.foot - straight.0, corners[0])
+            .min(room(straight.1 - card.foot, corners[1])),
+        bond: card.bond,
+        parted: card.parted,
+        foot: card.foot,
+        lean: card.lean,
+        head: card.along,
+        blunt: look.liquid.roundness,
+    });
+    let liquid = liquid.and_then(|s| s.meniscus());
+    let blend = if pull > 0.01 { 0.0 } else { curve.min(space) };
     // Liquid takes each edge as straight up to where its straight part
     // ends, which leaves out the frame's body round the curve between two
     // edges: the card would melt toward the ends of the edges there, and
@@ -332,7 +529,15 @@ pub fn add(
         .filter(|_| joined)
         .filter_map(|end| {
             let c = corners[end]?;
-            join(&c, edge, &card_box, card, look, into, cornered[end])
+            join(
+                &c,
+                edge,
+                &card_box,
+                card,
+                look,
+                (into, curve),
+                cornered[end],
+            )
         })
         .collect();
 
@@ -390,24 +595,33 @@ pub fn add(
         let shore = EdgeLiquid {
             edge,
             inset,
-            blend: blend + inset * smoothstep(0.0, 1.0, space),
+            blend: match pull > 0.01 {
+                true => 0.0,
+                false => blend + inset * smoothstep(0.0, 1.0, space),
+            },
             straight: (extent[0], extent[1]),
-            wave,
-            bulge,
+            // What they cast is cast apart, below.
+            wave: wave.filter(|_| pass != Pass::Shadow),
+            bulge: bulge.filter(|_| pass != Pass::Shadow),
             corners: card.corners,
             deep,
+            give,
         };
         if joined {
-            // One liquid: the card, its neck, and the edge.
-            let reach = shore.reach(Some(&card_box), neck.as_ref());
-            shapes.push(Box::new(shore.liquid(&card_box, neck, reach, color)));
+            // One shape: the card, the edge, and the liquid between them, as a
+            // bridge or as the two drops it parts into.
+            let reach = shore.reach(Some(&card_box), liquid.as_ref());
+            shapes.push(Box::new(shore.liquid(&card_box, liquid, reach, color)));
             // And with each edge across a corner it is near.
             for j in &joins {
                 let s = j.edge.straight;
                 let shore = EdgeLiquid {
                     edge: &j.edge,
                     inset,
-                    blend: curve + inset,
+                    blend: match j.liquid {
+                        Some(_) => 0.0,
+                        None => curve + inset,
+                    },
                     straight: match (j.cornered, j.corners) {
                         (true, [Some(own), _]) => (own.edge, s.1),
                         (true, [_, Some(own)]) => (s.0, own.edge),
@@ -417,9 +631,10 @@ pub fn add(
                     bulge: None,
                     corners: j.corners,
                     deep,
+                    give: None,
                 };
-                let reach = shore.reach(Some(&j.card), j.neck.as_ref());
-                shapes.push(Box::new(shore.liquid(&j.card, j.neck, reach, color)));
+                let reach = shore.reach(Some(&j.card), j.liquid.as_ref());
+                shapes.push(Box::new(shore.liquid(&j.card, j.liquid, reach, color)));
             }
             if fill {
                 for (end, (&reaches, c)) in cornered.iter().zip(corners).enumerate() {
@@ -432,16 +647,19 @@ pub fn add(
             // The card on its own, round on every side, and the edge
             // only where it moves.
             if shown {
-                shapes.push(Box::new(card_box.rounded(edge, inset, color)));
+                match give {
+                    Some(g) => shapes.push(Box::new(card_box.soft(
+                        edge,
+                        card.drawn_by,
+                        inset,
+                        g,
+                        color,
+                    ))),
+                    None => shapes.push(Box::new(card_box.rounded(edge, inset, color))),
+                }
             }
-            if wave.is_some() || bulge.is_some() || neck.is_some() {
-                let sunk = Blob {
-                    along: (card.along, card.along),
-                    across: (-into, -into),
-                    radii: [0.0; 4],
-                };
-                let reach = shore.reach(None, neck.as_ref());
-                shapes.push(Box::new(shore.liquid(&sunk, neck, reach, color)));
+            if let Some(moving) = shore.alone((card.along, -into), color) {
+                shapes.push(Box::new(moving));
             }
         }
     };
@@ -454,9 +672,33 @@ pub fn add(
         }
         let mut cast = Vec::new();
         layer(Pass::Shadow, color, &mut cast);
-        let beyond = edge.beyond();
-        (layers.shadows).extend(cast.into_iter().map(|shape| {
-            Box::new(shape.shadow(offset, softness, color).clip(beyond)) as Box<dyn Shape>
+        // Off its edge, the card's shadow fades out toward it: the liquid
+        // runs out along the edge, and its shade there would lie over the
+        // bar's own, or beside a frame that casts none, and go at once with
+        // the last of the drop.
+        let off = |gap: f32| softness * smoothstep(0.0, softness, gap);
+        let own = edge.beyond(off(pull));
+        let windows = std::iter::once(own).chain(joins.iter().map(|j| match j.liquid {
+            Some(_) => own.within(j.edge.beyond(off(j.card.across.0))),
+            None => own,
+        }));
+        (layers.shadows).extend(cast.into_iter().zip(windows).map(|(shape, window)| {
+            Box::new(shape.shadow(offset, softness, color).clip(window)) as Box<dyn Shape>
+        }));
+        let moving = EdgeLiquid {
+            edge,
+            inset: 0.0,
+            blend: 0.0,
+            straight: (extent[0], extent[1]),
+            wave,
+            bulge,
+            corners: card.corners,
+            deep: 0.0,
+            give: None,
+        };
+        (layers.shadows).extend(moving.alone((card.along, -into), color).map(|shape| {
+            let window = edge.beyond(softness);
+            Box::new(shape.shadow(offset, softness, color).clip(window)) as Box<dyn Shape>
         }));
     }
     if b > 0.0 {
@@ -465,12 +707,10 @@ pub fn add(
     layer(Pass::Fill, t.surface, &mut layers.fills);
 
     // The grip, along the middle of the card's top as it shows, out of
-    // the edge it hangs from, once it is open. Pulled off the edge, it is
-    // on the card's own top, where the hand holds it, rather than on the
-    // side stretched back to the edge.
+    // the edge it hangs from, once it is open.
     let fade = smoothstep(0.7, 1.0, g) * card.handle;
     if fade > 0.0 {
-        let top = mix(near, own_near, smoothstep(0.0, 0.2, pulled)).max(0.0);
+        let top = near.max(0.0);
         // Letting go, the island hangs from the bar's edge, and its top is
         // still where the island's was as far as it is one.
         let back = match island < 1.0 {
@@ -479,7 +719,13 @@ pub fn add(
         };
         let top = mix(top, back, island);
         let [p0, p1] = edge.rect((ends.0, top), (ends.1, far));
-        let (x, y) = ((p0.x + p1.x) / 2.0, p0.y + GRIP_IN);
+        // It moves with the middle of the side it is at.
+        let drawn = give.map_or(0.0, |g| match (card.drawn_by, g.form.lifts()) {
+            (Side::Below, (near, _)) => -near * g.drawn,
+            (Side::Above, (_, far)) => far * g.drawn,
+            _ => 0.0,
+        });
+        let (x, y) = ((p0.x + p1.x) / 2.0, p0.y + GRIP_IN + drawn);
         let scene = &mut layers.marks;
         scene.push(RoundedRect {
             p0: Point::new(x - GRIP.0 / 2.0, y - GRIP.1 / 2.0),
@@ -500,6 +746,8 @@ enum Pass {
     Shadow,
 }
 
+// ── Laying a card out ────────────────────────────────────────────────────────
+
 /// What a card's shape is worked out from at one moment: the edge it is
 /// drawn from, its corners and line, how far it has grown and come off its
 /// edge, and its box along and across that edge, which [`add`] draws and
@@ -510,9 +758,7 @@ struct Laid {
     edge: Edge,
     b: f32,
     g: f32,
-    det: f32,
     into: f32,
-    l: f32,
     ends: (f32, f32),
     straight: (f32, f32),
     /// As `straight`, on the bar's edge, as far as the card stretches the
@@ -521,12 +767,11 @@ struct Laid {
     /// The radius of its concave corners at its edge as it grows.
     curve: f32,
     shown: bool,
+    /// Whether it is one shape with its edge: hanging from it, or with any
+    /// liquid between the two.
     joined: bool,
-    sag: f32,
-    own_near: f32,
     near: f32,
     far: f32,
-    pulled: f32,
     card_box: Blob,
     /// How far it is the bar's island, as [`Pose::island`] has it, where
     /// its edge is a bar's, and 0 elsewhere.
@@ -536,9 +781,13 @@ struct Laid {
 /// The card's box on the monitor as it is drawn now, out of `edge` as far
 /// as it has grown, rather than its box at rest: what hangs beside it, as
 /// the sound's indicator does beside the power menu, moves with it as it
-/// opens and folds.
+/// opens and folds. Pulled a little off the edge, it still reaches back to it,
+/// with the liquid between the two, as long as that is as wide as the card.
 pub(crate) fn drawn_box(edge: &Edge, look: &Look, card: &Pose) -> [Point; 2] {
-    let laid = laid(edge, look, card);
+    let mut laid = laid(edge, look, card);
+    let near = &mut laid.card_box.across.0;
+    let filled = smoothstep(0.6, 1.0, card.bond);
+    *near = mix(*near, near.min(-laid.into), filled);
     laid.card_box.rect(&laid.edge)
 }
 
@@ -693,32 +942,21 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     let shown = g >= 0.002 || k > 0.0;
     // Floating, the island hangs from nothing to be joined to.
     let floats = whole.is_some_and(|s| s.hangs.is_none());
-    let joined = shown && card.joined && det < 0.995 && !floats;
-    // Pulled off its edge, it is the edge's as Vitreus's Desk is its
-    // frame's: its side at the edge stays in the edge and peels out of it,
-    // the card stretching to it, and the edge swells toward it, Vitreus's
-    // way, of which its break is 0.7. A short neck of goo joins the swelling
-    // to the side, which comes out no further than `HOLD` past the swelling,
-    // so that the neck is all there is of the join, thinning as it
-    // stretches. The side stays in the edge for the first fifth of the pull,
-    // the card stretching with its corners curving into the edge, and the
-    // curves flatten as the side rises to the edge's line: a curve that
-    // bridged the two once apart would leave them about as far apart as it
-    // bridges, all along the card, where the distance runs flat and blurs.
-    // Broken, the edge springs back and the side follows the card, as the
-    // drop the neck left shrinks away.
-    let attach = if card.joined && det < 0.995 {
-        card.neck
-    } else {
-        card.collapse.map_or(0.0, |c| c.left)
-    };
-    let pulled = (det / BREAKS).min(1.0);
+    let joined = shown && card.bond > -0.999 && !floats;
+    // Come away from its edge, its side there rises out of it over the first
+    // pixels of the way, inside the liquid, which fills the gap. Let go of, it
+    // grows and folds about its own middle.
     let own_near = card.across - a / 2.0 * g;
-    let (sag, peeled) = peel(det, into, own_near, look.thickness, attach);
     let off = smoothstep(0.0, 8.0, over);
-    let own = (1.0 - attach * (1.0 - pulled)).max(off);
+    let own = (det / BREAKS)
+        .min(1.0)
+        .max((-card.bond).clamp(0.0, 1.0))
+        .max(off);
+    let pull = card.across - a / 2.0;
+    let risen = mix(-into, pull, smoothstep(0.0, into, pull));
+    let held_near = -into + (risen + into) * g.min(1.0);
     let hang_far = -into + (card.across + a / 2.0 + into) * g + card.landing.max(0.0);
-    let near = mix(peeled, own_near, (1.0 - attach).max(off));
+    let near = mix(held_near, own_near, own);
     let far = mix(hang_far, card.across + a / 2.0 * g, own);
     // Out of what the island hangs from, as far as the bar is deep below it
     // at its start, so that at its start it is the bar, and as deep as the
@@ -734,7 +972,7 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     // Across from what it hangs from, which lies `from` behind the bar's
     // edge once it is wholly the island.
     let by = whole.map_or(0.0, |_| from);
-    let (own_near, near, far) = (own_near + by, near + by, far + by);
+    let (near, far) = (near + by, far + by);
     // Squashed and stretched about its middle while free, and while it
     // hangs, about its side in the edge, which stays there, its far side
     // moving as far as before: lifted out of the edge, the side would bare
@@ -753,6 +991,14 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
         anchor + (far - anchor) * squash,
     );
     let line_far = (to_far - by).clamp(0.0, b);
+    if island.is_none() {
+        let room = (length.min(to_far - from_near) / 3.0).max(0.0);
+        let more =
+            (SHOULDERS.0 * from_near).clamp(0.0, SHOULDERS.1) * smoothstep(-1.0, 0.0, card.bond);
+        for i in hang::near(side) {
+            radii[i] = (radii[i] + more).min(room.max(radii[i]));
+        }
+    }
     let card_box = Blob {
         along: ends,
         across: (from_near - b * (1.0 - k), to_far + line_far),
@@ -762,25 +1008,21 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
         edge: hung,
         b,
         g,
-        det,
         into,
-        // The neck's width follows what the card holds.
-        l: card.length(side),
         ends,
         straight,
         run,
         curve,
         shown,
         joined,
-        sag,
-        own_near,
         near,
         far,
-        pulled,
         card_box,
         island: k,
     }
 }
+
+// ── The frame and the bar ────────────────────────────────────────────────────
 
 /// The square of the curve the frame turns in between `edge` and `c` across
 /// its `end`, 0 at its start: as far along `edge` from `c` as the curve's
@@ -945,8 +1187,9 @@ fn bar_body(
         blend,
         wave: None,
         bulge: None,
-        neck: None,
+        meniscus: None,
         extent: Liquid::ENDLESS,
+        give: None,
         bounds: edge.clip(bounds),
         color,
     }
@@ -987,14 +1230,17 @@ fn bar_curves(edge: &Edge, s: &Bar, body: &Body, border: f32) -> Vec<Fillet> {
         .collect()
 }
 
+// ── The edges across its corners ─────────────────────────────────────────────
+
 /// The card's join to an edge across a corner of the one it hangs from,
-/// as one more liquid: the card melted into that edge where it is near, and
-/// further off, on a neck from it, which thins away as the card goes out of
-/// its reach. The union with the card's own liquid melts it into both.
+/// as one more shape: the card melted into that edge where it lies against
+/// it, and further off, joined to it by the same liquid as to its own, which
+/// reaches for a card in a hand. The union with the card's own liquid melts
+/// it into both.
 struct Join {
     edge: Edge,
     card: Blob,
-    neck: Option<Bridge>,
+    liquid: Option<Meniscus>,
     /// Toward the card's own edge, which hides what reaches past it.
     corners: [Option<Edge>; 2],
     /// The card reaches into the corner, where the edge runs on straight to
@@ -1010,7 +1256,7 @@ fn join(
     card_box: &Blob,
     card: &Pose,
     look: &Look,
-    into: f32,
+    (into, curve): (f32, f32),
     cornered: bool,
 ) -> Option<Join> {
     // The card along and across `c`, into its own edge as far as it reaches
@@ -1035,18 +1281,29 @@ fn join(
     if det >= 0.995 {
         return None;
     }
-    // Against it, its box runs on into it, which hides its corners there.
-    // Further off, it reaches only for a hand that holds the card.
-    let reach = card.reaching;
-    if reach < 0.001 && gap >= 12.0 {
+    // It reaches only for a hand that holds the card, so that none comes to
+    // rest with liquid stretched to it, and wets it whole where it is near.
+    let bond = -1.0 + card.reaching * (1.0 + nearing(det, look.thickness));
+    let bond = wet(bond, gap, card.reaching);
+    if bond <= -0.999 {
         return None;
     }
-    let near = mix(gap, -into, smoothstep(12.0, 2.0, gap));
-    let ring = look.ring(card.length(c.side), card.grow.clamp(0.0, 1.0));
-    // Gone by the time the card leaves its reach, rather than breaking.
-    let fade = 1.0 - smoothstep(0.95, 0.995, det);
-    let neck = (det > 0.001 && reach > 0.001)
-        .then(|| Bridge::neck((m_along, near), ring, det, fade * reach));
+    // Against it, its box runs on into it, which hides its corners there.
+    let near = mix(gap, -into, smoothstep(2.0, 0.0, gap));
+    let liquid = (gap > 0.01).then(|| Span {
+        half: (along.1 - along.0) / 2.0,
+        round: card_box.radii.iter().fold(0.0, |m: f32, &r| m.max(r)),
+        gap: near,
+        flare: flare(curve, gap, &look.liquid),
+        room: f32::INFINITY,
+        bond,
+        parted: f32::INFINITY,
+        foot: m_along,
+        lean: 0.0,
+        head: m_along,
+        blunt: look.liquid.roundness,
+    });
+    let liquid = liquid.and_then(|s| s.meniscus());
     let toward = if edge.edge < (c.straight.0 + c.straight.1) / 2.0 {
         [Some(*edge), None]
     } else {
@@ -1059,37 +1316,13 @@ fn join(
             across: (near, out),
             radii: card_box.radii,
         },
-        neck,
+        liquid,
         corners: toward,
         cornered,
     })
 }
 
-/// The neck between the edge and a card pulled off it, along and across.
-#[derive(Clone, Copy)]
-struct Bridge {
-    from: (f32, f32),
-    to: (f32, f32),
-    radius: f32,
-    blend: f32,
-    short: f32,
-}
-
-impl Bridge {
-    /// From the edge out to the card's near side, `(along, near)`, as
-    /// [`goo`] has a neck `det` of the way to where it breaks, `formed` of
-    /// the way to its thickness.
-    fn neck((along, near): (f32, f32), ring: f32, det: f32, formed: f32) -> Self {
-        let (radius, blend) = goo(ring, det);
-        Bridge {
-            from: (along, -2.0),
-            to: (along, near + 2.0),
-            radius: radius * formed,
-            blend: blend * formed,
-            short: SHORT * formed,
-        }
-    }
-}
+// ── Shapes ───────────────────────────────────────────────────────────────────
 
 /// A box by its extent along the edge and across it, with its corner radii
 /// in the monitor's order.
@@ -1118,6 +1351,47 @@ impl Blob {
 
     fn rect(&self, edge: &Edge) -> [Point; 2] {
         edge.rect((self.along.0, self.across.0), (self.along.1, self.across.1))
+    }
+
+    /// Its corners as round as `give` swells it, and no rounder: what it holds
+    /// reaches into them as far as they are off what it swells by.
+    fn fuller(&self, side: Side, give: &Give) -> Self {
+        let (near, far) = give.form.rounds();
+        let by = give.drawn.max(0.0) + give.swing.abs() + give.sag.abs();
+        let half = (self.along.1 - self.along.0).min(self.across.1 - self.across.0) / 2.0;
+        let mut radii = self.radii;
+        for (corners, rounds) in [(hang::near(side), near), (hang::far(side), far)] {
+            for i in corners {
+                radii[i] = radii[i].max((radii[i] + rounds * by).min(half));
+            }
+        }
+        Self { radii, ..*self }
+    }
+
+    /// Free of its edge and giving, last drawn out by the edge on `by`: the box
+    /// alone, as if its edge were out of reach.
+    fn soft(&self, edge: &Edge, by: Side, inset: f32, give: Give, color: Rgba) -> Liquid {
+        let blob = self.inset(inset);
+        let [p0, p1] = blob.rect(edge);
+        let room = give.most() + 2.0;
+        Liquid {
+            p0,
+            p1,
+            radii: blob.radii,
+            normal: Edge { side: by, ..*edge }.edge().0,
+            offset: -1e6,
+            blend: 0.0,
+            wave: None,
+            bulge: None,
+            meniscus: None,
+            extent: Liquid::ENDLESS,
+            give: Some(Give { inset, ..give }),
+            bounds: [
+                Point::new(p0.x - room, p0.y - room),
+                Point::new(p1.x + room, p1.y + room),
+            ],
+            color,
+        }
     }
 
     fn rounded(&self, edge: &Edge, inset: f32, color: Rgba) -> RoundedRect {
@@ -1157,24 +1431,24 @@ struct EdgeLiquid<'a> {
     /// at a scale such as 1.35, and down the frame's side beside a card in
     /// its corner at 1.25 on a monitor at scale 2.
     deep: f32,
+    give: Option<Give>,
 }
 
 impl EdgeLiquid<'_> {
-    /// What the liquid covers, along the edge and out from it: the
-    /// card, the waves and the bulge, so that the CPU never works through
-    /// the empty rest of the monitor.
-    fn reach(&self, card: Option<&Blob>, neck: Option<&Bridge>) -> ((f32, f32), f32) {
+    /// What the liquid covers, along the edge and out from it: the card, the
+    /// liquid between it and the edge, the waves and the bulge, and as far as
+    /// the card gives, so that the CPU never works through the empty rest of
+    /// the monitor.
+    fn reach(&self, card: Option<&Blob>, liquid: Option<&Meniscus>) -> ((f32, f32), f32) {
         let (mut lo, mut hi, mut out) = (f32::INFINITY, f32::NEG_INFINITY, 2.0f32);
         if let Some(c) = card {
             lo = lo.min(c.along.0);
             hi = hi.max(c.along.1);
             out = out.max(c.across.1);
         }
-        if let Some(n) = neck {
-            let r = n.radius;
-            lo = lo.min(n.from.0.min(n.to.0) - r);
-            hi = hi.max(n.from.0.max(n.to.0) + r);
-            out = out.max(n.to.1);
+        if let Some(m) = liquid {
+            lo = lo.min(m.foot.min(m.head) - m.spread);
+            hi = hi.max(m.foot.max(m.head) + m.spread);
         }
         // A crest on the bulge rises as high as the two together.
         let mut rise = 0.0;
@@ -1182,7 +1456,8 @@ impl EdgeLiquid<'_> {
             let r = w.reach + 3.0 * Wave::WIDTH;
             lo = lo.min(w.center - r);
             hi = hi.max(w.center + r);
-            rise += w.amplitude.max(0.0);
+            // Starting out, the two crests are one, twice as high.
+            rise += 2.0 * w.amplitude.max(0.0);
         }
         if let Some(b) = self.bulge {
             let r = 3.0 * Bulge::SPREAD;
@@ -1191,60 +1466,39 @@ impl EdgeLiquid<'_> {
             rise += b.height.max(0.0);
         }
         out = out.max(rise);
-        let pad = self.blend + 2.0;
+        let pad = self.blend + 2.0 + self.give.map_or(0.0, |g| g.most());
         ((lo - pad, hi + pad), out + pad)
     }
 
-    /// How much nearer the edge the fill brings what is `gap` from it, which
-    /// the round union joins to it with `radius`. Across a gap between the
-    /// card and the edge, the round union joins the two once the gap is at
-    /// most (2 - √2) times its radius, and the fill's, moved in by the inset
-    /// with its radius grown by as much, only at √2 times the inset less: in
-    /// between, the line would bridge the gap as a band the fill doesn't
-    /// cover. Brought nearer the edge by that much, and a pixel for the
-    /// line's antialiasing, which shows its bridge from √2 / 2 pixels wider,
-    /// as the line comes to join them, the fill joins them too. A card in
-    /// its edge or against it has no gap to bridge.
-    fn nearer(&self, radius: f32, gap: f32) -> f32 {
-        let bridged = smoothstep(BRIDGE * radius + 3.0, BRIDGE * radius + 0.75, gap)
-            * smoothstep(0.0, 2.0, gap);
-        (std::f32::consts::SQRT_2 * self.inset + 1.0) * bridged
+    /// The edge on its own, where it moves, for a card that is off it or was
+    /// never out of it: `sunk` is a point deep in it. The card's give is no
+    /// part of it: its waves would bend with a card far from them, about a
+    /// point rather than a box, which breaks them in two there.
+    fn alone(&self, sunk: (f32, f32), color: Rgba) -> Option<Liquid> {
+        let sunk = Blob {
+            along: (sunk.0, sunk.0),
+            across: (sunk.1, sunk.1),
+            radii: [0.0; 4],
+        };
+        let still = EdgeLiquid {
+            give: None,
+            ..*self
+        };
+        (self.wave.is_some() || self.bulge.is_some())
+            .then(|| still.liquid(&sunk, None, still.reach(None, None), color))
     }
 
     fn liquid(
         &self,
         card: &Blob,
-        neck: Option<Bridge>,
+        meniscus: Option<Meniscus>,
         (along, out): ((f32, f32), f32),
         color: Rgba,
     ) -> Liquid {
         let f = self.edge;
-        let mut blob = card.inset(self.inset);
-        let nearer = self.nearer(self.blend - self.inset, card.across.0);
-        if self.inset > 0.0 {
-            blob.across.0 -= nearer;
-        }
+        let blob = card.inset(self.inset);
         let [p0, p1] = blob.rect(f);
         let (normal, offset) = f.edge();
-        // The neck's ends join the edge and the card across a gap as the
-        // card's side does, so the fill's are brought nearer them by as
-        // much while they do: a bridge thinner than two borders would show
-        // as all line, round the fill of the tube it joins.
-        let neck = neck.map(|n| {
-            let rise = n.to.1 - n.from.1;
-            let nearer = self.nearer(n.blend, n.short * rise - 2.0 - n.radius);
-            Neck {
-                from: f.at(n.from.0, n.from.1),
-                to: f.at(n.to.0, n.to.1),
-                radius: n.radius - self.inset,
-                blend: n.blend + self.inset,
-                short: if self.inset > 0.0 && rise > 0.0 {
-                    (n.short - nearer / rise).max(0.0)
-                } else {
-                    n.short
-                },
-            }
-        });
         let [lo, hi] = self.corners;
         let along = (
             lo.map_or(along.0, |c| along.0.max(c.edge - self.deep.min(c.overlap))),
@@ -1260,8 +1514,12 @@ impl EdgeLiquid<'_> {
             blend: self.blend,
             wave: self.wave,
             bulge: self.bulge,
-            neck,
+            meniscus: meniscus.map(|m| m.inset(self.inset)),
             extent: [self.straight.0 + self.inset, self.straight.1 - self.inset],
+            give: self.give.map(|g| Give {
+                inset: self.inset,
+                ..g
+            }),
             bounds: f.clip(bounds),
             color,
         }
@@ -1301,11 +1559,200 @@ mod tests {
         assert!(e1.x - e0.x < 0.6 * SIZE.0 && e1.y < o1.y, "{e0:?} {e1:?}");
     }
 
+    /// A card `half` long either side of 0 whose side is `gap` out of an edge
+    /// along the x axis, its corners there 8 round, joined to it as `bond`
+    /// has it.
+    fn over_a_gap(half: f32, gap: f32, bond: f32) -> Span {
+        Span {
+            half,
+            round: 8.0,
+            gap,
+            flare: 8.0 + 0.8 * gap,
+            room: f32::INFINITY,
+            bond,
+            parted: gap / 2.0,
+            foot: 0.0,
+            lean: 0.0,
+            head: 0.0,
+            blunt: 1.0,
+        }
+    }
+
+    /// The shape of `span`'s card, 300 deep, its edge and what joins them.
+    fn shape(span: &Span) -> Liquid {
+        Liquid {
+            p0: Point::new(span.head - span.half, span.gap),
+            p1: Point::new(span.head + span.half, span.gap + 300.0),
+            radii: [span.round; 4],
+            normal: Point::new(0.0, 1.0),
+            offset: 0.0,
+            blend: 0.0,
+            wave: None,
+            bulge: None,
+            meniscus: span.meniscus(),
+            extent: Liquid::ENDLESS,
+            give: None,
+            bounds: [Point::new(-900.0, -50.0), Point::new(900.0, 900.0)],
+            color: Rgba::from_hex(0, 1.0),
+        }
+    }
+
+    /// The farthest the outline between a card and its edge moves from `a` to
+    /// `b`, measured where it was, but for right under a drop's tip, where the
+    /// distance is to the tip rather than to the sides.
+    fn moves(a: &Span, b: &Span) -> f32 {
+        let (one, other) = (shape(a), shape(b));
+        let mut most = 0.0f32;
+        for i in -120..120 {
+            for j in 1..48 {
+                let p = Point::new(
+                    (i as f32 + 0.5) / 120.0 * (a.half + 2.0 * a.gap),
+                    j as f32 / 48.0 * a.gap,
+                );
+                let d = one.distance(p);
+                if d.abs() < 0.5 {
+                    most = most.max((other.distance(p) - d).abs());
+                }
+            }
+        }
+        most
+    }
+
+    /// From docked to parted and drawn back, in steps a tenth as long as a
+    /// frame's at most, the outline flows and never jumps: for a card much
+    /// longer than the gap, and for one shorter than it, whose circles
+    /// stretch, and however far the liquid spreads and round its drops are. A
+    /// step is no more than a hundredth of the way the circles have to go.
+    #[test]
+    fn the_liquid_flows_from_docked_to_parted_without_a_jump() {
+        for (spread, blunt) in [(1.0, 1.0), (0.0, 0.4), (2.0, 2.0)] {
+            for (half, gap) in [
+                (220.0, 90.0),
+                (90.0, 60.0),
+                (90.0, 250.0),
+                (40.0, 120.0),
+                (40.0, 250.0),
+            ] {
+                let at = |k: i32| Span {
+                    flare: 8.0 + SPREADS * spread * gap,
+                    blunt,
+                    ..over_a_gap(half, gap, k as f32 / 200.0)
+                };
+                let mut last = at(200);
+                for k in (-190..200).rev() {
+                    let next = at(k);
+                    let moved = moves(&last, &next);
+                    assert!(
+                        moved < 0.02 * (half + gap),
+                        "{half} {gap}, {spread} {blunt} at {}: {moved}",
+                        next.bond
+                    );
+                    last = next;
+                }
+            }
+        }
+    }
+
+    /// As the two sides of the bridge meet, the two drops are what is there.
+    #[test]
+    fn the_bridge_parts_into_its_own_drops() {
+        for (half, gap) in [
+            (220.0, 90.0),
+            (90.0, 60.0),
+            (90.0, 250.0),
+            (40.0, 120.0),
+            (40.0, 250.0),
+        ] {
+            let moved = moves(&over_a_gap(half, gap, 1e-5), &over_a_gap(half, gap, -1e-5));
+            assert!(moved < 0.1, "{half} {gap}: {moved}");
+        }
+    }
+
+    /// Whatever the card, the gap and the room beside it, in its edge still
+    /// or far out of it, the liquid is circles of a size over a gap, or none.
+    #[test]
+    fn the_liquid_is_circles_of_a_size_or_none() {
+        let mut some = 0;
+        for (half, round) in [(40.0, 0.0), (100.0, 30.0), (220.0, 8.0)] {
+            for gap in [-40.0, -3.0, -0.5, 0.0, 0.3, 5.0, 90.0, 250.0] {
+                for (flare, room) in [(0.0, f32::INFINITY), (8.0, 0.0), (60.0, 5.0), (8.0, 50.0)] {
+                    for k in -10..=10 {
+                        for parted in [0.0, gap / 2.0, f32::INFINITY] {
+                            let span = Span {
+                                half,
+                                round,
+                                flare,
+                                room,
+                                parted,
+                                lean: 0.25,
+                                ..over_a_gap(half, gap, k as f32 / 10.0)
+                            };
+                            let Some(m) = span.meniscus() else {
+                                continue;
+                            };
+                            some += 1;
+                            let sizes = [m.rise, m.spread, m.radii.x, m.radii.y];
+                            assert!(sizes.iter().all(|v| *v > 0.0), "{m:?}");
+                            let rest = [m.foot, m.head, m.lean, m.turn, m.tip.unwrap_or(0.0)];
+                            assert!(sizes.iter().chain(&rest).all(|v| v.is_finite()), "{m:?}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(some > 1000, "{some}");
+    }
+
+    /// Every bridge, round or stretched, touches its edge, and touches the
+    /// card without cutting into it: nothing of the card or the edge is ever
+    /// bare, and no slit is left where the two meet.
+    #[test]
+    fn the_bridge_touches_the_card_and_the_edge_however_wide_it_is() {
+        for (half, gap) in [(220.0, 90.0), (90.0, 250.0), (40.0, 120.0)] {
+            for k in 0..=50 {
+                let span = over_a_gap(half, gap, k as f32 / 50.0);
+                let m = span.meniscus().unwrap();
+                // The point it faces the card with, and how steep it is there.
+                let down = (1.0 - m.turn * m.turn).max(0.0).sqrt();
+                let h = (m.radii.x * down).hypot(m.radii.y * m.turn.min(1.0));
+                let x = m.spread - m.radii.x * m.radii.x * down / h;
+                let y = m.radii.y + m.radii.y * m.radii.y * m.turn.min(1.0) / h;
+                let box_ = Liquid {
+                    meniscus: None,
+                    offset: -500.0,
+                    ..shape(&span)
+                };
+                let off = box_.distance(Point::new(x, y));
+                assert!(off.abs() < 0.05, "{half} {gap} at {}: {off}", span.bond);
+            }
+        }
+    }
+
+    /// Free and giving as it is moved, the card is drawn soft, and the waves
+    /// it left on the bar as they are without it.
+    #[test]
+    fn the_waves_a_free_card_left_run_on_as_it_gives() {
+        let free = Pose {
+            across: 400.0,
+            grow: 1.0,
+            bond: -1.0,
+            swing: 9.0,
+            sag: -7.0,
+            ripple: Some((960.0, 0.12)),
+            ..Pose::hanging(960.0, SIZE, Side::Below)
+        };
+        let melted = crate::testing::melted(&draw_at(&free));
+        let waves = melted.iter().filter(|m| m.wave.is_some());
+        assert!(waves.clone().count() > 0 && waves.clone().all(|m| m.give.is_none()));
+        let card = melted.iter().filter(|m| m.wave.is_none());
+        assert!(card.clone().count() > 0 && card.clone().all(|m| m.give.is_some()));
+    }
+
     #[test]
     fn the_waves_rise_run_apart_and_die_away() {
         let r = Config::default().animation.ripples;
         let at = |share: f32| wave(100.0, share * r.duration, &r).unwrap();
-        let (rising, highest, late) = (at(0.05), at(0.11), at(0.9));
+        let (rising, highest, late) = (at(0.05), at(0.18), at(0.9));
         assert!(rising.amplitude < highest.amplitude);
         assert!(
             (highest.amplitude - r.height).abs() < 0.01 * r.height,
@@ -1314,33 +1761,10 @@ mod tests {
         assert!(late.amplitude < highest.amplitude / 20.0, "{late:?}");
         // Fast at first, more than their share of the way, then slowing,
         // all but 102 out by the end.
-        assert!(highest.reach - 12.0 > 0.11 * 90.0 * 1.4, "{highest:?}");
+        assert!(highest.reach > 0.18 * 102.0 * 1.4, "{highest:?}");
         assert!(late.reach > 100.0 && late.reach < 102.0, "{late:?}");
         assert_eq!(late.center, 100.0);
         assert_eq!(wave(100.0, r.duration, &r), None);
-    }
-
-    #[test]
-    fn the_neck_thins_as_it_stretches_and_hangs_free_before_it_breaks() {
-        let ring = 112.0;
-        let (radius, blend) = goo(ring, 0.0);
-        assert!((radius - 70.0).abs() < 0.1 && blend > 30.0);
-        for i in 0..19 {
-            let (a, b) = (i as f32 / 20.0, (i + 1) as f32 / 20.0);
-            assert!(goo(ring, b).0 < goo(ring, a).0, "at {b}");
-        }
-        // Of a neck `det` of the way to 140 out: how far its end is from
-        // the edge, and the farthest the blend joins across.
-        let gap = |det: f32| {
-            let (radius, blend) = goo(ring, det);
-            (SHORT * (140.0 * det + 4.0) - 2.0 - radius, BRIDGE * blend)
-        };
-        for det in [0.5, 0.8, 0.9] {
-            let (g, joins) = gap(det);
-            assert!(g < joins, "at {det}: {g} {joins}");
-        }
-        let (g, joins) = gap(0.95);
-        assert!(g > joins, "{g} {joins}");
     }
 
     fn draw_at(card: &Pose) -> Scene {
@@ -1831,107 +2255,6 @@ mod tests {
         assert!(bar < whole - 10.0, "{bar} {whole}");
     }
 
-    #[test]
-    fn across_a_gap_the_fill_joins_the_card_to_the_edge_as_its_line_does() {
-        let e = bar();
-        for tenth in 60..200 {
-            let gap = tenth as f32 / 10.0;
-            let card = Blob {
-                along: (300.0, 500.0),
-                across: (gap, 180.0),
-                radii: [14.0; 4],
-            };
-            let layer = |inset: f32| {
-                let shore = EdgeLiquid {
-                    edge: &e,
-                    inset,
-                    blend: 25.0 + inset,
-                    straight: e.straight,
-                    wave: None,
-                    bulge: None,
-                    corners: [None, None],
-                    deep: f32::INFINITY,
-                };
-                let reach = shore.reach(Some(&card), None);
-                shore.liquid(&card, None, reach, Rgba::from_hex(0, 1.0))
-            };
-            // Wherever the line shows across the gap, the fill covers it.
-            let middle = Point::new(400.0, 44.0 + gap / 2.0);
-            if layer(0.0).distance(middle) < 0.5 {
-                assert!(layer(3.0).distance(middle) < 0.0, "a gap of {gap}");
-            }
-        }
-    }
-
-    #[test]
-    fn across_a_gap_the_fill_joins_the_neck_to_the_edge_as_its_line_does() {
-        let e = bar();
-        let card = Blob {
-            along: (300.0, 500.0),
-            across: (200.0, 400.0),
-            radii: [14.0; 4],
-        };
-        for tenth in 0..250 {
-            // A tube thinning on a neck 204 long, its end 51 along it.
-            let radius = tenth as f32 / 10.0;
-            let neck = Bridge {
-                from: (400.0, -2.0),
-                to: (400.0, 202.0),
-                radius,
-                blend: 60.0,
-                short: 0.25,
-            };
-            let layer = |inset: f32| {
-                let shore = EdgeLiquid {
-                    edge: &e,
-                    inset,
-                    blend: 25.0 + inset,
-                    straight: e.straight,
-                    wave: None,
-                    bulge: None,
-                    corners: [None, None],
-                    deep: f32::INFINITY,
-                };
-                let reach = shore.reach(Some(&card), Some(&neck));
-                shore.liquid(&card, Some(neck), reach, Rgba::from_hex(0, 1.0))
-            };
-            // Wherever the line shows between the edge and the tube's end,
-            // the fill covers it.
-            let middle = Point::new(400.0, 44.0 + (49.0 - radius) / 2.0);
-            if layer(0.0).distance(middle) < 0.5 {
-                assert!(layer(3.0).distance(middle) < 0.0, "a radius of {radius}");
-            }
-        }
-    }
-
-    /// The card hanging from the bar, pulled `det` of the way to where it
-    /// leaves it, out of 140 pixels.
-    fn pulled(det: f32) -> Pose {
-        Pose {
-            grow: 1.0,
-            across: 90.0 + 14.0 + 126.0 * det,
-            ..Pose::hanging(400.0, SIZE, Side::Below)
-        }
-    }
-
-    #[test]
-    fn pulled_halfway_the_card_stretches_back_into_the_bar() {
-        let liquid = &draw_at(&pulled(0.5)).shapes[0];
-        // Its side, 63 out, reaches back toward the bar all along it.
-        assert!(liquid.distance(Point::new(400.0, 44.0 + 20.0)) < 0.0);
-        assert!(liquid.distance(Point::new(290.0, 44.0 + 20.0)) < 0.0);
-        assert!(liquid.distance(Point::new(240.0, 44.0 + 20.0)) > 0.0);
-    }
-
-    #[test]
-    fn near_the_break_the_bar_swells_to_the_card_under_its_middle_alone() {
-        // The bar 14 out under the card's middle, the card's side 20 out.
-        let liquid = &draw_at(&pulled(0.89)).shapes[0];
-        assert!(liquid.distance(Point::new(400.0, 44.0 + 17.0)) < 0.0);
-        assert!(liquid.distance(Point::new(300.0, 44.0 + 17.0)) > 0.0);
-        assert!(liquid.distance(Point::new(400.0, 44.0 + 30.0)) < 0.0);
-    }
-
     /// A card hanging from the left side of a frame 8 wide, its middle at
     /// `along`, whose bottom at 1072 meets it in a corner, held as
     /// `reaching` says, with lines `border` wide round the card and the
@@ -2006,8 +2329,8 @@ mod tests {
     }
 
     #[test]
-    fn near_a_corner_a_neck_joins_the_card_to_the_edge_across() {
-        // Held, its bottom 82 above the frame's: a neck from there under
+    fn near_a_corner_a_bridge_joins_the_card_to_the_edge_across() {
+        // Held, its bottom 82 above the frame's: a bridge from there under
         // its middle, and none beside it.
         let scene = by_the_corner(900.0, 1.0, 0.0, (0.0, 0.0));
         assert!(covered(&scene, 148.0, 1030.0));
@@ -2133,6 +2456,7 @@ mod tests {
         let card = Pose {
             grow: 1.0,
             across: 600.0,
+            bond: -1.0,
             ..Pose::hanging(400.0, SIZE, Side::Below)
         };
         let scene = draw_at(&card);
