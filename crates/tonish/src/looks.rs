@@ -929,13 +929,32 @@ pub fn choice(
     hover: Option<usize>,
     c: Ink,
 ) {
-    crossed_choice(scene, pen, look, at, width, words, chosen, hover, &[], c);
+    crossed_choice(
+        scene,
+        pen,
+        look,
+        at,
+        width,
+        words,
+        chosen,
+        hover,
+        &[],
+        &[],
+        c,
+    );
 }
 
+/// The radius of the dot before a choice's word, and the room between the
+/// two.
+const DOT: f32 = 3.0;
+const DOT_GAP: f32 = 5.0;
+
 /// [`choice`] with the words that `crossed` marks faint and crossed out,
-/// as the NZXT panel's chips cross out a mode that can't be set, as the
+/// as the NZXT panel's chips cross out a mode that can't be run, as the
 /// power mode's slider does. A press on one is for the caller to ignore,
-/// and the caller passes no `hover` for one, which would light it.
+/// and the caller passes no `hover` for one, which would light it. Each
+/// word that `dots` gives a colour has a dot in it before the word, the
+/// two together in the middle of its part, as the NZXT modes have theirs.
 pub fn crossed_choice(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -946,6 +965,7 @@ pub fn crossed_choice(
     chosen: Option<usize>,
     hover: Option<usize>,
     crossed: &[bool],
+    dots: &[Rgba],
     c: Ink,
 ) {
     let n = words.len().max(1);
@@ -1195,8 +1215,20 @@ pub fn crossed_choice(
         }
     }
     for (i, word) in words.iter().enumerate() {
-        let middle = Point::new(at.x + seg * (i as f32 + 0.5), at.y + words_y);
-        if !crossed.get(i).copied().unwrap_or(false) {
+        let mut middle = Point::new(at.x + seg * (i as f32 + 0.5), at.y + words_y);
+        let struck = crossed.get(i).copied().unwrap_or(false);
+        if let Some(&dot) = dots.get(i) {
+            let room = 2.0 * DOT + DOT_GAP;
+            let x = middle.x - (room + pen.width(word, WORD)) / 2.0 + DOT;
+            let a = if struck { 0.4 } else { 1.0 };
+            scene.push(Circle {
+                center: Point::new(x, middle.y),
+                r: DOT,
+                color: c.at(dot, a),
+            });
+            middle.x += room / 2.0;
+        }
+        if !struck {
             pen.text(scene, word, middle, WORD, color(i));
             continue;
         }

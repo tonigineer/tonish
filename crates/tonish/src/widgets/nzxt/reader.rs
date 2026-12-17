@@ -1,12 +1,12 @@
 //! The NZXT devices, on a thread of its own, which starts at tonish's start
 //! while `nzxt.control` is on, the first time a bar holds the widget or its
 //! panel shows otherwise, or as the settings show its pictures. It has the
-//! devices follow the preset of the power mode that is active, of the one
-//! `gamemode.nzxt` names while the game mode is on, or of one a message
-//! names while the CPU's governor keeps the power mode from it, writing
-//! only what differs from what it last wrote: a change of the settings, of
-//! the mode or of the game mode reaches the devices at once, as it wakes
-//! the thread.
+//! devices run the preset of the NZXT mode that the active power mode names
+//! in `powermode.nzxt`, the one `gamemode.nzxt` names while the game mode
+//! is on, or one picked by hand, writing only what differs from what it
+//! last wrote: a change of the settings, of the power mode, of the game
+//! mode or of the pick reaches the devices at once, as it wakes the
+//! thread.
 //! After a resume, or once a device is found again, everything is written
 //! anew, since after a resume the kernel's driver only sets the Kraken's
 //! polling again (`kraken3_reset_resume`).
@@ -41,7 +41,9 @@ use super::kraken::{self, DUTIES, Status};
 use super::models::{self, Kind};
 use super::rgb;
 use super::screen::{self, Bulk, Usb};
-use crate::config::{NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST};
+use crate::config::{
+    NzxtMode, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST, PowerModeNzxt,
+};
 use crate::sync::{self, lock, wait};
 use crate::widgets::powermode::{self, Mode};
 
@@ -64,32 +66,63 @@ pub(crate) struct State {
     pub running: Option<Running>,
 }
 
-/// The mode whose preset the devices follow, and why.
+/// The NZXT mode the devices run, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Running {
-    pub mode: Mode,
+    pub mode: NzxtMode,
     pub by: By,
+    /// The power mode whose choice in `powermode.nzxt` it is, where one
+    /// chose it.
+    pub power: Option<Mode>,
 }
 
-/// What has the devices follow a mode's preset.
+impl Running {
+    fn by(mode: NzxtMode, by: By) -> Self {
+        Self {
+            mode,
+            by,
+            power: None,
+        }
+    }
+
+    /// The NZXT mode that the power mode `power` names.
+    fn of(power: Mode) -> Self {
+        Self {
+            mode: modes().of(power),
+            by: By::PowerMode,
+            power: Some(power),
+        }
+    }
+
+    /// As the log names why it runs: the power mode too, where one chose
+    /// it, as `powermode:balanced`.
+    fn why(&self) -> String {
+        match self.power {
+            Some(power) => format!("{}:{}", self.by.name(), power.name()),
+            None => self.by.name().to_owned(),
+        }
+    }
+}
+
+/// What has the devices run an NZXT mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum By {
     /// power-profiles-daemon's active mode, or, while the game mode's hold
     /// parts and until the power mode switches, the mode the daemon goes
-    /// back to.
+    /// back to, names it in `powermode.nzxt`.
     PowerMode,
     /// tonish's game mode is on, whether the user or a game GameMode runs
-    /// turned it on: the preset of the mode `gamemode.nzxt` names, whatever
-    /// the power mode.
+    /// turned it on: the NZXT mode `gamemode.nzxt` names, whatever the
+    /// power mode.
     GameMode,
-    /// The user named the mode in a message to the devices, as `tonish msg
-    /// nzxt power-saver` or the command line's `:nzxt power-saver`, while
-    /// the CPU's governor kept the power mode from it, as GameMode's does
-    /// during a game: its preset alone, the CPU staying at performance,
-    /// until the power mode switches or GameMode puts the governor back.
+    /// The user picked it, on the panel's chips or in a message, as `tonish
+    /// msg nzxt quiet`, or named a power mode that the CPU's governor keeps
+    /// the daemon from, as GameMode's does during a game. It runs until the
+    /// power mode switches, the game mode turns on or off, or GameMode puts
+    /// the governor back.
     User,
     /// Without the daemon, or where its mode is one tonish doesn't know:
-    /// balanced's.
+    /// the one balanced names.
     Fallback,
 }
 
@@ -106,47 +139,41 @@ impl By {
 }
 
 /// What the panel, the hover and the settings call the game mode where it
-/// has the devices follow its preset.
+/// has the devices run its NZXT mode.
 pub(crate) const GAME_MODE: &str = "game mode";
 
-/// The preset the devices follow now, the first of: the game mode's while
-/// it is on, which one run alone waits behind; one run alone; the mode the
-/// daemon goes back to while the game mode's hold parts, as the daemon
-/// reports the mode held until then, and only until the power mode
-/// switches, after which the daemon reports the mode switched to
-/// ([`gamemode::returning`](crate::gamemode::returning)); and the daemon's.
-/// None before power-profiles-daemon is first read or found missing, so
-/// that a start doesn't write balanced's a moment before the active
-/// mode's.
+/// The NZXT mode the devices run now, the first of: the game mode's while
+/// it is on; one picked by hand; the one named by the mode the daemon goes
+/// back to while the game mode's hold parts, as the daemon reports the mode
+/// held until then, and only until the power mode switches, after which
+/// the daemon reports the mode switched to
+/// ([`gamemode::returning`](crate::gamemode::returning)); and the one the
+/// daemon's mode names. None before power-profiles-daemon is first read or
+/// found missing, so that a start doesn't write balanced's choice a moment
+/// before the active mode's.
 pub(crate) fn running() -> Option<Running> {
     if let Some(mode) = crate::gamemode::preset() {
-        return Some(Running {
-            mode,
-            by: By::GameMode,
-        });
+        return Some(Running::by(mode, By::GameMode));
     }
     if let Some(mode) = alone() {
-        return Some(Running { mode, by: By::User });
+        return Some(Running::by(mode, By::User));
     }
-    if let Some(mode) = crate::gamemode::returning() {
-        return Some(Running {
-            mode,
-            by: By::PowerMode,
-        });
+    if let Some(power) = crate::gamemode::returning() {
+        return Some(Running::of(power));
     }
     if !powermode::known() {
         return None;
     }
     Some(match powermode::active() {
-        Some(mode) => Running {
-            mode,
-            by: By::PowerMode,
-        },
-        None => Running {
-            mode: Mode::Balanced,
-            by: By::Fallback,
-        },
+        Some(power) => Running::of(power),
+        None => Running::by(modes().of(Mode::Balanced), By::Fallback),
     })
+}
+
+/// What each power mode names in `powermode.nzxt`, as the shell last gave
+/// it.
+pub(crate) fn modes() -> PowerModeNzxt {
+    *lock(&MODES)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -199,10 +226,14 @@ struct Thumbnails {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-/// The mode whose preset the devices run alone, as a message to them names
-/// it while the CPU's governor keeps the power mode from it, with how many
-/// switches the daemon had taken then, as the next switch ends it.
-static ALONE: Mutex<Option<(Mode, u32)>> = Mutex::new(None);
+/// The NZXT mode picked by hand, with how many switches the daemon had
+/// taken then, as the next switch ends it.
+static ALONE: Mutex<Option<(NzxtMode, u32)>> = Mutex::new(None);
+/// What each power mode names in `powermode.nzxt`, which [`follow`] sets.
+/// Apart from [`JOBS`], which a caller of [`running`] may hold, and never
+/// held while another lock is taken, so that no order of the two can
+/// deadlock.
+static MODES: Mutex<PowerModeNzxt> = Mutex::new(PowerModeNzxt::OWN);
 static THUMBNAILS: Mutex<Thumbnails> = Mutex::new(Thumbnails {
     files: Vec::new(),
     side: None,
@@ -262,17 +293,25 @@ pub(crate) enum Want {
     /// the power mode or the game mode change, after a sleep and as a
     /// device is found, and read only for a curve on the CPU or the
     /// settings' NZXT part.
-    Presets(NzxtSettings),
+    Presets(Box<Follow>),
     /// The readings too, every `nzxt.sample` seconds, for the bar and the
     /// panel.
-    Readings(NzxtSettings),
+    Readings(Box<Follow>),
+}
+
+/// The settings the devices follow, of one monitor, as the devices are one
+/// per machine: the NZXT modes, and which of them each power mode names.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Follow {
+    pub nzxt: NzxtSettings,
+    pub modes: PowerModeNzxt,
 }
 
 impl Want {
     fn settings(&self) -> Option<&NzxtSettings> {
         match self {
             Want::Nothing => None,
-            Want::Presets(s) | Want::Readings(s) => Some(s),
+            Want::Presets(f) | Want::Readings(f) => Some(&f.nzxt),
         }
     }
 }
@@ -283,11 +322,11 @@ impl Want {
 /// the settings' NZXT part the readings, and with no device `found` there
 /// is nothing to read.
 fn every(want: &Want, found: bool, follows_cpu: bool, shown: bool) -> Option<Duration> {
-    let sample = |s: &NzxtSettings| Duration::from_secs_f32(s.sample);
+    let sample = |f: &Follow| Duration::from_secs_f32(f.nzxt.sample);
     match want {
         Want::Nothing => None,
-        Want::Presets(s) => (found && (follows_cpu || shown)).then(|| sample(s)),
-        Want::Readings(s) => Some(sample(s)),
+        Want::Presets(f) => (found && (follows_cpu || shown)).then(|| sample(f)),
+        Want::Readings(f) => Some(sample(f)),
     }
 }
 
@@ -296,6 +335,9 @@ fn every(want: &Want, found: bool, follows_cpu: bool, shown: bool) -> Option<Dur
 /// is, and reaches it again once something is.
 pub(crate) fn follow(want: Want) {
     let wanted = !matches!(want, Want::Nothing);
+    if let Want::Presets(f) | Want::Readings(f) = &want {
+        *lock(&MODES) = f.modes;
+    }
     let mut jobs = lock(&JOBS);
     let mut sleeps = None;
     if jobs.want != want {
@@ -329,31 +371,41 @@ pub(crate) fn wanted() -> Want {
     lock(&JOBS).want.clone()
 }
 
-/// The power mode or the game mode changed, which may change the preset
-/// to follow.
+/// The power mode or the game mode changed, which may change the NZXT mode
+/// to run.
 pub(crate) fn mode_changed() {
     lock(&JOBS).changed = true;
     WAKE.notify_one();
 }
 
-/// Has the devices run `mode`'s preset alone, as a message to them asks
-/// while the CPU's governor keeps the power mode from it, until the power
-/// mode switches or GameMode puts the governor back ([`signalled`]).
-pub(crate) fn run_alone(mode: Mode) {
+/// Has the devices run NZXT mode `mode`, picked by hand, until the power
+/// mode switches, the game mode turns on or off ([`end_pick`]) or GameMode
+/// puts the governor back ([`signalled`]).
+pub(crate) fn run_alone(mode: NzxtMode) {
     *lock(&ALONE) = Some((mode, powermode::switches()));
+    debug!(mode = %mode.name(), "nzxt mode picked");
     mode_changed();
 }
 
-/// The mode whose preset the devices run alone, while no switch of the
-/// power mode came since.
-pub(crate) fn alone() -> Option<Mode> {
+/// The NZXT mode picked by hand, while no switch of the power mode came
+/// since.
+pub(crate) fn alone() -> Option<NzxtMode> {
     let (mode, at) = (*lock(&ALONE))?;
     (at == powermode::switches()).then_some(mode)
 }
 
+/// The game mode turned on or off, which says what the devices run: a mode
+/// picked by hand before would otherwise outlive it, which nothing on
+/// screen would explain.
+pub(crate) fn end_pick() {
+    if lock(&ALONE).take().is_some() {
+        mode_changed();
+    }
+}
+
 /// GameMode signalled, which it does again once it has put the CPU's
-/// governor back after the last game: the preset run alone ends then, and
-/// the devices follow the power mode again.
+/// governor back after the last game: the mode picked by hand ends then,
+/// and the devices follow the power mode again.
 pub(crate) fn signalled() {
     if powermode::governor_pins() {
         return;
@@ -364,7 +416,7 @@ pub(crate) fn signalled() {
 }
 
 /// Whether the devices found follow the presets, with `nzxt.control` on,
-/// without which a preset run alone would do nothing.
+/// without which a mode picked by hand would do nothing.
 pub(crate) fn runs_presets() -> bool {
     found() && lock(&JOBS).want.settings().is_some_and(|s| s.control)
 }
@@ -387,8 +439,8 @@ pub(crate) fn rgb_missing() -> bool {
     lock(&STATE).as_ref().is_some_and(|s| s.looked && !s.rgb)
 }
 
-/// Whether the thread found a Kraken or an RGB Controller, whose presets
-/// follow the power mode.
+/// Whether the thread found a Kraken or an RGB Controller, which run the
+/// NZXT modes.
 pub(crate) fn found() -> bool {
     lock(&STATE)
         .as_ref()
@@ -989,9 +1041,9 @@ impl Devices {
         }
     }
 
-    /// Has the devices follow `preset`, the preset `running`, with `cpu` the
-    /// CPU's temperature where it was read. Returns, where what the screen
-    /// shows was written, why its picture wasn't sent, or none.
+    /// Has the devices follow `preset`, the NZXT mode `running`'s, with
+    /// `cpu` the CPU's temperature where it was read. Returns, where what
+    /// the screen shows was written, why its picture wasn't sent, or none.
     fn apply(
         &mut self,
         nodes: &impl Nodes,
@@ -1016,8 +1068,8 @@ impl Devices {
         for d in [&mut self.kraken, &mut self.rgb].into_iter().flatten() {
             if d.written.running != Some(running) && !d.denied {
                 d.written.running = Some(running);
-                let (mode, by) = (running.mode.name(), running.by.name());
-                info!(mode = %mode, by = %by, model = %d.found.model.name, "nzxt preset applied");
+                let (mode, by) = (running.mode.name(), running.why());
+                info!(mode = %mode, by = %by, model = %d.found.model.name, "nzxt mode applied");
             }
         }
         unsent
@@ -1367,6 +1419,15 @@ mod tests {
         Config::default().nzxt
     }
 
+    /// What the thread follows with `settings`, and each power mode
+    /// running its own NZXT mode, as the shipped settings have them.
+    fn follow(settings: &NzxtSettings) -> Box<Follow> {
+        Box::new(Follow {
+            nzxt: settings.clone(),
+            modes: PowerModeNzxt::OWN,
+        })
+    }
+
     /// A round for `want` with nothing to do, which a test gives its job.
     fn nothing(want: Want) -> Round {
         Round {
@@ -1382,7 +1443,7 @@ mod tests {
     fn read(thread: &mut Thread<&Machine>, settings: &NzxtSettings) {
         thread.round(Round {
             due: true,
-            ..nothing(Want::Readings(settings.clone()))
+            ..nothing(Want::Readings(follow(settings)))
         });
     }
 
@@ -1390,7 +1451,7 @@ mod tests {
     fn changed(thread: &mut Thread<&Machine>, settings: &NzxtSettings) {
         thread.round(Round {
             changed: true,
-            ..nothing(Want::Readings(settings.clone()))
+            ..nothing(Want::Readings(follow(settings)))
         });
     }
 
@@ -1465,7 +1526,7 @@ mod tests {
         let settings = settings();
         let mut thread = Thread::new(m.root(), &m);
         changed(&mut thread, &settings);
-        let balanced = &settings.balanced;
+        let balanced = &settings.normal;
         let k = kraken.borrow();
         assert_eq!(
             curves(&k, [1, 1, 0]),
@@ -1498,8 +1559,9 @@ mod tests {
         assert_eq!(r.written[2], lighting);
         drop(r);
         let by_mode = Running {
-            mode: Mode::Balanced,
+            mode: NzxtMode::Normal,
             by: By::PowerMode,
+            power: Some(Mode::Balanced),
         };
         assert_eq!(state().unwrap().running, Some(by_mode));
         read(&mut thread, &settings);
@@ -1508,7 +1570,8 @@ mod tests {
     }
 
     /// Before power-profiles-daemon is first read, nothing is written, so
-    /// that a start doesn't write balanced's a moment before the mode's.
+    /// that a start doesn't write balanced's choice a moment before the
+    /// active mode's.
     #[test]
     fn nothing_is_written_before_the_mode_is_known() {
         let m = Machine::new("nzxt-unknown");
@@ -1531,7 +1594,7 @@ mod tests {
         changed(&mut thread, &settings);
         assert!(powermode::ask(Mode::Performance));
         changed(&mut thread, &settings);
-        let performance = &settings.performance;
+        let performance = &settings.full;
         let pump = curves(&kraken.borrow(), [1, 1, 0]);
         assert_eq!(pump.len(), 2);
         assert_eq!(
@@ -1540,8 +1603,9 @@ mod tests {
         );
         assert_eq!(kraken.borrow().screen, (100, 0));
         let running = Running {
-            mode: Mode::Performance,
+            mode: NzxtMode::Full,
             by: By::PowerMode,
+            power: Some(Mode::Performance),
         };
         let written = thread.devices.kraken.as_ref().map(|d| d.written.running);
         assert_eq!(written, Some(Some(running)));
@@ -1561,10 +1625,10 @@ mod tests {
         kraken.borrow_mut().written.clear();
         thread.round(Round {
             resumed: true,
-            ..nothing(Want::Readings(settings.clone()))
+            ..nothing(Want::Readings(follow(&settings)))
         });
         let k = kraken.borrow();
-        let pump = kraken::duties(&settings.balanced.pump.liquid, PUMP_LEAST);
+        let pump = kraken::duties(&settings.normal.pump.liquid, PUMP_LEAST);
         assert_eq!(curves(&k, [1, 1, 0]), [pump]);
         assert_eq!(curves(&k, [2, 1, 1]).len(), 1);
         assert_eq!(k.sent(&[0x38, 0x01]).len(), 1, "the liquid again");
@@ -1574,7 +1638,7 @@ mod tests {
     /// 60 °C, 80 % at 75 °C and 100 % at 90 °C.
     fn on_the_cpu() -> NzxtSettings {
         let mut settings = settings();
-        settings.balanced.pump.source = NzxtSource::Cpu;
+        settings.normal.pump.source = NzxtSource::Cpu;
         settings
     }
 
@@ -1629,7 +1693,7 @@ mod tests {
         let kraken = m.kraken(9, KRAKEN, Some(STATUS));
         let mut thread = Thread::new(m.root(), &m);
         changed(&mut thread, &settings);
-        let liquid = kraken::duties(&settings.balanced.pump.liquid, PUMP_LEAST);
+        let liquid = kraken::duties(&settings.normal.pump.liquid, PUMP_LEAST);
         assert_eq!(curves(&kraken.borrow(), [1, 1, 0]), [liquid]);
     }
 
@@ -1646,7 +1710,7 @@ mod tests {
         changed(&mut thread, &settings);
         kraken.borrow_mut().written.clear();
         give_back(&&m);
-        let liquid = kraken::duties(&settings.balanced.pump.liquid, PUMP_LEAST);
+        let liquid = kraken::duties(&settings.normal.pump.liquid, PUMP_LEAST);
         assert_eq!(curves(&kraken.borrow(), [1, 1, 0]), [liquid]);
         give_back(&&m);
         assert_eq!(kraken.borrow().written.len(), 1, "once");
@@ -1688,8 +1752,8 @@ mod tests {
         let mut settings = settings();
         let path = picture.display().to_string();
         settings.pictures = vec![path.clone()];
-        settings.balanced.screen.show = NzxtShows::Picture;
-        settings.balanced.screen.picture = path;
+        settings.normal.screen.show = NzxtShows::Picture;
+        settings.normal.screen.picture = path;
         settings
     }
 
@@ -1729,7 +1793,7 @@ mod tests {
         changed(&mut thread, &settings);
         assert_eq!(m.bulk.borrow().len(), 2, "sent once");
         let mut liquid = settings.clone();
-        liquid.balanced.screen.show = NzxtShows::Liquid;
+        liquid.normal.screen.show = NzxtShows::Liquid;
         changed(&mut thread, &liquid);
         assert_eq!(
             kraken.borrow().sent(&[0x38, 0x01]).last().unwrap()[..4],
@@ -1791,10 +1855,10 @@ mod tests {
         assert!(m.bulk.borrow().is_empty());
     }
 
-    /// Balanced's screen black, at the shipped brightness of 80.
+    /// Normal's screen black, at the shipped brightness of 80.
     fn black() -> NzxtSettings {
         let mut settings = settings();
-        settings.balanced.screen.show = NzxtShows::Black;
+        settings.normal.screen.show = NzxtShows::Black;
         settings
     }
 
@@ -1868,7 +1932,7 @@ mod tests {
             kraken.borrow_mut().refusing = true;
             thread.round(Round {
                 resumed: true,
-                ..nothing(Want::Readings(settings()))
+                ..nothing(Want::Readings(follow(&settings())))
             });
             assert_eq!(asked(), 4, "after the resume");
         });
@@ -1938,16 +2002,98 @@ mod tests {
         assert!(made.iter().all(|t| t.broken && t.pixmap.is_none()));
     }
 
-    /// Without power-profiles-daemon, balanced's, as a fallback.
+    /// Each power mode to another NZXT mode than the one in its place, so
+    /// that a test shows `powermode.nzxt` at work.
+    const SHUFFLED: PowerModeNzxt = PowerModeNzxt {
+        power_saver: NzxtMode::Full,
+        balanced: NzxtMode::Quiet,
+        performance: NzxtMode::Normal,
+    };
+
+    /// What the thread follows with the shipped presets and `modes`.
+    fn naming(modes: PowerModeNzxt) -> Want {
+        Want::Presets(Box::new(Follow {
+            nzxt: settings(),
+            modes,
+        }))
+    }
+
+    /// Whichever is in its place, and the devices get that mode's curves.
     #[test]
-    fn without_the_daemon_balanced_s_preset_runs() {
+    fn each_power_mode_runs_the_nzxt_mode_it_names() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-modes-named");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        super::follow(naming(SHUFFLED));
+        let mut thread = Thread::new(m.root(), &m);
+        for (power, mode) in [
+            (Mode::Balanced, NzxtMode::Quiet),
+            (Mode::Performance, NzxtMode::Normal),
+            (Mode::PowerSaver, NzxtMode::Full),
+        ] {
+            if powermode::active() != Some(power) {
+                assert!(powermode::ask(power), "{power:?}");
+            }
+            thread.round(Round {
+                changed: true,
+                ..nothing(naming(SHUFFLED))
+            });
+            let named = Running {
+                mode,
+                by: By::PowerMode,
+                power: Some(power),
+            };
+            assert_eq!(state().unwrap().running, Some(named), "{power:?}");
+            let pump = kraken::duties(&settings().preset(mode).pump.liquid, PUMP_LEAST);
+            let written = curves(&kraken.borrow(), [1, 1, 0]);
+            assert_eq!(written.last(), Some(&pump), "{power:?}");
+        }
+    }
+
+    /// Without power-profiles-daemon, the one balanced names, as a
+    /// fallback, before which nothing runs.
+    #[test]
+    fn without_the_daemon_the_cooler_runs_what_balanced_names() {
         assert_eq!(running(), None, "before it is read");
         powermode::stand_in_missing();
-        let fallback = Running {
-            mode: Mode::Balanced,
+        let fallback = |mode| Running {
+            mode,
             by: By::Fallback,
+            power: None,
         };
-        assert_eq!(running(), Some(fallback));
+        assert_eq!(running(), Some(fallback(NzxtMode::Normal)));
+        super::follow(naming(SHUFFLED));
+        assert_eq!(running(), Some(fallback(NzxtMode::Quiet)));
+    }
+
+    /// The thread is woken for it, rather than waiting for its next
+    /// reading, and writes the mode the new choice names.
+    #[test]
+    fn a_change_of_powermode_nzxt_reaches_the_cooler_at_once() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-modes-changed");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let mut thread = Thread::new(m.root(), &m);
+        let mut settings = settings();
+        // The shortest reading, which bounds the wait for a round where
+        // the change didn't wake the thread.
+        settings.sample = 0.5;
+        let want = |modes| {
+            Want::Readings(Box::new(Follow {
+                nzxt: settings.clone(),
+                modes,
+            }))
+        };
+        super::follow(want(PowerModeNzxt::OWN));
+        thread.round(next(None, false, false));
+        let pump = |mode: NzxtMode| kraken::duties(&settings.preset(mode).pump.liquid, PUMP_LEAST);
+        let last = || curves(&kraken.borrow(), [1, 1, 0]).last().copied();
+        assert_eq!(last(), Some(pump(NzxtMode::Normal)));
+        super::follow(want(SHUFFLED));
+        let round = next(Some(Instant::now()), true, false);
+        assert!(round.changed && !round.due, "at once");
+        thread.round(round);
+        assert_eq!(last(), Some(pump(NzxtMode::Quiet)));
     }
 
     /// Whoever turned it on, and whatever the power mode, until it is off.
@@ -1955,16 +2101,18 @@ mod tests {
     fn the_game_mode_runs_the_preset_its_setting_names() {
         powermode::stand_in();
         let by_mode = Running {
-            mode: Mode::Balanced,
+            mode: NzxtMode::Normal,
             by: By::PowerMode,
+            power: Some(Mode::Balanced),
         };
         assert_eq!(running(), Some(by_mode));
         let mut settings = Config::default().gamemode;
-        settings.nzxt = Mode::PowerSaver;
+        settings.nzxt = NzxtMode::Quiet;
         gamemode::configure(&settings);
         let saver = Running {
-            mode: Mode::PowerSaver,
+            mode: NzxtMode::Quiet,
             by: By::GameMode,
+            power: None,
         };
         for by in [gamemode::By::User, gamemode::By::Games] {
             gamemode::set(true, by);
@@ -1972,10 +2120,10 @@ mod tests {
             gamemode::set(false, by);
             assert_eq!(running(), Some(by_mode));
         }
-        settings.nzxt = Mode::Performance;
+        settings.nzxt = NzxtMode::Full;
         gamemode::configure(&settings);
         gamemode::set(true, gamemode::By::User);
-        assert_eq!(running().map(|r| r.mode), Some(Mode::Performance));
+        assert_eq!(running().map(|r| r.mode), Some(NzxtMode::Full));
     }
 
     fn sample(settings: &NzxtSettings) -> Option<Duration> {
@@ -1988,7 +2136,7 @@ mod tests {
     #[test]
     fn with_the_widget_the_thread_reads_every_sample() {
         let settings = settings();
-        let want = Want::Readings(settings.clone());
+        let want = Want::Readings(follow(&settings));
         for (found, follows_cpu, shown) in [(true, false, false), (false, false, false)] {
             let every = every(&want, found, follows_cpu, shown);
             assert_eq!(every, sample(&settings), "found {found}");
@@ -2003,7 +2151,7 @@ mod tests {
         powermode::stand_in();
         let m = Machine::new("nzxt-presets-liquid");
         let kraken = m.kraken(9, KRAKEN, Some(STATUS));
-        let want = Want::Presets(settings());
+        let want = Want::Presets(follow(&settings()));
         let mut thread = Thread::new(m.root(), &m);
         thread.round(Round {
             changed: true,
@@ -2022,7 +2170,7 @@ mod tests {
         let m = Machine::new("nzxt-presets-cpu");
         let kraken = m.kraken(9, KRAKEN, Some(STATUS));
         let settings = on_the_cpu();
-        let want = Want::Presets(settings.clone());
+        let want = Want::Presets(follow(&settings));
         let mut thread = Thread::new(m.root(), &m);
         m.cpu(50.0);
         thread.round(Round {
@@ -2044,7 +2192,7 @@ mod tests {
     #[test]
     fn the_settings_nzxt_part_reads_every_sample_while_it_shows() {
         let settings = settings();
-        let want = Want::Presets(settings.clone());
+        let want = Want::Presets(follow(&settings));
         assert_eq!(every(&want, true, false, shown()), None);
         in_settings(true);
         assert_eq!(every(&want, true, false, shown()), sample(&settings));
@@ -2058,8 +2206,8 @@ mod tests {
     #[test]
     fn the_sleep_follower_holds_the_bus_only_while_the_devices_are_wanted() {
         assert!(!follows_sleeps(&Want::Nothing));
-        assert!(follows_sleeps(&Want::Presets(settings())));
-        assert!(follows_sleeps(&Want::Readings(settings())));
+        assert!(follows_sleeps(&Want::Presets(follow(&settings()))));
+        assert!(follows_sleeps(&Want::Readings(follow(&settings()))));
     }
 
     /// tonish runs on machines without NZXT devices too, which a search at
@@ -2069,7 +2217,7 @@ mod tests {
     fn without_a_device_the_presets_set_no_timer() {
         powermode::stand_in();
         let m = Machine::new("nzxt-presets-none");
-        let want = Want::Presets(on_the_cpu());
+        let want = Want::Presets(follow(&on_the_cpu()));
         let mut thread = Thread::new(m.root(), &m);
         thread.round(Round {
             changed: true,
@@ -2095,7 +2243,7 @@ mod tests {
     #[test]
     fn an_rgb_controller_found_later_wakes_the_shell() {
         let m = Machine::new("nzxt-rgb-later");
-        let want = Want::Presets(settings());
+        let want = Want::Presets(follow(&settings()));
         let mut thread = Thread::new(m.root(), &m);
         thread.round(Round {
             changed: true,
@@ -2150,7 +2298,7 @@ mod tests {
         kraken.borrow_mut().written.clear();
         rgb.borrow_mut().written.clear();
         changed(&mut thread, &off(&settings));
-        let liquid = kraken::duties(&settings.balanced.pump.liquid, PUMP_LEAST);
+        let liquid = kraken::duties(&settings.normal.pump.liquid, PUMP_LEAST);
         assert_eq!(curves(&kraken.borrow(), [1, 1, 0]), [liquid]);
         m.cpu(80.0);
         read(&mut thread, &off(&settings));
@@ -2191,8 +2339,8 @@ mod tests {
     }
 
     /// Not at every reading, which would fill the log at info, and again
-    /// where only the cause changes, as the game mode taking over the
-    /// performance mode's preset.
+    /// where only the cause changes, as the game mode taking over the NZXT
+    /// mode performance runs.
     #[test]
     fn the_preset_applied_is_logged_once_for_each_mode_and_cause() {
         let log = logged(|| {
@@ -2207,19 +2355,19 @@ mod tests {
             changed(&mut thread, &settings);
             read(&mut thread, &settings);
             let mut game = Config::default().gamemode;
-            game.nzxt = Mode::Performance;
+            game.nzxt = NzxtMode::Full;
             gamemode::configure(&game);
             gamemode::set(true, gamemode::By::User);
             changed(&mut thread, &settings);
             read(&mut thread, &settings);
         });
         let applied: Vec<&str> = (log.lines())
-            .filter(|l| l.contains("nzxt preset applied"))
+            .filter(|l| l.contains("nzxt mode applied"))
             .collect();
         let causes = [
-            "mode=balanced by=powermode",
-            "mode=performance by=powermode",
-            "mode=performance by=gamemode",
+            "mode=normal by=powermode:balanced",
+            "mode=full by=powermode:performance",
+            "mode=full by=gamemode",
         ];
         assert_eq!(applied.len(), causes.len(), "{log}");
         for (line, cause) in applied.iter().zip(causes) {

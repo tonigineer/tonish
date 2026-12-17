@@ -58,6 +58,10 @@ export type Lighting =
     | "stars"
 export type Speed = "slowest" | "slower" | "normal" | "faster" | "fastest"
 export type Hold = "off" | "power-saver" | "performance"
+export type NzxtMode = "quiet" | "normal" | "full"
+-- What gamemode.nzxt took before the NZXT modes had names of their own,
+-- still read: "power-saver" as "quiet", "balanced" as "normal" and
+-- "performance" as "full". NzxtMode takes its place.
 export type Preset = "power-saver" | "balanced" | "performance"
 export type Animations = "as-set" | "faster" | "off"
 export type From = "bell" | "middle" | "start" | "end"
@@ -338,6 +342,11 @@ export type Settings = {
     powermode: {
         capsule: boolean?,
         look: WidgetLook?,
+        nzxt: {
+            power_saver: NzxtMode?,
+            balanced: NzxtMode?,
+            performance: NzxtMode?,
+        }?,
     }?,
     nzxt: {
         capsule: boolean?,
@@ -346,6 +355,11 @@ export type Settings = {
         pictures: { string }?,
         orientation: Turn?,
         control: boolean?,
+        quiet: NzxtPreset?,
+        normal: NzxtPreset?,
+        full: NzxtPreset?,
+        -- The modes' old names, still read: power_saver for quiet, balanced
+        -- for normal and performance for full.
         power_saver: NzxtPreset?,
         balanced: NzxtPreset?,
         performance: NzxtPreset?,
@@ -354,7 +368,7 @@ export type Settings = {
         capsule: boolean?,
         look: WidgetLook?,
         power: Hold?,
-        nzxt: Preset?,
+        nzxt: (NzxtMode | Preset)?,
         dnd: boolean?,
         awake: boolean?,
         animations: Animations?,
@@ -808,6 +822,12 @@ declare Hold: {
     Off: Hold,
     PowerSaver: Hold,
     Performance: Hold,
+}
+
+declare NzxtMode: {
+    Quiet: NzxtMode,
+    Normal: NzxtMode,
+    Full: NzxtMode,
 }
 
 declare Preset: {

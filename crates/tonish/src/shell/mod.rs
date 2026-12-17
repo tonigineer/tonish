@@ -214,9 +214,8 @@ pub struct Shell {
     /// The widgets no bar holds whose panels their threads were last told
     /// to follow, by [`Shell::follow_unheld`].
     unheld_followed: Vec<&'static str>,
-    /// Whether a panel that switches the power mode, its own or the
-    /// NZXT one, showed when GameMode was last told, by
-    /// [`Shell::follow_unheld`].
+    /// Whether the power mode's panel showed when GameMode was last told,
+    /// by [`Shell::follow_unheld`].
     powermode_followed: bool,
 }
 

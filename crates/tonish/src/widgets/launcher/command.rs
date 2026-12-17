@@ -75,11 +75,10 @@ pub struct With {
     pub active: Option<String>,
     pub profiles: Vec<String>,
     /// What a message's row says in place of its help, by its line, as the
-    /// NZXT's power modes say what their presets run now.
+    /// NZXT's modes say what they run now.
     pub abouts: Vec<(String, String)>,
     /// Why a message can't do what it says now, by its line, which crosses
-    /// its row out, as the NZXT's power modes while the game mode's preset
-    /// wins.
+    /// its row out, as the NZXT's modes while the game mode's wins.
     pub barred: Vec<(String, String)>,
 }
 
@@ -553,7 +552,7 @@ fn profile(rest: &str, with: &With) -> Vec<Hint> {
 /// with a word starting with each of its words, as "sch cat" is "scheme
 /// Catppuccin", where a word is also a part of one between dots,
 /// underscores and dashes, so that "thick" finds `bar.thickness` and
-/// "saver" finds `nzxt power-saver`. All of them, the used first, for
+/// "saver" finds `powermode power-saver`. All of them, the used first, for
 /// nothing typed.
 pub(super) fn hints(
     typed: &str,
@@ -777,14 +776,17 @@ mod tests {
     #[test]
     fn a_word_after_a_dash_finds_its_command() {
         let none = With::default();
-        assert_eq!(found_texts("nzxt saver", &none), ["nzxt power-saver"]);
+        assert_eq!(
+            found_texts("powermode saver", &none),
+            ["powermode power-saver"]
+        );
         assert_eq!(found_texts("notif on", &none), ["notifications dnd-on"]);
     }
 
     /// After the panel's actions, as the power mode's own messages list
-    /// them, each a message that `tonish msg` sends as it is.
+    /// theirs, each a message that `tonish msg` sends as it is.
     #[test]
-    fn the_nzxt_offers_the_power_modes() {
+    fn the_nzxt_offers_its_modes() {
         let found = found("nzxt ", &With::default());
         assert_eq!(
             texts(&found),
@@ -793,20 +795,20 @@ mod tests {
                 "nzxt close",
                 "nzxt toggle",
                 "nzxt next",
-                "nzxt power-saver",
-                "nzxt balanced",
-                "nzxt performance"
+                "nzxt quiet",
+                "nzxt normal",
+                "nzxt full"
             ]
         );
-        assert_eq!(found[4].act, Act::Message("nzxt power-saver".into()));
+        assert_eq!(found[4].act, Act::Message("nzxt quiet".into()));
     }
 
     /// In place of its help, while every other row keeps its own.
     #[test]
     fn a_message_s_row_says_what_the_shell_hands_over_for_it() {
-        let said = "Balanced's preset: pump 76% · fan 64% at 43 °C";
+        let said = "Normal: pump 76% · fan 64% at 43 °C";
         let with = With {
-            abouts: vec![("nzxt balanced".into(), said.into())],
+            abouts: vec![("nzxt normal".into(), said.into())],
             ..With::default()
         };
         let found = found("nzxt ", &with);
@@ -814,11 +816,11 @@ mod tests {
             let row = found.iter().find(|h| h.text == line).unwrap();
             row.about.clone()
         };
-        assert_eq!(about("nzxt balanced"), said);
+        assert_eq!(about("nzxt normal"), said);
         let help = |line: &str| {
             (crate::ipc::commands().iter()).find_map(|(l, a)| (l == line).then(|| a.clone()))
         };
-        assert_eq!(about("nzxt performance"), help("nzxt performance").unwrap());
+        assert_eq!(about("nzxt full"), help("nzxt full").unwrap());
         assert_eq!(about("nzxt toggle"), help("nzxt toggle").unwrap());
     }
 

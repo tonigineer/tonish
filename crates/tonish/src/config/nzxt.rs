@@ -1,7 +1,7 @@
 //! The NZXT widget's settings: how often it reads the Kraken, the pictures
 //! its screen can show and how the Kraken is turned, and a preset for each
-//! power mode of the pump's and the fan's curves, what the screen shows and
-//! the RGB Controller's lighting.
+//! of the cooler's own modes of the pump's and the fan's curves, what the
+//! screen shows and the RGB Controller's lighting.
 
 use renderer::Rgba;
 use serde::de::Error;
@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer};
 use super::*;
 
 /// The NZXT cooler, "nzxt" in the widget lists: the Kraken's liquid on the
-/// bar, and a preset for each power mode, which the devices follow.
+/// bar, and a preset for each of its modes, which the devices follow.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NzxtSettings {
@@ -27,19 +27,66 @@ pub struct NzxtSettings {
     /// from the settings file's folder.
     #[serde(deserialize_with = "nzxt_pictures")]
     pub pictures: Vec<String>,
-    /// The Kraken's own, the same for every preset, since it follows how
-    /// the cooler is mounted.
+    /// The Kraken's own, the same in every mode, since it follows how the
+    /// cooler is mounted.
     pub orientation: NzxtTurn,
     /// Whether tonish sets the devices by the presets, whether or not a bar
     /// holds the widget. Off leaves them to another program, and the widget
     /// only reads them.
     pub control: bool,
-    pub power_saver: NzxtPreset,
-    pub balanced: NzxtPreset,
-    pub performance: NzxtPreset,
+    pub quiet: NzxtPreset,
+    pub normal: NzxtPreset,
+    pub full: NzxtPreset,
 }
 
-/// What a power mode sets on the devices.
+/// The NZXT cooler's own modes, each with a preset, which every power mode
+/// names one of in `powermode.nzxt`, and the game mode in `gamemode.nzxt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NzxtMode {
+    Quiet,
+    Normal,
+    Full,
+}
+
+impl NzxtMode {
+    /// From the quietest up, as the panel's chips and the settings' switch
+    /// show them, and `tonish msg nzxt next` steps through them.
+    pub const ALL: [NzxtMode; 3] = [NzxtMode::Quiet, NzxtMode::Normal, NzxtMode::Full];
+
+    /// As the settings and the messages write it, under the constant
+    /// `NzxtMode.<title>`.
+    pub fn name(self) -> &'static str {
+        match self {
+            NzxtMode::Quiet => "quiet",
+            NzxtMode::Normal => "normal",
+            NzxtMode::Full => "full",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<NzxtMode> {
+        NzxtMode::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// As the panel and the settings name it.
+    pub fn title(self) -> &'static str {
+        match self {
+            NzxtMode::Quiet => "Quiet",
+            NzxtMode::Normal => "Normal",
+            NzxtMode::Full => "Full",
+        }
+    }
+
+    /// The one after it, round from full to quiet.
+    pub fn next(self) -> NzxtMode {
+        match self {
+            NzxtMode::Quiet => NzxtMode::Normal,
+            NzxtMode::Normal => NzxtMode::Full,
+            NzxtMode::Full => NzxtMode::Quiet,
+        }
+    }
+}
+
+/// What an NZXT mode sets on the devices.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NzxtPreset {
@@ -267,12 +314,11 @@ impl NzxtSpeed {
 }
 
 impl NzxtSettings {
-    pub fn preset(&self, mode: crate::widgets::powermode::Mode) -> &NzxtPreset {
-        use crate::widgets::powermode::Mode;
+    pub fn preset(&self, mode: NzxtMode) -> &NzxtPreset {
         match mode {
-            Mode::PowerSaver => &self.power_saver,
-            Mode::Balanced => &self.balanced,
-            Mode::Performance => &self.performance,
+            NzxtMode::Quiet => &self.quiet,
+            NzxtMode::Normal => &self.normal,
+            NzxtMode::Full => &self.full,
         }
     }
 }
@@ -291,6 +337,17 @@ pub const FEWEST_POINTS: usize = 2;
 /// The most pictures `nzxt.pictures` holds, which the settings show every
 /// one of, as a cell each.
 pub const MOST_PICTURES: usize = 64;
+
+/// An NZXT mode by its name, which `powermode.nzxt` and `gamemode.nzxt`
+/// take, with an error that names the constants.
+pub(super) fn nzxt_mode<'de, D: Deserializer<'de>>(d: D) -> Result<NzxtMode, D::Error> {
+    let name = String::deserialize(d)?;
+    NzxtMode::from_name(&name).ok_or_else(|| {
+        D::Error::custom(format!(
+            "\"{name}\" is no NZXT mode: use NzxtMode.Quiet, NzxtMode.Normal or NzxtMode.Full"
+        ))
+    })
+}
 
 fn nzxt_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("sample", 0.5, 10.0, f32::deserialize(d)?)

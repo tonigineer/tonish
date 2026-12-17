@@ -146,6 +146,79 @@ fn the_game_mode_s_nzxt_preset_row_hides_with_control_off() {
     assert!(s.placed(FLOATING, "gamemode.nzxt").is_none());
 }
 
+/// The power modes' choices of an NZXT mode, as the game mode's.
+const POWER_MODES_RUN: [&str; 3] = [
+    "powermode.nzxt.power_saver",
+    "powermode.nzxt.balanced",
+    "powermode.nzxt.performance",
+];
+
+/// Where they would do something, as the game mode's: with a Kraken found
+/// and the presets on. They hang on no row of their own part, and the
+/// search finds them by their labels only then too.
+#[test]
+fn the_power_modes_nzxt_rows_show_with_the_presets_on_and_a_kraken() {
+    let mut config = Config::default();
+    let (area, part) = place(POWER_MODES_RUN[0]);
+    let mut s = showing(area, part, &config);
+    let shown = |s: &Settings| POWER_MODES_RUN.map(|r| s.placed(FLOATING, r).is_some());
+    assert_eq!(shown(&s), [false; 3], "without a Kraken");
+    let found = |config: &Config| {
+        let mut s = showing(area, part, config);
+        super::search::search(&mut s, "balanced runs");
+        (s.shown().into_iter())
+            .flat_map(|s| s.groups)
+            .flat_map(|g| g.rows.into_iter().map(|r| r.path))
+            .collect::<Vec<_>>()
+    };
+    assert!(found(&config).is_empty());
+    kraken_found();
+    s.take(&config);
+    assert_eq!(shown(&s), [true; 3]);
+    for path in POWER_MODES_RUN {
+        let p = s.placed(FLOATING, path).unwrap();
+        assert_eq!(p.indent, 0.0, "{path} hangs on no other row");
+    }
+    assert_eq!(found(&config), ["powermode.nzxt.balanced"]);
+    config.nzxt.control = false;
+    s.take(&config);
+    assert_eq!(shown(&s), [false; 3], "with the presets off");
+}
+
+/// Each of the three NZXT modes, in the words a settings file takes,
+/// which the row then reads back, so that the segment chosen shows lit;
+/// the other power modes' choices stay as they are.
+#[test]
+fn a_choice_on_a_power_modes_row_writes_powermode_nzxt() {
+    use crate::config::NzxtMode;
+    kraken_found();
+    let path = "powermode.nzxt.balanced";
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, path));
+    assert_eq!(segments.len(), 3);
+    let r = row(path);
+    assert_eq!(r.label, "Balanced Runs");
+    let shipped = config.powermode.nzxt;
+    for (i, word, mode) in [
+        (0, "quiet", NzxtMode::Quiet),
+        (2, "full", NzxtMode::Full),
+        (1, "normal", NzxtMode::Normal),
+    ] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![(path, value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.powermode.nzxt.balanced, mode);
+        assert_eq!((r.get)(&config), value);
+        let others = (
+            config.powermode.nzxt.power_saver,
+            config.powermode.nzxt.performance,
+        );
+        assert_eq!(others, (shipped.power_saver, shipped.performance));
+    }
+}
+
 /// The launcher's label for what it runs, which hangs on whether it runs
 /// anything.
 #[test]

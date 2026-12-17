@@ -22,9 +22,10 @@ pub struct GamemodeSettings {
     /// balanced.
     #[serde(deserialize_with = "gamemode_power")]
     pub power: Option<Mode>,
-    /// The power mode whose NZXT preset the devices follow while it is on.
-    #[serde(deserialize_with = "gamemode_nzxt")]
-    pub nzxt: Mode,
+    /// The NZXT mode the devices run while it is on, whatever the power
+    /// mode names.
+    #[serde(deserialize_with = "nzxt_mode")]
+    pub nzxt: NzxtMode,
     /// Do not disturb while it is on.
     pub dnd: bool,
     /// Staying awake while it is on.
@@ -88,13 +89,4 @@ fn gamemode_power<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Mode>, D::Er
 
 fn gamemode_speed<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("speed", 1.0, 4.0, f32::deserialize(d)?)
-}
-
-fn gamemode_nzxt<'de, D: Deserializer<'de>>(d: D) -> Result<Mode, D::Error> {
-    let name = String::deserialize(d)?;
-    Mode::from_name(&name).ok_or_else(|| {
-        D::Error::custom(format!(
-            "\"{name}\" is no preset: use Preset.PowerSaver, Preset.Balanced or Preset.Performance"
-        ))
-    })
 }

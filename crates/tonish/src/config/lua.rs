@@ -171,8 +171,14 @@ pub(super) const HOLD: [(&str, &str); 3] = [
     ("Performance", "performance"),
 ];
 
-/// The global `Preset`, as [`ORIENTATION`] is `Orientation`, for
-/// [`GamemodeSettings::nzxt`].
+/// The global `NzxtMode`, as [`ORIENTATION`] is `Orientation`, for
+/// [`PowerModeNzxt`] and [`GamemodeSettings::nzxt`].
+pub(super) const NZXT_MODE: [(&str, &str); 3] =
+    [("Quiet", "quiet"), ("Normal", "normal"), ("Full", "full")];
+
+/// The global `Preset`, which `gamemode.nzxt` took before the NZXT modes
+/// had names of their own: kept, so that a file written then still runs,
+/// and read as the NZXT mode in its place through [`RENAMED`].
 pub(super) const PRESET: [(&str, &str); 3] = [
     ("PowerSaver", "power-saver"),
     ("Balanced", "balanced"),
@@ -448,6 +454,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Lighting", &LIGHTING)?;
     constants(&lua, "Speed", &SPEED)?;
     constants(&lua, "Hold", &HOLD)?;
+    constants(&lua, "NzxtMode", &NZXT_MODE)?;
     constants(&lua, "Preset", &PRESET)?;
     constants(&lua, "Animations", &ANIMATIONS)?;
     constants(&lua, "From", &FROM)?;
@@ -562,7 +569,10 @@ pub enum Moved {
 /// name's size, its colour, the OS's logo's colour where it was a colour,
 /// and the traffic's font. The OS keeps `distro` and `own`, which no other
 /// widget has, and the tray's `look` gives its name to the tray's look,
-/// and says how its apps' icons look as `app_icons`.
+/// and says how its apps' icons look as `app_icons`. `gamemode.nzxt` keeps
+/// its name and took the power modes' names for the NZXT mode in their
+/// place, before the NZXT modes had names of their own; a value it doesn't
+/// know carries over, so that its own error names the NZXT modes.
 pub const RENAMED: &[Renamed] = &[
     Renamed {
         old: "hover.detail",
@@ -620,6 +630,27 @@ pub const RENAMED: &[Renamed] = &[
         kept: &[],
         carried: true,
     },
+    Renamed {
+        old: "gamemode.nzxt",
+        new: "gamemode.nzxt",
+        values: &[
+            ("power-saver", "quiet"),
+            ("balanced", "normal"),
+            ("performance", "full"),
+        ],
+        kept: &["quiet", "normal", "full"],
+        carried: true,
+    },
+];
+
+/// Sections that have a new name, which a file may still set by its old
+/// one, as [`RENAMED`] has settings: the NZXT modes' presets, which were
+/// the power modes' before the NZXT modes had names of their own, in the
+/// same order.
+pub const RENAMED_SECTIONS: &[(&str, &str)] = &[
+    ("nzxt.power_saver", "nzxt.quiet"),
+    ("nzxt.balanced", "nzxt.normal"),
+    ("nzxt.performance", "nzxt.full"),
 ];
 
 impl Renamed {
@@ -734,9 +765,10 @@ fn section(settings: &Table, path: &str) -> Option<Table> {
 }
 
 /// Each setting `mine`, from the file `name`, sets by its old name, under
-/// its new one. Before the merge, since the shipped table sets the new
-/// name, which would win over the old one in the table merged. A file
-/// that sets both has the new one win.
+/// its new one, and each of [`RENAMED_SECTIONS`] it sets. Before the merge,
+/// since the shipped table sets the new name, which would win over the old
+/// one in the table merged. A file that sets both has the new one win, and
+/// of two sections, the old one fills in only what the new one leaves out.
 ///
 /// The sizes of [`RESIZED`] become their shares too, of `font.size` and
 /// `icons.size` as `mine` sets them, or else as `shipped` has them. A
@@ -744,6 +776,21 @@ fn section(settings: &Table, path: &str) -> Option<Table> {
 /// that name, and would take an empty one in and fail.
 fn rename(lua: &Lua, mine: &Table, shipped: Sizes, name: &str) -> Result<(), String> {
     let file = name.trim_start_matches(['@', '=']);
+    for &(old, new) in RENAMED_SECTIONS {
+        let (path, key) = old.rsplit_once('.').unwrap_or_default();
+        let Some(from) = section(mine, path) else {
+            continue;
+        };
+        let value: Value = from.raw_get(key).map_err(message)?;
+        if value.is_nil() {
+            continue;
+        }
+        from.raw_set(key, Value::Nil).map_err(message)?;
+        match (section(mine, new), value) {
+            (Some(to), Value::Table(settings)) => fill(&to, &settings).map_err(message)?,
+            (_, value) => put(lua, mine, new, value)?,
+        }
+    }
     let mut left = Vec::new();
     for r in RENAMED {
         let (path, old) = r.old.rsplit_once('.').unwrap_or_default();
@@ -846,6 +893,23 @@ fn put(lua: &Lua, settings: &Table, path: &str, value: Value) -> Result<(), Stri
             // Not a section, which the settings name as wrong.
             _ => return Ok(()),
         };
+    }
+    Ok(())
+}
+
+/// Each setting of the section `old` that the section `new` doesn't set,
+/// at every depth, as [`put`] keeps the first value set. A list, such as a
+/// curve's points, is one value, as [`merge`] has it.
+fn fill(new: &Table, old: &Table) -> mlua::Result<()> {
+    for pair in old.pairs::<Value, Value>() {
+        let (key, value) = pair?;
+        match (new.raw_get::<Value>(key.clone())?, &value) {
+            (Value::Nil, _) => new.raw_set(key, value)?,
+            (Value::Table(n), Value::Table(o)) if n.raw_len() == 0 && o.raw_len() == 0 => {
+                fill(&n, o)?;
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
