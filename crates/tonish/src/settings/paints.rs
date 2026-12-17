@@ -255,8 +255,8 @@ pub(super) fn paint_rects(p: &Placed) -> ([Point; 2], [Point; 2]) {
 }
 
 impl Settings {
-    /// The colours the window was last drawn in, which most of the sheet's
-    /// are made from, for a press, which has no pen.
+    /// The colours the window was last drawn in, for a press, which has no
+    /// pen: those every sheet of colours but an override's is made from.
     pub(super) fn scheme(&self) -> Theme {
         self.theme.clone().unwrap_or_else(Theme::builtin)
     }

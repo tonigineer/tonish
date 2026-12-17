@@ -1,9 +1,9 @@
-//! The overrides' rows show only the colours a side overrides, with Add
-//! override on a line under them. Its sheet offers the scheme's colours the
-//! side doesn't override yet, each in the side's own colour, and the one
-//! picked opens the sheet of colours on its row. The row shows while that
-//! sheet is open, and stays once a colour is picked there; an override
-//! that follows the scheme again goes.
+//! Add override, the line under the overrides' rows, which show only the
+//! colours a side overrides. Its sheet offers the scheme's colours the side
+//! doesn't override yet, each in the scheme's own colour of that side, and
+//! the one picked opens the sheet of colours on its row. The row shows
+//! while that sheet is open, and stays once a colour is picked there; an
+//! override that follows the scheme again goes.
 
 use renderer::{Circle, Point, Shape};
 
@@ -16,7 +16,6 @@ use crate::icons::symbols::Symbol;
 use crate::theme::schemes;
 use crate::widgets::Align;
 
-/// What the line says.
 const ADD: &str = "Add override";
 /// In the sheet: the middle of its title's line and where the colours
 /// start, from its top; the room in from its sides and under its last
@@ -36,7 +35,6 @@ pub(super) fn add_rect(p: &Placed) -> [Point; 2] {
     rect(x0, p.middle - half, x1, p.middle + half)
 }
 
-/// The row of side `light`'s override of `role`.
 fn row_of(light: bool, role: Role) -> Option<&'static Row> {
     rows().find(
         |r| matches!(r.control, Control::Override { light: l, role: o } if l == light && o == role),

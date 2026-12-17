@@ -1086,12 +1086,13 @@ impl Settings {
             .collect()
     }
 
-    /// An open picker's box, the looks', the icons' or the fonts': hanging
-    /// from the button that opened it, below it, or above it where there is
-    /// more room there. The controls' picker spans the column, as many
-    /// looks to a line as fit, and only as high as their lines need; the
-    /// icons' is only as wide as its boxes; the others keep a size of their
-    /// own, so that what they hold keeps its size.
+    /// An open picker's or sheet's box: hanging from the button that
+    /// opened it, below it, or above it where there is more room there.
+    /// The controls' picker spans the column, as many looks to a line as
+    /// fit, and only as high as their lines need; the icons' is only as
+    /// wide as its boxes; the sheet of colours, the profiles and Add
+    /// override's sheet are as high as what they hold; the others keep a
+    /// size of their own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
         if let Some(r) = self.arrange_sheet(size) {
             return r;

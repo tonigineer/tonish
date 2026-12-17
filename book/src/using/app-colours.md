@@ -1,6 +1,6 @@
 # App colours
 
-tonish can colour your other apps in its [colour scheme](settings.md#the-colours): GTK and Qt apps, Hyprland's borders, background and shadows, the terminal programs kitty, btop, cava, yazi, Neovim and lazygit, and Vesktop, Zed, Code, Zen, Spicetify and LibreOffice. For each app you switch on, it writes the scheme's colours where the app reads them, for most apps in a file of tonish's own, points the app's own config at them once, and has a running app read them again. From then on the app follows every change of the scheme and of the side tonish shows, and kitty and Vesktop follow [`font.family`](settings.md#the-settings) too. Switched off, an app loses them again.
+tonish can colour your other apps in its [colour scheme](settings.md#the-colours): GTK and Qt apps, Hyprland's borders, background and shadows, the terminal programs kitty, btop, cava, yazi, Neovim and lazygit, and Vesktop, Zed, Code, Zen, Spicetify and LibreOffice. For each app you switch on, it writes the scheme's colours where the app reads them, for most apps in a file of tonish's own, points the app's own config at them once, and has a running app read them again. From then on the app follows every change of the scheme, of your [overrides](settings.md#the-colours) of its colours and of the side tonish shows, and kitty and Vesktop follow [`font.family`](settings.md#the-settings) too. Switched off, an app loses them again.
 
 Every app is off as shipped, and tonish changes nothing of an app's until you switch it on.
 
@@ -142,8 +142,24 @@ tonish takes back every app that is off as it starts and at every write, so that
 
 ## How the colours are made
 
-tonish makes every colour it writes from the scheme's palette, for both sides of the scheme, and names each by its role. The palette's own colours, such as `primary`, `surface` and `on_surface`, pass through as they are. tonish makes the others, under Material's names, such as `primary_container` and `surface_container_high`, by rules of its own, in OKLCH, where a step in lightness looks the same size in every hue: a container mixes its accent into the surface, the raised surfaces climb in steps toward the text, the outline stands out from the surface at 3:1, as WCAG 2 asks of a line, and every text colour tonish makes reads on its background at 4.5:1, as WCAG 2 asks of text. Most apps take the side tonish shows, where Zed and Code take each side in a theme of its own, and Zen both in one stylesheet.
+tonish makes every colour it writes from the scheme's palette, with your overrides over it, for both sides of the scheme, and names each by its role. The palette's own colours, such as `primary`, `surface` and `on_surface`, pass through as they are. tonish makes the others, under Material's names, such as `primary_container` and `surface_container_high`, by rules of its own, in OKLCH, where a step in lightness looks the same size in every hue: a container mixes its accent into the surface, the raised surfaces climb in steps toward the text, the outline stands out from the surface at 3:1, as WCAG 2 asks of a line, and every text colour tonish makes reads on its background at 4.5:1, as WCAG 2 asks of text. Most apps take the side tonish shows, where Zed and Code take each side in a theme of its own, and Zen both in one stylesheet.
 
-The terminal's sixteen colours, with its foreground, background, cursor and selection, are the palette's own where its file names them, under `terminal`; see [The colours](settings.md#the-colours). tonish makes those it leaves out: black and white from the raised surface and the dimmer text, the six others at hues of tonish's own, in the primary colour's lightness, each bright colour a step lighter on a dark side and darker on a light one, and every one readable on the terminal's background. A terminal takes them as they are.
+Your [overrides](settings.md#the-colours), `theme.overrides`, each take the place of one of the palette's own colours on their side, before tonish makes any other from them:
+
+| Override | The palette's colour it replaces |
+|---|---|
+| `accent` | `primary` |
+| `second` | `tertiary` |
+| `alert` | `secondary` |
+| `bad` | `error` |
+| `text` | `on_surface`, and the terminal's foreground |
+| `surface` | `surface`, and the terminal's background |
+| `raised` | `surface_container` |
+| `shadow` | `shadow` |
+| `outline` | `outline_variant` |
+
+`good` replaces none of them, and no app takes it: success takes the terminal's green, as below. The palette's other colours stay its own, such as `on_primary`, the text on its primary colour, and the terminal's colours its file names: chosen for the palette's own colours, they may read poorly on yours.
+
+The terminal's sixteen colours, with its foreground, background, cursor and selection, are the palette's own where its file names them, under `terminal`, but for a foreground and a background your text and surface override; see [The colours](settings.md#the-colours). tonish makes those it leaves out: black and white from the raised surface and the dimmer text, the six others at hues of tonish's own, in the primary colour's lightness, each bright colour a step lighter on a dark side and darker on a light one, and every one readable on the terminal's background. A terminal takes them as they are.
 
 A scheme's terminal colours are chosen for its terminal's background, and some read badly as text on a window, as a pale yellow does on a light side. So each has a twin for text: the same colour where it reads on the surface at 4.5:1 already, and otherwise the colour made darker or lighter, in its own hue, until it does. The code in Neovim, Zed and Code takes the twins, and so do the editors' changes and the warnings that GTK, Vesktop and the editors show as text. Warning and success take the terminal's yellow and green, the colours desktops give them, rather than an accent, whose hue is whatever the scheme's is: as a fill, the colour itself, with text that reads on it, and as text, its twin.

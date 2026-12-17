@@ -1,9 +1,10 @@
 //! The settings' areas, a module each, by what a setting is about rather
 //! than by the widget that shows it. An area has parts, which the window
-//! shows one at a time under a strip of tabs; a part has groups, and a
-//! group is a table of rows: a row names its setting's path, its control,
-//! the functions that read and set its value, and what the window says of
-//! it, so that a new setting in the window is a row and nothing more.
+//! shows on one page, one after another, under a strip of tabs; a part has
+//! groups, and a group is a table of rows: a row names its setting's path,
+//! its control, the functions that read and set its value, and what the
+//! window says of it, so that a new setting in the window is a row and
+//! nothing more.
 //!
 //! A widget's part comes from its module in `settings/widgets/`, and the
 //! area only names it.
@@ -60,7 +61,8 @@ pub(super) enum Control {
     },
     /// The line under a side's overrides that adds one: it opens the
     /// scheme's colours the side doesn't override yet, and the one picked
-    /// opens the sheet of colours on its row, which shows from then on.
+    /// opens the sheet of colours on its row, which shows while that sheet
+    /// is open and stays once a colour is picked there.
     AddOverride {
         light: bool,
     },

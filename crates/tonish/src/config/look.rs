@@ -39,7 +39,6 @@ pub struct Overrides {
 }
 
 impl Overrides {
-    /// The light side's set where `light`, else the dark side's.
     pub fn side(&self, light: bool) -> &SideOverrides {
         if light { &self.light } else { &self.dark }
     }

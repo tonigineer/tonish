@@ -195,10 +195,12 @@ local settings: Settings = {
         -- own, "#rrggbb". The surface is the background of the bar, the
         -- frame and every panel. An override changes its own colour alone:
         -- a surface of your own leaves the scheme's raised background as it
-        -- is. The apps above take the overrides too, and the terminal takes
-        -- its background from the surface and its text from the text. The
-        -- settings' Appearance area shows them under Colours & Text, where
-        -- the scheme picker shows every scheme with them.
+        -- is. The apps above take the overrides too, all but good, as they
+        -- take the terminal's green for it, and the terminal takes its
+        -- background from the surface and its text from the text. The
+        -- settings' Appearance area shows the ones you set under Colours &
+        -- Text, where Add override adds another and the scheme picker shows
+        -- every scheme with them.
         overrides = {
             dark = {
                 accent = "scheme",
