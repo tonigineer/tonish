@@ -1,7 +1,9 @@
 //! Hyprland: the colours of its borders, its groups, its background and its
 //! shadow in `tonish.lua`, which a Lua config requires, or in
-//! `tonish.conf`, which a classic config sources, and a reload over its
-//! socket, after which it reads them.
+//! `tonish.conf`, which a classic config sources. Hyprland reads the file
+//! again by itself as it changes, where it read it before and
+//! `misc:disable_autoreload` isn't set, and otherwise after a reload over
+//! its socket.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,6 +20,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: Some(crate::hyprland::reload),
+    reads_itself: Some(crate::hyprland::autoreloads),
 };
 
 const LUA: &str = include_str!("../../../../../assets/app-colours/hyprland/tonish.lua");

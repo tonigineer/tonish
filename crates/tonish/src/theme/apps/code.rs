@@ -61,6 +61,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: Some(reload),
+    reads_itself: None,
 };
 
 /// Code's own folder, as Code - OSS's and VSCodium's `product.json` name
