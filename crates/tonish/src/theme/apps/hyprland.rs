@@ -1,8 +1,9 @@
 //! Hyprland: the colours of its borders, its groups, its background and its
 //! shadow in `tonish.lua`, which a Lua config requires, or in
-//! `tonish.conf`, which a classic config sources. Hyprland reads them
-//! again by itself where they change, unless `misc:disable_autoreload` is
-//! set, and otherwise after a reload over its socket.
+//! `tonish.conf`, which a classic config sources. Hyprland reads the file
+//! again by itself as it changes, where it read it before and
+//! `misc:disable_autoreload` isn't set, and otherwise after a reload over
+//! its socket.
 
 use std::fs;
 use std::path::{Path, PathBuf};

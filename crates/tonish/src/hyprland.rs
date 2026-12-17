@@ -923,7 +923,9 @@ pub(crate) fn reload() -> Result<(), String> {
 /// Whether Hyprland reads its config again by itself where a file of it
 /// changed, as its config watcher does for every file it read unless
 /// `misc:disable_autoreload` is set (`CConfigWatcher` since 0.47, the same
-/// for a Lua config in 0.57). False where it can't be asked. It waits for
+/// for a Lua config in 0.57). False where it can't be asked, or doesn't
+/// know the option: a reload asked then reads the config twice at worst,
+/// where none would leave the colours as they were. It waits for
 /// Hyprland's answer, so it is for a thread of its own.
 pub(crate) fn autoreloads() -> bool {
     matches!(

@@ -1,6 +1,6 @@
 //! The other apps' colours: tonish writes the scheme into a file of its own
 //! for each app the settings turn on, points the app's own config at it
-//! once, and tells a running app to read it again, as Noctalia did with its
+//! once, and has a running app read it again, as Noctalia did with its
 //! templates. From an app switched off, it takes both back. It happens on a
 //! thread of its own, which waits while the colours stay as they are.
 //!
@@ -82,10 +82,12 @@ struct Target {
     /// Tells the running app to read its colours again: none for an app
     /// that reads them only as it starts. An error says why it couldn't.
     reload: Option<fn() -> Result<(), String>>,
-    /// Whether the running app reads a file of its config again by itself
-    /// where it changed, as Hyprland does unless `misc:disable_autoreload`
-    /// is set: a reload asked as well would have it read them twice. None
-    /// for an app that never does.
+    /// Whether the running app reads the files of its config again by
+    /// itself when one it read changes, as Hyprland does unless
+    /// `misc:disable_autoreload` is set, so that [`Target::reload`] would
+    /// have it read them twice. None for every other app, Code among them:
+    /// it watches the theme it shows, but its reload writes the themes
+    /// again once it has switched sides.
     reads_itself: Option<fn() -> bool>,
 }
 
@@ -992,8 +994,8 @@ mod tests {
 
     /// Hyprland reads its config again by itself where a file of it
     /// changed, unless `misc:disable_autoreload` is set (its
-    /// `CConfigWatcher`, 0.57.2): a reload asked after tonish's write had
-    /// it read the whole config twice, and run twice all it runs on load.
+    /// `CConfigWatcher`, 0.57.2): a reload asked as well would have it read
+    /// the whole config twice, and run twice all it runs on load.
     #[test]
     fn a_hyprland_that_reloads_by_itself_is_asked_for_no_second_reload() {
         use crate::hyprland::{Answering, Value};
