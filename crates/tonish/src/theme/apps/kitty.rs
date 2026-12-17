@@ -18,6 +18,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: Some(|| super::signal("kitty", "-USR1")),
+    reads_itself: None,
 };
 
 const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/kitty/tonish.conf");

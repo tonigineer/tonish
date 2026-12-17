@@ -38,6 +38,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: None,
+    reads_itself: None,
 };
 
 /// The family "tonish" with one theme, whose `appearance` is the side it

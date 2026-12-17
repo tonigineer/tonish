@@ -16,6 +16,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: Some(reload),
+    reads_itself: None,
 };
 
 const FLAVOR: &str = include_str!("../../../../../assets/app-colours/yazi/flavor.toml");
