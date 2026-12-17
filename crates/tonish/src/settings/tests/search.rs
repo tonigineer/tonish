@@ -286,6 +286,20 @@ fn what_the_search_found_shows_every_row_s_path() {
     }
 }
 
+/// Auto-hide, as people write it open, closed and hyphenated, in any case,
+/// and by a word of it.
+#[test]
+fn a_hyphenated_name_is_found_written_open_closed_or_hyphenated() {
+    let place = "Bar › Size and position".to_owned();
+    for words in ["auto hide", "autohide", "auto-hide", "Auto-Hide"] {
+        let s = searched(words);
+        assert_eq!(found(&s), [(place.clone(), vec!["bar.hide"])], "{words}");
+    }
+    let s = searched("hide");
+    let paths: Vec<_> = found(&s).into_iter().flat_map(|(_, rows)| rows).collect();
+    assert!(paths.contains(&"bar.hide") && paths.len() > 1, "{paths:?}");
+}
+
 /// The spacers' widths show on the ruler over the bar's parts rather than
 /// in their part, but they are settings all the same: the search finds
 /// each in its group, as a slider, and the command line offers it, by the

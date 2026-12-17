@@ -4,10 +4,13 @@
 //! that what the widgets share stands apart from what is the bar's.
 
 use super::*;
+use crate::config::Hide;
 use crate::icons::symbols::Symbol;
 use crate::settings::widgets::spacer;
 
 const ORIENTATIONS: &[(&str, &str)] = &[("Horizontal", "horizontal"), ("Vertical", "vertical")];
+
+const HIDES: &[(&str, &str)] = &[("Never", "never"), ("Maximised", "maximised")];
 
 /// A radius's slider, in whole pixels.
 const SLIDER_PX: Slider = Slider {
@@ -212,6 +215,28 @@ pub(in crate::settings) const AREA: Area = Area {
                         label: "Gap",
                         control: slider(0.0, 32.0, 1.0, "px"),
                         get: |c| Value::Number(c.bar.gap),
+                    },
+                    Row {
+                        path: "bar.hide",
+                        about: "Over a tiled window that fills the screen on Hyprland, the bar thins to a strip and the window takes its room.",
+                        when: None,
+                        set: |c, v| {
+                            c.bar.hide = match v.text() {
+                                "maximised" => Hide::Maximised,
+                                _ => Hide::Never,
+                            }
+                        },
+                        label: "Auto-hide",
+                        control: Control::Choice(HIDES),
+                        get: |c| {
+                            Value::Text(
+                                match c.bar.hide {
+                                    Hide::Never => "never",
+                                    Hide::Maximised => "maximised",
+                                }
+                                .into(),
+                            )
+                        },
                     },
                 ],
             },

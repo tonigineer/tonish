@@ -247,12 +247,13 @@ impl Shell {
     /// matters more, as [`Shell::show_hover`] waits for one, nor over a
     /// window in fullscreen, whose bar is under it: switching to such a
     /// window's workspace changes the layout too, which said so over a game
-    /// or a video.
+    /// or a video. Nor on a bar thinned to its strip, which doesn't show the
+    /// widget to say it from, and which a card would hold out.
     pub(super) fn announce(&mut self, output: OutputId, name: &'static str) {
         if self.loose() && !matches!(self.content, Content::Hover(_)) {
             return;
         }
-        if self.fullscreen.contains(&output) {
+        if self.fullscreen.contains(&output) || !self.bar_out(output) {
             return;
         }
         let Some(at) = self.widget_on(output, name) else {

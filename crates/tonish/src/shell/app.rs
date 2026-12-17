@@ -237,6 +237,7 @@ impl App for Shell {
         }
         if crate::hyprland::changed() {
             self.fullscreen_changed();
+            self.maximised_changed();
             self.layouts_changed();
             self.tabs_changed();
             self.redraw_widget(crate::widgets::layout::NAME);
@@ -255,6 +256,7 @@ impl App for Shell {
             self.sound_changed();
         }
         self.step_indicator();
+        self.step_hiding();
         if notifications::changed() {
             self.notifications_changed();
             self.redraw_widget(notifications::NAME);
@@ -320,6 +322,7 @@ impl App for Shell {
             self.hover_due(),
             self.announce_due(),
             self.indicator_due(),
+            self.hide_due(),
             self.column_due(),
             self.quiet_due(),
             self.power_due(),
@@ -353,7 +356,10 @@ impl App for Shell {
         // A card opened from here on takes the grab, as a press lets it.
         self.from_key = false;
         self.end_hold();
-        if self.indicator_pressed(on, at, button) || self.column_pressed(on, at, button) {
+        if self.indicator_pressed(on, at, button)
+            || self.column_pressed(on, at, button)
+            || self.bar_pressed(on, at)
+        {
             return;
         }
         // A press on what the pointer rests on is what it came for: its
@@ -443,7 +449,7 @@ impl App for Shell {
             self.window_moved(at);
             return;
         }
-        if self.indicator_moved(on, at) || self.column_moved(on, at) {
+        if self.indicator_moved(on, at) || self.column_moved(on, at) || self.bar_moved(on, at) {
             return;
         }
         self.pointer_home(self.home(on, at));
@@ -484,7 +490,8 @@ impl App for Shell {
             self.window_scrolled(at, scroll, shift);
             return;
         }
-        if self.indicator_scrolled(on, at, scroll) || self.column_scrolled(on) {
+        if self.indicator_scrolled(on, at, scroll) || self.column_scrolled(on) || self.bar_away(on)
+        {
             return;
         }
         // Hyprland's grab keeps the wheel over the bar on the popup, as it
@@ -549,6 +556,7 @@ impl App for Shell {
         if self.indicator_left(on) || self.column_left(on) {
             return;
         }
+        self.bar_left(on);
         if let On::Surface(output, surface) = on {
             self.rest(output, surface, None);
         }
@@ -787,7 +795,7 @@ impl App for Shell {
                 Some(Extra::Indicator) => self.indicator_moving(),
                 Some(Extra::Notifications) => self.column_moving(),
                 Some(Extra::Edge) => false,
-                None => self.widgets_moving(output, surface),
+                None => self.widgets_moving(output, surface) || self.hide_moving(output, surface),
             },
         }
     }
@@ -931,6 +939,7 @@ impl App for Shell {
                 let show = self.toggle_hud();
                 reply(if show { "shown" } else { "hidden" })
             }
+            Some(Message::Bar { action }) => reply(self.bar_message(action)),
             Some(Message::Launcher { action }) => {
                 // No press opens it, and typing into it needs the keyboard.
                 self.from_key = true;

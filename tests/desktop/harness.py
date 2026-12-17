@@ -543,7 +543,9 @@ class Desktop:
         return out
 
     def wait_for_workspaces(self, want):
-        assert wait_for(lambda: self.workspaces() == want), (
+        """In either order, since a message that acts on one monitor can't
+        tell which sway lists first."""
+        assert wait_for(lambda: sorted(self.workspaces()) == sorted(want)), (
             f"room for windows: {self.workspaces()}, wanted {want}"
         )
 

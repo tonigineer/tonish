@@ -21,7 +21,7 @@ impl Shell {
                 let Piece::Panel(p) = piece else {
                     continue;
                 };
-                for w in p.components.iter().filter_map(Component::widget) {
+                for w in p.shown_components().filter_map(Component::widget) {
                     if let Some(d) = w.next_change(&now) {
                         soonest = Some(soonest.map_or(d, |s| s.min(d)));
                         ons.push(On::Surface(*id, SurfaceId(i)));
@@ -142,7 +142,7 @@ impl Shell {
         launcher::on_monitor(output);
         (self.monitors.get(&output))
             .and_then(|m| m.panel(surface))
-            .is_some_and(|p| p.components.iter().any(Component::moving))
+            .is_some_and(|p| p.shown_components().any(Component::moving))
     }
 
     /// Every bar that holds widget `name` draws again, and its panel or its
@@ -303,6 +303,22 @@ impl Shell {
         size: (f32, f32),
         at: Spot,
     ) -> String {
+        // A panel waiting for its bar to come out is as good as open, and
+        // closing it keeps it from opening, as a key pressed twice asks.
+        if self.waits_for_bar(name) {
+            return match action {
+                Action::Show | Action::Open => "ok",
+                Action::Close => {
+                    self.stop_waiting(name);
+                    "ok"
+                }
+                Action::Toggle => {
+                    self.stop_waiting(name);
+                    "closed"
+                }
+            }
+            .into();
+        }
         let showing = self.shows(Content::Widget(name));
         match action {
             Action::Open if !showing => self.open(name, size, at),

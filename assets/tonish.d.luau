@@ -8,6 +8,7 @@
 --     luau-lsp analyze --definitions @tonish=tonish.d.luau config.luau
 
 export type Orientation = "horizontal" | "vertical"
+export type Hide = "never" | "maximised"
 export type PingStyle = "below" | "behind" | "bars"
 export type Holidays = ""
     | "de"
@@ -227,6 +228,7 @@ export type Settings = {
         thickness: number?,
         length: number?,
         gap: number?,
+        hide: Hide?,
         radius: Radius?,
         inverse_radius: number?,
     }?,
@@ -1002,4 +1004,9 @@ declare MeterStyle: {
 declare Orientation: {
     Horizontal: Orientation,
     Vertical: Orientation,
+}
+
+declare Hide: {
+    Never: Hide,
+    Maximised: Hide,
 }
