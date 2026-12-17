@@ -524,7 +524,9 @@ impl Settings {
         for (i, (_, hex)) in colors.iter().enumerate() {
             let (middle, _) = swatch(p, i, n);
             let center = card.at(middle.x, middle.y);
-            let color = card.pen.theme.role(hex).unwrap_or(card.pen.theme.surface);
+            // Bar's colour stands for the scheme's surface, as on the frame.
+            let t = &card.pen.theme;
+            let color = t.role(hex).map_or(t.surface, |c| t.or_surface(c));
             // A ring round each, which keeps a colour as dark as the window
             // in sight on it.
             let dot = Circle {

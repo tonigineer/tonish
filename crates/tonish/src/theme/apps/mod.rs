@@ -853,7 +853,7 @@ mod tests {
     #[test]
     fn every_template_fills_every_token_it_names() {
         let files = shipped();
-        for scheme in super::super::schemes::read_in(&[]) {
+        for scheme in super::super::schemes::read_in(&[], None) {
             for shows_light in [false, true] {
                 let c = Colours {
                     dark: roles::expand(&scheme.dark, true),

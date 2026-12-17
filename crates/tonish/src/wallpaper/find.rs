@@ -9,7 +9,7 @@ use std::process::Command;
 
 use tracing::debug;
 
-use crate::xdg;
+use crate::theme::skwd_wall;
 
 /// A wallpaper program tonish asks, in the order of [`ORDER`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub(super) fn running(monitor: Option<&str>) -> Option<(Program, Option<PathBuf>
     let (program, pid) = first(&processes())?;
     let shown = match program {
         Program::Skwd => {
-            let file = xdg::cache_home()?.join("skwd-wall-v2/outputs.json");
+            let file = skwd_wall::cache()?.join("outputs.json");
             skwd(&std::fs::read_to_string(file).unwrap_or_default())
         }
         Program::Awww | Program::Swww => awww(&answer(program.name(), &["query"])),

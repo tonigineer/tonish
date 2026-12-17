@@ -6,8 +6,8 @@ import pytest
 from harness import SURFACE, near, wait_for
 
 LAUNCHER = 'return { widgets = { left = { "launcher", "os" } } }'
-# The Tonish scheme's light surface, as `tonish_light` has it.
-LIGHT = (0xF1, 0xEE, 0xE8)
+# The Tonish scheme's light surface, as `tonish.json` has it.
+LIGHT = (0xE4, 0xE3, 0xE8)
 # On the bar along the top of the left monitor, clear of its widgets.
 BAR = (900, 30)
 # In the brightness's panel, which opens from the bar's middle without its

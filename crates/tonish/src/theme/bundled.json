@@ -1,5 +1,5 @@
 {
- "_about": "The colour schemes tonish brings, as colour values, in the palette-file format of the palettes tonish reads from ~/.config/noctalia/palettes.",
+ "_about": "The colour schemes tonish brings, as colour values, in the palette-file format of the palettes tonish reads from ~/.config/tonish/palettes.",
  "Ayu": {
   "dark": {
    "mPrimary": "#e6b450",
