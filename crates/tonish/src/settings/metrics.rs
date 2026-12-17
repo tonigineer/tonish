@@ -128,6 +128,11 @@ sizes! {
     gap = 10.0;
     /// In from a group's sides.
     inset = 14.0;
+    /// The arrow that drops a row's change in its group's margin, beside
+    /// the card. It grows with the font, as the margin it stands in does,
+    /// where the arrow before a control in a narrow window keeps the
+    /// controls' own size.
+    margin_arrow = 11.0;
     /// How much further in the label of a row is that hangs on another.
     indent = 14.0;
     /// Where the sliders' tracks start at the least, from the group's side,

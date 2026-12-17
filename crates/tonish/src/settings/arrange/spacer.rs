@@ -5,7 +5,7 @@
 //! search and the command line, which read the rows, still find it.
 
 use super::super::draw::Card;
-use super::super::layout::{dot_rect, targets};
+use super::super::layout::{arrow_rect, targets};
 use super::super::widgets::spacer::WIDTH;
 use super::*;
 use crate::widgets::Align;
@@ -98,7 +98,7 @@ impl Settings {
         if contains(laid.remove, local) {
             return Hit::RemoveSpacer(k, i);
         }
-        if p.row.set_here(changes) && contains(dot_rect(p), local) {
+        if p.row.set_here(changes) && contains(arrow_rect(p), local) {
             return Hit::Unset(p.row.path);
         }
         if let Some((hit, _)) = targets(p).into_iter().find(|&(_, r)| contains(r, local)) {

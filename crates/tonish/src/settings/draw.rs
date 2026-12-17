@@ -117,8 +117,7 @@ impl Settings {
             }
             let path = Some(p.row.path);
             let lit = focused.contains(&p.row.path) || (beside && self.described == path);
-            let carded = beside && !p.row.label.is_empty();
-            self.draw_row(card, p, lit, carded, changes);
+            self.draw_row(card, p, lit, beside, changes);
             carets = carets.or(self.draw_control(card, p, config, screen, now));
         }
         // Over the rows round its cell, as every one is drawn before it.
@@ -265,16 +264,17 @@ impl Settings {
     }
 
     /// Row `p` but for its control: `lit` while its motion's animation
-    /// shows or the card describes it, the arrow before the control while
-    /// the window set what it sets, its label, set in where it hangs on
-    /// another row, and what it does. `carded`, the card says what it does,
-    /// shows its path and has its Reset, and a dot takes the arrow's place.
+    /// shows or the card describes it, the arrow that drops what the window
+    /// set, its label, set in where it hangs on another row, and what it
+    /// does. `beside` the column, the card says what a row with a label
+    /// does, shows its path and has its Reset, and the arrow stands in the
+    /// group's margin rather than before the control.
     pub(super) fn draw_row(
         &self,
         card: &mut Card,
         p: &Placed,
         lit: bool,
-        carded: bool,
+        beside: bool,
         changes: &Changes,
     ) {
         if lit {
@@ -289,38 +289,32 @@ impl Settings {
         }
         // A block's words lead it, and its arrow stands on their first line.
         let block = p.row.label.is_empty();
-        if carded && p.row.set_here(changes) {
-            let [a, b] = dot_rect(p);
-            let y = card
-                .pen
-                .capitals(card.p0.y + (a.y + b.y) / 2.0, self.m.label());
-            let center = Point::new(card.p0.x + (a.x + b.x) / 2.0, y);
-            let color = card.accent(1.0);
-            card.scene.push(Circle {
-                center,
-                r: 3.0,
-                color,
-            });
-        } else if p.row.set_here(changes) {
-            let [a, b] = dot_rect(p);
-            let text = if block {
-                self.m.about_size()
+        let carded = beside && !block;
+        if p.row.set_here(changes) {
+            // The margin is narrower than the arrow before a control, which
+            // keeps the controls' size, so the two are drawn to their boxes.
+            let ([a, b], side, disc) = if beside {
+                (
+                    margin_arrow_rect(p),
+                    self.m.margin_arrow(),
+                    self.m.inset() / 2.0 - 1.0,
+                )
             } else {
-                self.m.label()
+                (arrow_rect(p), 15.0, 6.5)
             };
-            let y = card.pen.capitals(card.p0.y + (a.y + b.y) / 2.0, text);
+            let y = on_capitals(card, p, (a.y + b.y) / 2.0);
             let center = Point::new(card.p0.x + (a.x + b.x) / 2.0, y);
             let hover = self.lit(Hit::Unset(p.row.path));
             if hover {
                 let color = card.ink(0.1);
                 card.scene.push(Circle {
                     center,
-                    r: 6.5,
+                    r: disc,
                     color,
                 });
             }
             let color = card.accent(if hover { 1.0 } else { 0.8 });
-            card.icon(Symbol::Undo, center, 15.0, color);
+            card.icon(Symbol::Undo, center, side, color);
         }
         let x = label_x(p);
         let words = self.words(p.row, (p.group[0].x, p.group[1].x));
@@ -340,7 +334,7 @@ impl Settings {
         // Only while it is asked for: the pointer on the name, or a search,
         // whose rows come from every area.
         if !carded && (self.lit(Hit::Label(p.row.path)) || self.searching()) {
-            draw_path(card, p, label, card.p0.x + dot_rect(p)[0].x);
+            draw_path(card, p, label, card.p0.x + arrow_rect(p)[0].x);
         }
         // A command's words are under its field, which draws them, since
         // what is wrong with its text takes their place.
@@ -920,6 +914,18 @@ fn emphasis(chosen: bool, lit: bool) -> f32 {
         (false, true) => 0.8,
         (false, false) => 0.55,
     }
+}
+
+/// Where an arrow on row `p`'s first line stands down the window, `y` being
+/// the middle of its box: on the capitals of that line's text, the label's
+/// or a block's words', so that it reads level with them.
+fn on_capitals(card: &mut Card, p: &Placed, y: f32) -> f32 {
+    let text = if p.row.label.is_empty() {
+        card.m.about_size()
+    } else {
+        card.m.label()
+    };
+    card.pen.capitals(card.p0.y + y, text)
 }
 
 /// The size a row's path is written at after its label.

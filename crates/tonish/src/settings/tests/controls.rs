@@ -546,7 +546,7 @@ fn a_corner_before_the_radius_rounds_or_squares_it_and_the_slider_sets_the_round
 }
 
 #[test]
-fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
+fn a_preset_sets_every_spring_at_once_and_its_arrow_drops_them_all() {
     let mut s = Settings::default();
     let config = Config::default();
     let at = control(&mut s, "animation");
@@ -563,15 +563,15 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
     let mut odd = config.clone();
     odd.animation.wobble.amount = 0.7;
     assert_eq!((row.get)(&odd), Value::Text(CUSTOM.into()));
-    // Its dot, in a window without the room for the card, shows for any
+    // Its arrow, in a window without the room for the card, shows for any
     // spring the panel set, and drops all of them, but not the frames a
     // second, which no preset sets.
     let mut changes = Changes::default();
     changes.set("animation.wobble.amount", Value::Number(2.0));
     let p = show_on(&mut s, FLOATING, "animation");
-    let dot = amid(dot_rect(&p));
+    let arrow = amid(arrow_rect(&p));
     let floating = window(FLOATING);
-    let Response::Unset(paths) = s.press(dot, floating, &config, SCREEN, &changes) else {
+    let Response::Unset(paths) = s.press(arrow, floating, &config, SCREEN, &changes) else {
         panic!("no unset");
     };
     assert_eq!(paths, presets::MOTIONS.paths());
@@ -582,21 +582,21 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
 /// In a window without the room for the card beside the column, which
 /// has the Reset where there is.
 #[test]
-fn a_dot_before_a_changed_setting_drops_its_change() {
+fn an_arrow_before_a_changed_setting_drops_its_change() {
     let mut s = Settings::default();
     let config = Config::default();
     let floating = window(FLOATING);
     let p = show_on(&mut s, FLOATING, "widgets.capsule.show");
     let at = amid(toggle_rect(&p));
-    let dot = amid(dot_rect(&p));
+    let arrow = amid(arrow_rect(&p));
     // Only once the panel has changed it.
     assert_eq!(
-        s.press(dot, floating, &config, SCREEN, &none()),
+        s.press(arrow, floating, &config, SCREEN, &none()),
         Response::Nothing
     );
-    assert!(s.pressable(dot, floating, &some()));
+    assert!(s.pressable(arrow, floating, &some()));
     assert_eq!(
-        s.press(dot, floating, &config, SCREEN, &some()),
+        s.press(arrow, floating, &config, SCREEN, &some()),
         Response::Unset(vec!["widgets.capsule.show"])
     );
     // The control itself still sets it.
@@ -1079,10 +1079,10 @@ fn no_choice_runs_into_its_label_at_any_width() {
                 let label = label_x(&p) + s.widths[p.row.label];
                 let n = p.row.control.options().len();
                 let [first, _] = segment_rect(&p, 0, n);
-                let [arrow, end] = dot_rect(&p);
+                let [arrow, end] = arrow_rect(&p);
                 let of = format!("{} of {} in {size:?}", p.row.path, area.name);
                 assert!(
-                    arrow.x >= label + DOT_GAP - 0.01,
+                    arrow.x >= label + ARROW_GAP - 0.01,
                     "{of}: {label} {}",
                     arrow.x
                 );

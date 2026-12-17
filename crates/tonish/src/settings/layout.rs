@@ -43,7 +43,9 @@ pub(super) enum Hit {
     Toggle(&'static str),
     Segment(&'static str, usize),
     Picker(Kind),
-    /// The arrow before a setting the window changed.
+    /// The arrow that drops what the window changed in a setting: before
+    /// its control, in its group's margin beside the card, or the card's
+    /// Reset.
     Unset(&'static str),
     /// A row's label and the path after it, which shows the path while the
     /// pointer is on it, and does nothing at a press.
@@ -127,6 +129,9 @@ pub(super) struct Placed {
     pub(super) segment: f32,
     /// How far its label is set in, for a row that hangs on another.
     pub(super) indent: f32,
+    /// Where the arrow that drops its change ends across, where the window
+    /// has no room for the card, as [`Settings::line_up_arrows`] gives it.
+    pub(super) arrow: f32,
     top_y: f32,
     /// The window's sizes it was laid out at.
     pub(super) m: Metrics,
@@ -294,21 +299,32 @@ pub(super) fn control_start(p: &Placed) -> f32 {
         .fold(p.track.0, f32::min)
 }
 
-/// The arrow that drops a changed setting: on the row's first line, just
-/// before its control, so that it is read with the value it drops. A
-/// block, whose words lead it, has it at the end of their first line,
-/// which they stop short of.
-pub(super) fn dot_rect(p: &Placed) -> [Point; 2] {
-    let (end, middle) = match p.row.control {
-        _ if p.row.label.is_empty() => {
-            (p.group[1].x - p.m.inset(), p.top() + p.m.about_line() / 2.0)
-        }
-        // A command's field has a line of its own, which leaves the
-        // label's line to the arrow, at its end, over the field's end.
-        Control::Command(_) => (p.group[1].x - p.m.inset(), p.middle),
-        _ => (control_start(p) - DOT_GAP, p.middle),
-    };
-    rect(end - DOT, middle - 10.0, end, middle + 10.0)
+/// The middle of row `p`'s first line, down the window: its label's, or
+/// a block's, whose words lead it, their first line's.
+pub(super) fn first_line(p: &Placed) -> f32 {
+    if p.row.label.is_empty() {
+        p.top() + p.m.about_line() / 2.0
+    } else {
+        p.middle
+    }
+}
+
+/// The arrow that drops a changed setting where the window has no room
+/// for the card: on the row's first line, where
+/// [`Settings::line_up_arrows`] puts its end.
+pub(super) fn arrow_rect(p: &Placed) -> [Point; 2] {
+    let middle = first_line(p);
+    rect(p.arrow - ARROW, middle - 10.0, p.arrow, middle + 10.0)
+}
+
+/// The arrow that drops a changed setting beside the card: in its group's
+/// margin, before the label and a badge's tile, where the arrows of a
+/// page stand in one column whatever their rows hold, and level with the
+/// row's first line.
+pub(super) fn margin_arrow_rect(p: &Placed) -> [Point; 2] {
+    let (x, y) = (p.group[0].x + p.m.inset() / 2.0, first_line(p));
+    let half = p.m.margin_arrow() / 2.0;
+    rect(x - half, y - half, x + half, y + half)
 }
 
 pub(super) fn toggle_rect(p: &Placed) -> [Point; 2] {
@@ -917,6 +933,7 @@ impl Settings {
                         track,
                         segment: self.segment(row, indent, (x0, x1)),
                         indent,
+                        arrow: 0.0,
                         top_y: row_top,
                         m: self.m,
                     });
@@ -933,6 +950,7 @@ impl Settings {
                 }
             }
         }
+        self.line_up_arrows(&mut rows);
         let height = bottom;
         let [v0, v1] = self.view(size);
         let run = Run {
@@ -1048,15 +1066,20 @@ impl Settings {
         self.rows(size).into_iter().find(|p| p.row.path == path)
     }
 
+    /// How wide `text` is at the labels' size, a part's name or a row's
+    /// label: as measured when the window was drawn, or reckoned before.
+    fn text_width(&self, text: &str) -> f32 {
+        (self.widths.get(text).copied())
+            .unwrap_or_else(|| text.chars().count() as f32 * self.m.tab_char())
+    }
+
     /// Each tab's start and end along the strip, from its start: as wide as
-    /// its part's name, measured as the window was drawn, or reckoned
-    /// before.
+    /// its part's name.
     pub(super) fn spans(&self) -> Vec<(f32, f32)> {
         let mut x = 0.0;
         (self.tabs().iter())
             .map(|t| {
-                let name = (self.widths.get(t.name).copied())
-                    .unwrap_or(t.name.chars().count() as f32 * self.m.tab_char());
+                let name = self.text_width(t.name);
                 let span = (x, x + name + 2.0 * self.m.tab_pad());
                 x = span.1 + self.m.tab_gap();
                 span
@@ -1200,7 +1223,7 @@ impl Settings {
     /// part: its control takes the pointer, draws and is held as anywhere.
     pub(super) fn placed_in(&self, row: &'static Row, [s0, s1]: [Point; 2], top: f32) -> Placed {
         let end = s1.x - self.m.inset() - self.m.value();
-        Placed {
+        let mut p = Placed {
             row,
             group: [s0, s1],
             middle: top + self.m.row() / 2.0,
@@ -1209,8 +1232,37 @@ impl Settings {
             track: (self.controls((s0.x, s1.x)), end),
             segment: self.segment(row, 0.0, (s0.x, s1.x)),
             indent: 0.0,
+            arrow: 0.0,
             top_y: top,
             m: self.m,
+        };
+        self.line_up_arrows(std::slice::from_mut(&mut p));
+        p
+    }
+
+    /// Where the arrows of a page's `rows` end across, where the window
+    /// has no room for the card: in one column, a gap before the page's
+    /// leftmost control on a label's line, so that they read down the page
+    /// as one, as the arrows in the margin do beside the card. A command's
+    /// field has a line of its own, which leaves its label's line to the
+    /// arrow, in the column too, or at the line's end on a page with no
+    /// other control. A label that reaches past the column keeps its arrow
+    /// just after it, which [`Settings::segment`] keeps the room for
+    /// before a choice; and a block, whose words lead it, has its arrow at
+    /// the end of their first line, which they stop short of.
+    fn line_up_arrows(&self, rows: &mut [Placed]) {
+        let column = (rows.iter())
+            .filter(|p| !p.row.label.is_empty() && !matches!(p.row.control, Control::Command(_)))
+            .map(|p| control_start(p) - ARROW_GAP)
+            .reduce(f32::min);
+        for p in rows {
+            p.arrow = match column {
+                Some(column) if !p.row.label.is_empty() => {
+                    let label = label_x(p) + self.text_width(p.row.label);
+                    column.max(label + ARROW_GAP + ARROW)
+                }
+                _ => p.group[1].x - p.m.inset(),
+            };
         }
     }
 
@@ -1376,8 +1428,8 @@ impl Settings {
         if !contains(self.view(size), local) {
             return None;
         }
-        // Beside the column, a row with a label leaves its path and its
-        // Reset to the card.
+        // Beside the column, a row with a label leaves its path to the
+        // card, and every row's arrow stands in its group's margin.
         let beside = self.beside(size);
         let laid = self.lay(size);
         if laid.held.is_some_and(|h| contains(h, local)) {
@@ -1385,13 +1437,16 @@ impl Settings {
         }
         for p in laid.rows {
             let carded = beside && !p.row.label.is_empty();
+            if beside && p.row.set_here(changes) && contains(margin_arrow_rect(&p), local) {
+                return Some(Hit::Unset(p.row.path));
+            }
             if let Some(hit) = self.editor_at(&p, local) {
                 return Some(hit);
             }
             if let Some(i) = (self.code_rects(&p).iter()).position(|r| contains(*r, local)) {
                 return Some(Hit::Code(i));
             }
-            if !carded && p.row.set_here(changes) && contains(dot_rect(&p), local) {
+            if !beside && p.row.set_here(changes) && contains(arrow_rect(&p), local) {
                 return Some(Hit::Unset(p.row.path));
             }
             if let Some(hit) = self.block_at(&p, local) {
@@ -1450,7 +1505,7 @@ impl Settings {
         let end = beside.unwrap_or_else(|| match row.control {
             Control::Text(_) | Control::Path(..) => self.controls((x0, x1)) - self.m.inset(),
             _ if row.label.is_empty() && !row.paths().is_empty() => {
-                x1 - self.m.inset() - DOT - DOT_GAP
+                x1 - self.m.inset() - ARROW - ARROW_GAP
             }
             _ => x1 - self.m.inset(),
         });
@@ -1491,11 +1546,9 @@ impl Settings {
         let label = if row.label.is_empty() {
             0.0
         } else {
-            let w = (self.widths.get(row.label).copied())
-                .unwrap_or_else(|| row.label.chars().count() as f32 * m.tab_char());
-            w + DOT_GAP
+            self.text_width(row.label) + ARROW_GAP
         };
-        let start = x0 + m.inset() + indent + tile_room(row, m) + label + DOT + DOT_GAP;
+        let start = x0 + m.inset() + indent + tile_room(row, m) + label + ARROW + ARROW_GAP;
         let room = (x1 - m.inset() - start).max(0.0);
         SEGMENT.max(widest + 2.0 * SEGMENT_PAD).min(room / n)
     }

@@ -93,11 +93,17 @@ impl Settings {
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
-    /// As [`Settings::field_on`], the middle of the arrow before row
-    /// `path`, which the window shows once it set the row.
+    /// As [`Settings::field_on`], the middle of the arrow that drops row
+    /// `path`'s change, which the window shows once it set the row: in its
+    /// group's margin beside the card, or else before its control.
     pub(crate) fn unset_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
-        let [a, b] = layout::dot_rect(&tests::show_on(self, size, path));
+        let p = tests::show_on(self, size, path);
+        let [a, b] = if self.beside(size) {
+            layout::margin_arrow_rect(&p)
+        } else {
+            layout::arrow_rect(&p)
+        };
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
@@ -189,8 +195,8 @@ const SWATCH_R: f32 = 8.0;
 const SHEET_GAP: f32 = 6.0;
 /// The box of the arrow that drops a change, which keeps its own size as
 /// the controls it stands before do, and the room it keeps from them.
-const DOT: f32 = 22.0;
-const DOT_GAP: f32 = 8.0;
+const ARROW: f32 = 22.0;
+const ARROW_GAP: f32 = 8.0;
 
 /// Whether a press on `hit` does something: not beside everything, not
 /// between a sheet's parts, and not on a graph, which zooms at the wheel,

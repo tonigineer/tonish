@@ -1039,7 +1039,7 @@ fn the_spacer_s_width_is_held_and_let_go_as_any_slider() {
     assert_eq!(s.spacer_sheet, Some((0, 1)), "it stays open");
     let mut set = Changes::default();
     set.set("spacer.width", Value::Number(1.0));
-    let arrow = amid(dot_rect(&width));
+    let arrow = amid(arrow_rect(&width));
     assert!(in_box(&[[Point::new(arrow.0, arrow.1); 2]], sheet));
     assert_eq!(s.hit(arrow, SCREEN, &set), Some(Hit::Unset("spacer.width")));
     assert_eq!(
