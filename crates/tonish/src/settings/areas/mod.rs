@@ -64,9 +64,9 @@ pub(super) enum Control {
     /// shows the command alone, which is what it runs: the check says what
     /// an empty one does, faint in the field, or what is wrong with it.
     Command(Check),
-    /// Every animation setting at once, or every one of the liquid's, a
-    /// segment for each preset, as a choice is; none lit while the settings
-    /// are none of them.
+    /// Every animation setting at once, or every one of the liquid's or of
+    /// the panel's, a segment for each preset, as a choice is; none lit
+    /// while the settings are none of them.
     Presets(Presets),
     /// A font family, picked from every one fontconfig has.
     Font,
@@ -666,7 +666,7 @@ pub(super) const fn preview(path: &'static str, which: Preview, when: fn(&Config
     }
 }
 
-/// What the presets' row is while the animation settings are none of them.
+/// What a row of presets is while the settings they set are none of them.
 pub(super) const CUSTOM: &str = "Custom";
 
 pub(super) fn largest(radii: [f32; 4]) -> f32 {

@@ -1,5 +1,6 @@
 //! The Panels & Motion area: the panels that open from the bar, the
-//! hovers under its widgets, and how both move.
+//! hovers under its widgets, how both move, and the liquid that joins a
+//! panel to its edge.
 
 use super::*;
 use crate::icons::symbols::Symbol;

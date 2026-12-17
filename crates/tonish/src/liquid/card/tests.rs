@@ -187,8 +187,8 @@ fn dragged_far_past_where_it_docks_it_tears_off_the_bars_end() {
 fn a_free_card_let_go_while_a_bridge_reaches_it_docks() {
     let mut p = opened();
     pull_off(&mut p);
-    // Back to where the bridge shows again but has not joined yet: the
-    // card's centre 167 px from the bar, half way to breaking.
+    // Back to where the liquid reaches for it again, though it is still free:
+    // the card's centre 167 px from the bar, half way to breaking.
     let from = (400.0, grip(&p));
     drag(&mut p, from, (700.0, 130.0));
     assert!(p.out(), "{:?}", p.pose());
@@ -705,6 +705,8 @@ fn pulled_off_the_island_breaks_free_and_the_bar_draws_back() {
     assert!(!covered(&scene, 859.0, 20.0) && !covered(&scene, 1061.0, 20.0));
 }
 
+// ── The liquid and the give ──────────────────────────────────────────────────
+
 /// Brought back, let go and docked, thrown off and caught again: whatever a
 /// hand does, the liquid goes from one frame to the next no faster than its
 /// spring and the closing of the last 24 pixels take it, and is as wide as
@@ -831,6 +833,8 @@ fn a_card_with_no_deform_keeps_its_shape_whatever_the_hand_does() {
         assert_eq!((pose.drawn, pose.swing, pose.sag), (0.0, 0.0, 0.0));
     }
 }
+
+// ── Every setting at either end ──────────────────────────────────────────────
 
 /// Every setting of the liquid and the panel at either end of its range, with
 /// every shape, the thickness at the ends of the settings window's.

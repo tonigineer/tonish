@@ -200,6 +200,7 @@ vec2 given(vec2 p) {
     vec2 at = level ? vec2(c.x, c.y * v_melt.y) : vec2(c.y, c.x * v_melt.x);
     vec2 h = level ? half_size : half_size.yx;
     float middle = dot(v_melt.xy, v_box.xy) - v_melt.z - v_give.w;
+    // 30 is Give::ROOT in shapes/sdf.rs.
     float root = max(middle - h.y - abs(v_give.x), 30.0);
     float gives = smooth_step((middle + at.y) / root);
     float a = clamp(at.x / h.x, -1.0, 1.0);

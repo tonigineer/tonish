@@ -59,9 +59,9 @@ struct Instance {
     /// The sweep's pivot, from and turn, with a turn below 0 for none.
     sweep: [f32; 4],
     /// The shift and the width of the fade across the edge, as [`Sdf`] has
-    /// them, and the form the box gives in, as its place in
-    /// [`Form::ALL`](crate::shapes::Form::ALL), for which no attribute is
-    /// left.
+    /// them, and the form the box gives in, as its discriminant, which is its
+    /// place in [`Form::ALL`](crate::shapes::Form::ALL). It shares this one
+    /// because the 16 attributes OpenGL ES 3.0 promises are all taken.
     shadow: [f32; 4],
     /// The framebuffer's pixels a later shape covers whole and opaque, as
     /// [`covered`] gives them, which the quad leaves out; none where the

@@ -7,8 +7,8 @@
 //!
 //! [`Edge`] is where an edge runs, and a [`Dock`] where along it a card may
 //! hang. [`Card`] is a card's life on springs and under the pointer, [`Pose`]
-//! is where it is at one moment, and [`draw()`] turns a pose into shapes,
-//! with the [`Look`] the settings give it.
+//! is where it is and what its liquid is doing at one moment, and [`draw()`]
+//! turns a pose into shapes, with the [`Look`] the settings give it.
 
 pub(crate) mod badge;
 mod card;

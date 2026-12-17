@@ -3,8 +3,8 @@
 //! `changes.luau`, rather than being a setting of its own that the springs
 //! fall back to: `config.luau` sets every spring, as the shipped file does,
 //! and would hide it. The liquid and the panel it pulls at have presets of
-//! their own among them, each of which leaves what the other sets, so that
-//! any panel goes with any liquid.
+//! their own as well, each of which leaves what the other sets alone, so
+//! that any panel goes with any liquid.
 
 use crate::changes::Value;
 use crate::config::{Animation, Attaching, Detaching, Liquid, Motion, PanelShape, Ripples, Wobble};

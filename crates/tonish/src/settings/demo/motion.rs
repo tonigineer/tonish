@@ -14,6 +14,8 @@ use crate::settings::layout::rect;
 use crate::settings::presets;
 use crate::widgets::Align;
 
+// ── The journey ──────────────────────────────────────────────────────────────
+
 /// The panel on its journey, as wide as panels are for their size.
 const OFF: (f32, f32) = (340.0, 150.0);
 
@@ -324,7 +326,7 @@ pub(super) fn hold(ctx: &mut Ctx) {
     ctx.say("the bar holds it back from the hand");
 }
 
-// ── The liquid, close up ────────────────────────────────────────────────────
+// ── The liquid, close up ─────────────────────────────────────────────────────
 
 /// How long the pull takes that every setting of the liquid shows, close up,
 /// and its moments: the hand pulls the panel off the bar from `OUT.0` to
@@ -595,7 +597,7 @@ pub(super) fn recoil(ctx: &mut Ctx) {
     ctx.say("the bar's edge springs as the liquid lets go");
 }
 
-// ── The panel, whole ────────────────────────────────────────────────────────
+// ── The panel, whole ─────────────────────────────────────────────────────────
 
 /// How a panel behaves: everything of it at once.
 pub(super) fn panel(ctx: &mut Ctx) {
@@ -650,7 +652,7 @@ pub(super) fn settling(ctx: &mut Ctx) {
     ctx.say("how soon it comes to rest: low, it wobbles on");
 }
 
-// ── What the panel holds ────────────────────────────────────────────────────
+// ── What the panel holds ─────────────────────────────────────────────────────
 
 /// What the panel holds on its journey, so that it reads as a panel: the
 /// traffic's, its title, the rates down and up, and a graph of the last

@@ -136,7 +136,8 @@ fn a_demo_differs_at_its_setting_s_least_and_most() {
 
 /// With the settings as they are, every motion's demo shows the panel in
 /// the same place at the same moment: only what each marks differs. So do
-/// the liquid's, close up, and those of them slowed as it parts.
+/// the liquid's, close up, those of them slowed as it parts, and the
+/// panel's.
 #[test]
 fn every_motion_s_demo_is_the_same_journey() {
     let c = Config::default();
@@ -251,7 +252,7 @@ fn the_pictures_compared_show_at_one_size_the_farthest_s() {
     assert_eq!(farthest(wobble, &c, &shown), c.animation.detaching.distance);
 }
 
-// ── The wallpaper ───────────────────────────────────────────────────────────
+// ── The wallpaper ────────────────────────────────────────────────────────────
 
 /// Has the pictures show a wallpaper whose colour says where on the
 /// monitor each of its pixels is: red across, from 0 at the left side to

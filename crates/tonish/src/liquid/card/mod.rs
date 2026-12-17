@@ -27,9 +27,10 @@ const RESIZE: Motion = Motion {
     damping: 1.0,
 };
 
-/// The liquid follows the card this closely, and this closely its foot on the
-/// edge follows a card that moves along it: near enough that it never looks
-/// left behind, and far enough that it flows rather than is dragged.
+/// The liquid follows the card this closely, and its foot on the edge follows
+/// a card that moves along it about as closely, on [`FOOT`]: near enough that
+/// it never looks left behind, and far enough that it flows rather than is
+/// dragged.
 pub(crate) const BOND: Motion = Motion {
     stiffness: 700.0,
     damping: 1.0,
@@ -60,8 +61,8 @@ const REACHING_OUT: f32 = 0.7;
 /// No more than this share of the gap: further, the liquid in what is left of
 /// it would fold over itself.
 const DRAWN_MOST: f32 = 0.28;
-/// How far its bottom trails its top, and its ends its middle, for each pixel
-/// a second it moves across and down, and at the most.
+/// How far what trails its motion does so, for each pixel a second it moves
+/// across and down, and at the most.
 const SWING: (f32, f32) = (0.02, 14.0);
 const SAGS: (f32, f32) = (0.014, 10.0);
 /// The springs it gives on count in hundreds of pixels, so that they settle
@@ -231,8 +232,9 @@ pub struct Card {
     /// As [`Pose::lean`] and [`Pose::parted`].
     lean: f32,
     parted: f32,
-    /// As [`Pose::drawn`], [`Pose::swing`] and [`Pose::sag`], on the wobble's
-    /// spring.
+    /// As [`Pose::drawn`], [`Pose::drawn_by`], [`Pose::swing`] and
+    /// [`Pose::sag`], on the wobble's spring, in hundreds of pixels
+    /// ([`GIVES`]).
     taut: Spring,
     taut_by: Side,
     swing: Spring,
@@ -279,8 +281,8 @@ pub struct Card {
     /// Waves have run since it began to fold back, so it leaves only one
     /// set.
     folded: bool,
-    /// How far the card had left the edge at the last frame, to see it cross
-    /// the points where the bridge breaks and joins.
+    /// How far the card had left the edge at the last frame, to see it come
+    /// back against the edge, which kicks the edge.
     was: f32,
     /// When its last frame was drawn, which the next one steps from. `None`
     /// while it rests, so that a motion starting after a pause starts with

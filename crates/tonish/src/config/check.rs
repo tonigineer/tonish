@@ -138,8 +138,9 @@ numbers! {
     fn stiffness = at_least("stiffness", 1.0);
     /// 0 would never come to rest, and draw for good.
     fn damping = at_least("damping", 0.05);
-    /// The liquid starts to narrow 14 pixels out, where the card leaves the
-    /// bar.
+    /// The liquid starts to narrow 14 pixels out, where the card leaves its
+    /// edge, and a distance not well past that would leave it no way to
+    /// narrow over before it parts.
     fn distance = at_least("distance", 20.0);
     fn thickness_share = not_negative("thickness");
     fn kick = not_negative("kick");

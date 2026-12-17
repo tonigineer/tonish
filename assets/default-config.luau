@@ -304,9 +304,9 @@ local settings: Settings = {
         -- What the liquid between a panel and the bar is like, each 1 as
         -- shipped.
         liquid = {
-            -- How thick it is, from 0.2 to 4: 2 takes twice as long to
-            -- narrow, to part and to sink back, as honey does, and 0.5 half
-            -- as long, as water does.
+            -- How thick it is, from 0.2, thin as water, to 4, thick as
+            -- honey: at 2 it takes twice as long to narrow, to part and to
+            -- sink back, and at 0.5 half as long.
             viscosity = 1,
             -- How far it spreads along the bar and the panel as it is drawn
             -- out, from 0, no further than inverse_radius, to 2.
@@ -324,9 +324,9 @@ local settings: Settings = {
             amount = 1,
             deform = 1,
             -- What its shape gives into: PanelShape.Drop, pointed toward the
-            -- bar and full below; PanelShape.Round, swollen on every side;
-            -- PanelShape.Bell, narrow at the bar and wide below;
-            -- PanelShape.Waist, drawn long and narrow in the middle; or
+            -- bar and full away from it; PanelShape.Round, swollen on every
+            -- side; PanelShape.Bell, narrow toward the bar and wide away from
+            -- it; PanelShape.Waist, drawn long and narrow in the middle; or
             -- PanelShape.Arch, bent toward the bar.
             shape = PanelShape.Drop,
             stiffness = 420,

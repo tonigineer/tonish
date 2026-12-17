@@ -32,13 +32,15 @@ pub struct Liquid {
     pub bulge: Option<Bulge>,
     /// Joins the box to the edge it has come away from, across the gap
     /// between them, which `blend` can't: its corners are exact only where
-    /// the two meet, and it is 0 then.
+    /// the two meet. While this is set, `blend` is taken as 0.
     pub meniscus: Option<Meniscus>,
     /// Where the edge runs, along it: x for an edge along the x axis, y for
     /// one along the y axis. Past its ends the edge's side is empty, and a
     /// box beside it melts into its end as into its edge.
     pub extent: [f32; 2],
-    /// How the box gives, as a soft body does.
+    /// How the box gives, as a soft body does. It reaches up to
+    /// [`Give::most`] past the box, and `bounds` cut off what lies outside
+    /// them.
     pub give: Option<Give>,
     pub bounds: [Point; 2],
     pub color: Rgba,

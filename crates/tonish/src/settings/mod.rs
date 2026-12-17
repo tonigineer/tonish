@@ -15,11 +15,12 @@
 //! line, which `:` opens. Where the window is wide enough, a card beside
 //! the column describes the row under the pointer, in place of the lines
 //! under each label, and the page's scrollbar runs before the column with
-//! the parts' names on it. Above the motions' settings is an animation of
+//! the parts' names on it. Above each part's motions is an animation of
 //! what the one under the pointer changes, from `demo/`, which runs only
-//! while it is in sight, and among the sound's indicator's, a preview of
-//! it, from `preview.rs`. They grow with the font, by the sizes in
-//! `metrics.rs`.
+//! while it is in sight, and stays at the top of the room while the part's
+//! rows scroll under it, where the room is high enough. Among the sound's
+//! indicator's settings is a preview of it, from `preview.rs`. They grow
+//! with the font, by the sizes in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
@@ -273,8 +274,8 @@ pub struct Settings {
     /// at the most for each part: the last of its own the pointer was on,
     /// which stays as the pointer goes to read about it.
     focus: Vec<(&'static str, Instant)>,
-    /// Whether the motions' animation was in sight as the window was last
-    /// drawn.
+    /// Whether an animation of the motions was in sight as the window was
+    /// last drawn.
     staged: bool,
     /// The lines what each row does takes, by its path and the width it is
     /// set in, and the palette's note, by its words, measured as the rows

@@ -179,11 +179,12 @@ pub struct Melt {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Give {
     pub form: Form,
-    /// How far its side there is drawn toward the edge, which the rest of it
-    /// follows as its form has it. Below 0, it is pressed in.
+    /// How far its side facing the edge is drawn toward it, which the rest
+    /// of it follows as its form has it. Below 0, it is pressed in.
     pub drawn: f32,
-    /// How far what trails its motion to the right does so, to the left, and
-    /// what trails its motion down, upward.
+    /// How far what trails the box's motion lags behind it, to the left for
+    /// `swing` and upward for `sag`, as for a box moving right and down.
+    /// Below 0, the other way.
     pub swing: f32,
     pub sag: f32,
     /// How far in from the whole box this one is, as the fill inside a
@@ -208,6 +209,8 @@ pub enum Form {
 }
 
 impl Form {
+    /// In the order the forms are declared in, which is the order of `FORMS`
+    /// in `gpu/shape.frag`: the GPU is given a form as its discriminant.
     pub const ALL: [Form; 5] = [Form::Arch, Form::Drop, Form::Round, Form::Bell, Form::Waist];
 
     /// How far the box's outline moves for each pixel it is drawn out: its
@@ -267,7 +270,10 @@ impl Form {
 }
 
 impl Give {
-    /// It gives all it does this far out of the edge at the least.
+    /// How far out of the edge a point moves by all the box gives, at the
+    /// least: from the box's near side, less how far it is drawn, or from
+    /// this far out where that is nearer. Nearer the edge it moves by less,
+    /// and at the edge by nothing. `shape.frag` has it as a bare 30.
     const ROOT: f32 = 30.0;
 
     /// A point is measured no nearer the edge than this share of how far out
@@ -359,6 +365,8 @@ impl Give {
             f32::max(out, back)
         };
         let drawn = sum(&near).max(sum(&far)).max(sum(&ends[..3]));
+        // 1.2², since `trails` lets a box that leans trail by up to that for
+        // each pixel of `swing` and `sag`.
         self.drawn.abs() * drawn + (self.swing.abs() + self.sag.abs()) * ends[3].max(1.44)
     }
 }
@@ -401,7 +409,7 @@ pub struct Meniscus {
     pub radii: Point,
     /// How steeply out of the edge the circles face what they touch across
     /// from it, from -1 for the edge itself to 1 for the box's side: past
-    /// there, that is the surface and no longer the circle.
+    /// there, the surface is what they touch, not the circle.
     pub turn: f32,
     /// For the two drops of a parted bridge, how far either side of its
     /// middle a drop's tip is rounded off: 0 for the point it parts at. A
@@ -494,7 +502,7 @@ fn ellipse(p: (f32, f32), radii: (f32, f32), lean: f32, runs: f32) -> f32 {
 }
 
 /// A swelling of an edge at `center` along it, `height` out of it, as a
-/// bar's edge kicked as a bridge breaks or joins: a bell some 60 pixels wide.
+/// bar's edge kicked as a bridge parts or joins: a bell some 60 pixels wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bulge {
     pub center: f32,
@@ -513,8 +521,9 @@ impl Bulge {
 
 /// The distance to the box of `half` round `center`, its corners `radii`,
 /// melted into its edge as `m` has it: their round union, or with liquid
-/// between them, their plain one and that, then the clip, which what gives
-/// is cut to where it ends up.
+/// between them, their plain one and that. The clip is measured at `at`
+/// itself, not where a box that gives moves it, so that it cuts the box
+/// where it ends up.
 pub(super) fn melted(center: Point, half: Point, radii: [f32; 4], m: &Melt, at: Point) -> f32 {
     let p = (m.give).map_or(at, |g| g.before(center, half, (m.normal, m.offset), at));
     let d = rounded_box(center, half, radii, p);
@@ -657,8 +666,8 @@ mod tests {
     use super::*;
 
     /// A box from 16 out of an edge along the x axis at y = 0, 100 long with
-    /// corners of 8, joined to it by circles of 12 round (70, 12) and
-    /// (-70, 12), which roll round the box's corners.
+    /// corners of 8, joined to it by circles of 12 round (58, 12) and
+    /// (-58, 12), which roll round the box's corners.
     fn bridged() -> Melt {
         // Touching the corner of radius 8 round (42, 24).
         let spread = 42.0 + (20f32.powi(2) - 12f32.powi(2)).sqrt();
@@ -814,7 +823,7 @@ mod tests {
         ) < 0.0
     }
 
-    /// How far out from the origin along `way` the box is covered.
+    /// How far out from `from` along `way` the box is covered.
     fn out(give: Give, from: (f32, f32), way: (f32, f32)) -> f32 {
         (0..1500)
             .map(|i| i as f32 * 0.1)

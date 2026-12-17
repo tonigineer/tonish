@@ -35,9 +35,10 @@ pub(crate) const BREAKS: f32 = 0.95;
 pub(super) const REACHES: f32 = 0.85;
 const MEETS: f32 = 0.45;
 
-/// Closer than this to its edge, in pixels, a card's side is wet all along,
-/// whatever the bond says: the last of the gap closes from the bridge
-/// outward, rather than stand as a slit until the bond has caught up.
+/// Closer than this to its edge, in pixels, a card's side is wet the further
+/// along the nearer it is, whatever the bond says, and all along within 2
+/// pixels: the last of the gap closes from the bridge outward, rather than
+/// stand as a slit until the bond has caught up.
 const WETS: f32 = 26.0;
 
 /// The same for a card at rest beside an edge across from its own, which
@@ -91,8 +92,8 @@ pub struct Pose {
     pub grow: f32,
     /// How much it stretches along and across, from how fast it moves.
     pub stretch: (f32, f32),
-    /// The edge kicked when the bridge breaks or joins, in pixels out
-    /// of it.
+    /// The edge kicked when the bridge breaks or joins, or the card docks, in
+    /// pixels out of it.
     pub bounce: f32,
     /// Waves on the edge: where they started along it, and seconds
     /// since.
@@ -131,8 +132,9 @@ pub struct Pose {
     /// Infinite while they reach for each other, over half the gap there is.
     pub parted: f32,
     /// How far the liquid has drawn its side at `drawn_by` out, below 0 as
-    /// that springs back in, and how far its bottom trails its top and its
-    /// ends its middle, as [`Give`](renderer::shapes::Give) has them.
+    /// that springs back in, and how far what trails its motion across and
+    /// down does so, as [`Give`](renderer::shapes::Give) has them: which part
+    /// of it trails is its form's.
     pub drawn: f32,
     pub drawn_by: Side,
     pub swing: f32,

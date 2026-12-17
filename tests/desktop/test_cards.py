@@ -79,7 +79,8 @@ def test_dragged_back_to_the_bar_the_card_hangs_from_it_again(desktop):
 def test_pulled_off_the_card_stops_drawing_once_it_rests(desktop):
     opened(desktop)
     pull_off(desktop)
-    # The waves the break leaves run for 1.5 s.
+    # The drop the liquid leaves on the bar sinks back into it, and the
+    # waves it sends out run for 1.1 s as shipped.
     desktop.wait_until_still(seconds=5)
 
 

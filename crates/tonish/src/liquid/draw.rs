@@ -13,7 +13,8 @@ use crate::motion::smoothstep;
 use crate::theme::Theme;
 
 /// What the settings make of every card: its corners, the line round it,
-/// its shadow, and how its liquid and the waves it leaves look.
+/// its shadow, how its liquid and the waves it leaves look, and what it gives
+/// into.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// Before they are fitted to a card's depth.
@@ -113,6 +114,8 @@ impl Look {
     }
 }
 
+// ── The liquid ───────────────────────────────────────────────────────────────
+
 /// How far either side of its middle a drop's tip is rounded off once it has
 /// sunk back, for each pixel the bridge was wide at its foot as it parted, at
 /// a roundness of 1: wide enough that it goes down as a swell rather than as
@@ -209,9 +212,9 @@ impl Span {
         (sized > 0.0 && liquid.rise > 0.0).then_some(liquid)
     }
 
-    /// Half the gap a bridge over `gap` parts at, and how far from its middle
-    /// the circles are then, as wide as they are: as much, or where the card
-    /// is too short for that, as much as it has room for.
+    /// How far from its middle the circles are as the bridge parts, where they
+    /// are as wide as `half` of the gap: as far as that, or where the card is
+    /// too short for that, as far as it has room for.
     fn pinched(&self, half: f32) -> f32 {
         half.min(FOOTING * (self.half - self.round)).max(1.0)
     }
@@ -343,6 +346,8 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+// ── Drawing a card ───────────────────────────────────────────────────────────
+
 /// The radii of a card off the edge: the corners at the edge, hidden in it
 /// while the card hangs, round like the ones across from them.
 fn free(side: Side, radii: [f32; 4]) -> [f32; 4] {
@@ -354,7 +359,7 @@ fn free(side: Side, radii: [f32; 4]) -> [f32; 4] {
 }
 
 /// The card, the liquid that joins it to its edge while it is pulled off and
-/// the drops that leaves as it parts, the edge with its kick and waves, and
+/// the drops it leaves as it parts, the edge with its kick and waves, and
 /// the grip, in the bar's colour and as one shape with the edge, with the
 /// body of `bar`, the bar's edge, where it has one. Early in its opening the
 /// card is narrow along the edge and reaches out like a drop leaving it, as
@@ -460,8 +465,8 @@ pub fn add(
         Some(g) => card_box.fuller(edge.side, g),
         None => card_box,
     };
-    // The edge kicked as the bridge breaks or joins shows only as it springs
-    // out. The bar's island has nothing between it and the bar to kick or
+    // The edge kicked as the bridge breaks or joins, or as the card docks,
+    // shows only as it springs out. The bar's island has nothing between it and the bar to kick or
     // set waves running.
     let height = card.bounce.max(0.0) * (1.0 - island);
     let bulge = (shown && height > 0.05).then_some(Bulge {
@@ -741,6 +746,8 @@ enum Pass {
     Shadow,
 }
 
+// ── Laying a card out ────────────────────────────────────────────────────────
+
 /// What a card's shape is worked out from at one moment: the edge it is
 /// drawn from, its corners and line, how far it has grown and come off its
 /// edge, and its box along and across that edge, which [`add`] draws and
@@ -1015,6 +1022,8 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     }
 }
 
+// ── The frame and the bar ────────────────────────────────────────────────────
+
 /// The square of the curve the frame turns in between `edge` and `c` across
 /// its `end`, 0 at its start: as far along `edge` from `c` as the curve's
 /// radius, which is how far that end of `edge`'s straight part is from
@@ -1221,6 +1230,8 @@ fn bar_curves(edge: &Edge, s: &Bar, body: &Body, border: f32) -> Vec<Fillet> {
         .collect()
 }
 
+// ── The edges across its corners ─────────────────────────────────────────────
+
 /// The card's join to an edge across a corner of the one it hangs from,
 /// as one more shape: the card melted into that edge where it lies against
 /// it, and further off, joined to it by the same liquid as to its own, which
@@ -1310,6 +1321,8 @@ fn join(
         cornered,
     })
 }
+
+// ── Shapes ───────────────────────────────────────────────────────────────────
 
 /// A box by its extent along the edge and across it, with its corner radii
 /// in the monitor's order.
@@ -1422,9 +1435,10 @@ struct EdgeLiquid<'a> {
 }
 
 impl EdgeLiquid<'_> {
-    /// What the liquid covers, along the edge and out from it: the
-    /// card, the waves and the bulge, so that the CPU never works through
-    /// the empty rest of the monitor.
+    /// What the liquid covers, along the edge and out from it: the card, the
+    /// liquid between it and the edge, the waves and the bulge, and as far as
+    /// the card gives, so that the CPU never works through the empty rest of
+    /// the monitor.
     fn reach(&self, card: Option<&Blob>, liquid: Option<&Meniscus>) -> ((f32, f32), f32) {
         let (mut lo, mut hi, mut out) = (f32::INFINITY, f32::NEG_INFINITY, 2.0f32);
         if let Some(c) = card {

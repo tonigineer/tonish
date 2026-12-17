@@ -1,6 +1,6 @@
 //! What a row set to a value changes, which the window's controls and the
 //! launcher's command line both ask, so that a radius's corners, a preset's
-//! springs, a picker's kinds and a widget's part of the bar are set one way
+//! settings, a picker's kinds and a widget's part of the bar are set one way
 //! whichever of the two sets them.
 
 use super::areas::{Control, Row, Slider, clock_time, round_corners, row_of};

@@ -1,16 +1,18 @@
-//! The animations of the motions' settings, beside them. They are all one
-//! journey of a panel, which grows out of the bar, is pulled off it and
-//! folds away, so that they read as one, each marking its own part of the
-//! way. The liquid's are all one pull off the bar and back, close up, since
-//! it is too small to see on the whole journey. They compare rather
-//! than cycle: the presets all at once, side by side, a liquid's preset
-//! beside the liquid as it is while the pointer is on its button, and any
-//! other motion as it is, beside what its slider makes of it while it is
-//! dragged, and after it is let go, until the setting is reset or another is
-//! looked at.
+//! The animations of the motions' settings, beside them. The Motion part's
+//! are all one journey of a panel, which grows out of the bar, is pulled
+//! off it and folds away, so that they read as one, each marking its own
+//! part of the way. The Liquid part's are all one pull off the bar and
+//! back: the liquid's and the bar's edge's close up, since the liquid is
+//! too small to see on the whole journey, and the panel's whole, moved
+//! aside and back as well. They compare rather than cycle: the motions'
+//! presets all at once, side by side; a preset of the liquid's or of the
+//! panel's, or a shape, beside the settings as they are while the pointer
+//! is on its button; and any other motion as it is, beside what its slider
+//! makes of it while it is dragged, and after it is let go, until the
+//! setting is reset or another is looked at.
 //!
 //! The pictures are drawn with the shell's own sums, the renderer's liquid
-//! with the liquid and the waves of [`liquid`](crate::liquid), and its
+//! with the bridges and the waves of [`liquid`](crate::liquid), and its
 //! springs, so that they look and move as the bar and the panels do. Each
 //! of their shapes has a form the GPU draws, since they change in every
 //! frame.
@@ -226,8 +228,9 @@ impl Ctx<'_, '_> {
 /// Setting `row`'s demo in the box `[r0, r1]` on the monitor, `screen`
 /// large, `time` seconds after it began, with `config` as the settings are,
 /// faded in by `fade`: `held` is the value under the pointer while its
-/// slider is held, or of the liquid's button it is on, and `before` what it
-/// was before its last change.
+/// slider is held, or of the button it is on where the demo shows one
+/// preset or shape at a time, and `before` what it was before its last
+/// change.
 pub(super) fn draw(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -321,10 +324,11 @@ pub(super) fn draw(
 }
 
 /// The pictures of row `row`'s demo, by the value each shows and the name
-/// over it: the presets in the order of their buttons, the user's named;
-/// any other motion as it is, or before and after a change, while its
-/// slider is held and after it is let go, and the liquid as it is, and as
-/// the preset under the pointer has it.
+/// over it: the motions' presets in the order of their buttons, the user's
+/// named; a preset of the liquid's or of the panel's, or a shape, as it is,
+/// and as the button under the pointer has it; and any other motion as it
+/// is, or before and after a change, while its slider is held and after it
+/// is let go.
 fn pictures(
     row: &Row,
     config: &Config,
@@ -391,11 +395,11 @@ fn farthest(row: &Row, config: &Config, pictures: &[(Value, String)]) -> f32 {
 /// What draws a demo, and how many seconds it loops on.
 type Demo = (fn(&mut Ctx), f32);
 
-/// The demos there are: the motions', each the same journey of a panel, and
-/// the liquid's, each the same pull of one, close up, and the panel's, each
-/// the same pull of one that is moved aside, whole. The frames a second
-/// have none: the journey at fewer frames reads as a slower one, not as a
-/// choppier one.
+/// The demos there are: the motions', each the same journey of a panel, the
+/// liquid's, each the same pull of one, close up, some slowed as it parts,
+/// and the panel's, each the same pull of one that is moved aside, whole.
+/// The frames a second have none: the journey at fewer frames reads as a
+/// slower one, not as a choppier one.
 fn plan(path: &str) -> Option<Demo> {
     let slowed: fn(&mut Ctx) = match path {
         "animation.detaching.thickness" => motion::thickness,
