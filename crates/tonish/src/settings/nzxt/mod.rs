@@ -191,8 +191,8 @@ pub(super) struct Presets {
     /// The mode picked at the switch; none for the one that runs, which the
     /// window opens on, and goes back to as what runs changes.
     picked: Option<NzxtMode>,
-    /// The preset the devices follow, as the window was last drawn: none
-    /// before.
+    /// The NZXT mode the devices run, and why, as the window was last
+    /// drawn: none before.
     running: Option<devices::Running>,
     /// The settings as the window was last drawn with, which a press reads
     /// the curves and the colours from, as it has no settings, and the

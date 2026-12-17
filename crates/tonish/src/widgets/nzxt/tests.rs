@@ -21,7 +21,7 @@ use crate::widgets::powermode;
 const KRAKEN: &str = "Kraken 2023 Elite";
 
 /// The thread's state with a Kraken read as `status`, an RGB Controller
-/// where `rgb`, and `running` the preset in force.
+/// where `rgb`, and `running` the NZXT mode in force.
 fn found(status: Option<Status>, rgb: bool, running: Option<Running>) -> State {
     State {
         looked: true,
@@ -197,8 +197,8 @@ fn a_new_mode_s_colour_glides_in() {
     assert!(!w.moving());
 }
 
-/// The readings, and the preset in force, named for the game mode where
-/// it is what runs it.
+/// The readings, and the NZXT mode in force, named for the game mode
+/// where it is what runs it.
 #[test]
 fn the_hover_names_the_preset_and_the_game_mode() {
     let w = widget();
@@ -527,9 +527,8 @@ fn while_the_game_mode_runs_a_preset_the_panel_names_its_mode_over_the_cooling()
     assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
 }
 
-/// Whose choice it is, which is what the chips can't show now that a
-/// power mode may run any NZXT mode, and balanced's for want of the
-/// daemon.
+/// Whose choice it is, which is what the chips can't show, since a power
+/// mode may run any NZXT mode, and balanced's for want of the daemon.
 #[test]
 fn the_first_line_says_which_power_mode_runs_the_nzxt_mode() {
     let preset = Config::default().nzxt.quiet;

@@ -142,7 +142,7 @@ fn the_widget_on_a_bar_has_the_nzxt_thread_read() {
     assert_eq!(nzxt::wanted(), Want::Readings(holding));
 }
 
-/// Whose active mode picks the preset, with neither the power mode's
+/// Whose active mode names the NZXT mode, with neither the power mode's
 /// widget nor the NZXT one; a machine without a device doesn't follow the
 /// daemon for it.
 #[test]
@@ -373,8 +373,8 @@ fn alone_answer(mode: &str) -> String {
     format!("{mode} for the cooler; the CPU stays at performance while GameMode holds it")
 }
 
-/// Where GameMode keeps the power mode from it, the cooler runs the mode's
-/// preset while the CPU stays at performance, which the power mode's own
+/// Where GameMode keeps the power mode from it, the cooler runs the NZXT
+/// mode it names while the CPU stays at performance, which the power mode's own
 /// message still refuses.
 #[test]
 fn during_a_game_a_locked_mode_switches_the_cooler_alone() {
@@ -403,7 +403,7 @@ fn during_a_game_a_locked_mode_switches_the_cooler_alone() {
     assert_eq!(nzxt::running(), Some(by_user(NzxtMode::Normal)));
 }
 
-/// Without devices, a preset alone would do nothing, and the power mode's
+/// Without devices, a mode alone would do nothing, and the power mode's
 /// refusal says more.
 #[test]
 fn without_devices_a_locked_mode_is_refused_for_the_nzxt_as_for_the_power_mode() {
@@ -435,9 +435,9 @@ fn a_switch_of_the_power_mode_ends_the_cooler_alone() {
 }
 
 /// GameMode signals again once it has put the governor back after the last
-/// game, and the shell follows it for that while a preset runs alone, even
-/// with `gamemode.games` off; a signal while the governor still pins the
-/// mode changes nothing.
+/// game, and the shell follows it for that while a mode picked by hand
+/// runs, even with `gamemode.games` off; a signal while the governor still
+/// pins the mode changes nothing.
 #[test]
 fn the_cooler_alone_ends_as_gamemode_puts_the_governor_back() {
     let mut shell = gaming_at(Mode::Performance, "return { gamemode = { games = false } }");
@@ -484,8 +484,8 @@ fn the_game_mode_s_preset_wins_over_the_cooler_alone_and_the_answer_says_so() {
 
 // ── Rows crossed out ─────────────────────────────────────────────────────────
 
-/// The command line's rows of the NZXT's switches crossed out now, with
-/// why, by their lines.
+/// The command line's rows of the NZXT modes crossed out now, with why,
+/// by their lines.
 fn crossed() -> Vec<(String, String)> {
     crate::shell::nzxt::barred()
 }
@@ -518,8 +518,7 @@ fn during_a_game_the_rows_the_cooler_runs_alone_are_not_crossed() {
     assert!(crossed().is_empty());
 }
 
-/// Which runs no preset without them, and leaves the switches to the
-/// power mode.
+/// Which runs no NZXT mode without them.
 #[test]
 fn without_devices_the_game_mode_crosses_no_nzxt_row() {
     powermode::stand_in();

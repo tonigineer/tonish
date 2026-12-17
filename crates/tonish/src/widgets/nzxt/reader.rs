@@ -1570,7 +1570,8 @@ mod tests {
     }
 
     /// Before power-profiles-daemon is first read, nothing is written, so
-    /// that a start doesn't write balanced's a moment before the mode's.
+    /// that a start doesn't write balanced's choice a moment before the
+    /// active mode's.
     #[test]
     fn nothing_is_written_before_the_mode_is_known() {
         let m = Machine::new("nzxt-unknown");
@@ -1854,7 +1855,7 @@ mod tests {
         assert!(m.bulk.borrow().is_empty());
     }
 
-    /// Balanced's screen black, at the shipped brightness of 80.
+    /// Normal's screen black, at the shipped brightness of 80.
     fn black() -> NzxtSettings {
         let mut settings = settings();
         settings.normal.screen.show = NzxtShows::Black;

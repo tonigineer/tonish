@@ -172,7 +172,7 @@ pub(super) const HOLD: [(&str, &str); 3] = [
 ];
 
 /// The global `NzxtMode`, as [`ORIENTATION`] is `Orientation`, for
-/// [`NzxtMode`].
+/// [`PowerModeNzxt`] and [`GamemodeSettings::nzxt`].
 pub(super) const NZXT_MODE: [(&str, &str); 3] =
     [("Quiet", "quiet"), ("Normal", "normal"), ("Full", "full")];
 

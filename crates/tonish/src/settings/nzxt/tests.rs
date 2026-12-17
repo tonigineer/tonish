@@ -287,7 +287,7 @@ fn a_point_is_added_on_the_line_and_taken_away_with_a_right_click() {
 
 // ── Pictures ─────────────────────────────────────────────────────────────────
 
-/// Balanced's cells of what the screen shows.
+/// Normal's cells of what the screen shows.
 const SHOWS: &str = "nzxt.normal.screen.show";
 /// The pictures of [`with_pictures`], in the list's order rather than
 /// their names'. The files need not be there: their cells show broken.
@@ -301,7 +301,7 @@ fn with_pictures() -> Config {
     config
 }
 
-/// The settings on balanced's Screen cells, laid out for `config`.
+/// The settings on normal's Screen cells, laid out for `config`.
 fn on_the_cells(config: &Config) -> (Settings, Placed) {
     powermode::stand_in();
     let mut s = Settings::default();

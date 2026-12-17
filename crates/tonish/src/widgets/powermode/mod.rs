@@ -659,31 +659,31 @@ pub(crate) fn governor_pins() -> bool {
 }
 
 /// How many switches the daemon took from tonish, from a message, the
-/// slider, the wheel or the NZXT panel's chips, but not the game mode's
-/// holds, which switch nothing by hand.
+/// slider or the wheel, but not the game mode's holds, which switch
+/// nothing by hand.
 pub(crate) fn switches() -> u32 {
     ppd::switches()
 }
 
-/// What a message to the NZXT devices comes to while the CPU's governor
-/// keeps the power mode from a mode, as GameMode's does during a game on
-/// some drivers.
+/// What one of the power modes' words to the NZXT cooler comes to while
+/// the CPU's governor keeps the power mode from a mode, as GameMode's does
+/// during a game on some drivers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Pinned {
-    /// The governor keeps the power mode from it: the devices run its
-    /// preset alone, the CPU staying at performance while the holder named
-    /// holds it.
+    /// The governor keeps the power mode from it: the devices run the NZXT
+    /// mode it names alone, the CPU staying at performance while the holder
+    /// named holds it.
     Alone(Mode, &'static str),
     /// The power mode switches to it, or answers why not, as to
     /// performance, which the governor leaves open.
     Switch(Mode),
 }
 
-/// What a message to the NZXT devices that switches to `mode` comes to
-/// now; none where the governor keeps the power mode from no mode, or the
-/// daemon wasn't read, and the message switches the power mode as any
-/// does. It takes the daemon as last read rather than asking it, since the
-/// devices found have it followed.
+/// What one of the power modes' words to the NZXT cooler, which switches
+/// to `mode`, comes to now; none where the governor keeps the power mode
+/// from no mode, or the daemon wasn't read, and the word switches the
+/// power mode as any message does. It takes the daemon as last read rather
+/// than asking it, since the devices found have it followed.
 pub(crate) fn pinned(mode: Mode) -> Option<Pinned> {
     let s = ppd::service()?.ok()?;
     let g = governor::now();

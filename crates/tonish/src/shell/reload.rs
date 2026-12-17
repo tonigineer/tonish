@@ -187,8 +187,8 @@ impl Shell {
     }
 
     /// Follows power-profiles-daemon while the power mode's widget or the
-    /// NZXT widget is wanted, or the NZXT thread found a device, whose
-    /// presets follow the active mode with or without either widget. A
+    /// NZXT widget is wanted, or the NZXT thread found a device, which runs
+    /// the NZXT mode the active mode names with or without either widget. A
     /// device found, rather than the NZXT settings alone, so that a machine
     /// without one doesn't follow the daemon for nothing.
     pub(super) fn follow_power_mode(&self) {

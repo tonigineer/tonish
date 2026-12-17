@@ -1129,7 +1129,7 @@ local settings: Settings = {
         -- cooler switches as the power mode does. The game mode's
         -- `gamemode.nzxt` goes over it while it is on, and so does a mode
         -- picked on the NZXT panel or with `tonish msg nzxt`, until the
-        -- power mode switches.
+        -- power mode switches or the game mode turns on or off.
         nzxt = {
             power_saver = NzxtMode.Quiet,
             balanced = NzxtMode.Normal,

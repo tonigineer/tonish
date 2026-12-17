@@ -1680,8 +1680,9 @@ fn the_update_s_run_and_end_and_the_terminal_s_size_take_their_constants() {
     }
 }
 
-/// Setting `rest` of the balanced NZXT preset, as Luau, and the error it
-/// is, which names the setting.
+/// Setting `rest` of the normal NZXT mode's preset by its old name,
+/// `balanced`, as Luau, and the error it is, which names the setting by
+/// its new one.
 fn nzxt_error(rest: &str, setting: &str) -> String {
     let text = format!("return {{ nzxt = {{ balanced = {{ {rest} }} }} }}");
     let err = settings(&text).unwrap_err();
@@ -2000,10 +2001,10 @@ fn a_wrong_nzxt_mode_is_named_with_the_three() {
     }
 }
 
-/// Each power mode runs the NZXT mode in its own place, as the cooler ran
-/// the power mode's own preset before, unless a file names another; one
-/// named leaves the others as shipped. The thread starts with the same,
-/// before the shell gives it the settings.
+/// Each power mode runs the NZXT mode in its own place, so that a file
+/// written for an older tonish runs as it did, unless a file names
+/// another; one named leaves the others as shipped. The thread starts
+/// with the same, before the shell gives it the settings.
 #[test]
 fn powermode_nzxt_defaults_to_each_modes_own() {
     assert_eq!(Config::default().powermode.nzxt, PowerModeNzxt::OWN);

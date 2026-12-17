@@ -821,9 +821,9 @@ fn a_mode_the_daemon_doesn_t_offer_is_crossed_as_missing() {
     );
 }
 
-/// Every switch the daemon takes from tonish, from the panel's chips or a
-/// message, to the mode it has too, but not one it refuses, which a preset
-/// the NZXT devices run alone outlasts.
+/// Every switch the daemon takes from tonish, from the slider or a
+/// message, to the mode it has too, but not one it refuses, which an NZXT
+/// mode picked by hand outlasts.
 #[test]
 fn every_switch_the_daemon_takes_counts_but_not_a_refusal() {
     widget(ppd::sample());
