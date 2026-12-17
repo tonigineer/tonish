@@ -45,7 +45,7 @@ fn the_user_s_palettes_come_first_and_every_card_fits_the_sheet() {
 #[test]
 fn many_schemes_take_three_columns_rather_than_scroll() {
     let all: Vec<Scheme> = (0..30)
-        .map(|i| scheme(&format!("N{i}"), Source::Community))
+        .map(|i| scheme(&format!("N{i}"), Source::Bundled))
         .collect();
     let sheet = rect(0.0, 0.0, 400.0, 500.0);
     let (placed, headings) = cards(sheet, &all);

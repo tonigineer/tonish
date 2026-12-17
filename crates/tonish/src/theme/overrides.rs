@@ -99,10 +99,10 @@ mod tests {
         }
     }
 
-    /// tonish's own scheme, whose keys and marks are its theme's colours as
-    /// they are, and which has no terminal colours of its own.
+    /// tonish's own scheme, whose keys are its theme's colours as
+    /// [`Keys::of`] maps them, and whose terminal has colours of its own.
     fn tonish() -> Scheme {
-        read_in(&[]).swap_remove(0)
+        read_in(&[], None).swap_remove(0)
     }
 
     /// The keys that are one of the theme's colours as it is, by
@@ -165,8 +165,12 @@ mod tests {
                 assert_eq!(made(&side.keys), made(&was.keys), "{role:?} {light}");
                 assert_eq!(side.marks, [t.good, t.alert, t.bad], "{role:?} {light}");
                 let mut terminal = was.terminal.clone();
-                terminal.direct[FOREGROUND] = (role == Role::Text).then_some(c);
-                terminal.direct[BACKGROUND] = (role == Role::Surface).then_some(c);
+                if role == Role::Text {
+                    terminal.direct[FOREGROUND] = Some(c);
+                }
+                if role == Role::Surface {
+                    terminal.direct[BACKGROUND] = Some(c);
+                }
                 assert_eq!(side.terminal, terminal, "{role:?} {light}");
                 assert_eq!(over.side(!light), own.side(!light), "{role:?} {light}");
             }
@@ -176,7 +180,7 @@ mod tests {
     #[test]
     fn every_override_at_scheme_gives_the_scheme_back() {
         let none = overrides(&[], &[]);
-        for scheme in read_in(&[]) {
+        for scheme in read_in(&[], None) {
             assert_eq!(apply(scheme.clone(), &none), scheme, "{}", scheme.name);
         }
     }

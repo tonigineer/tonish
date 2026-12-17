@@ -2,6 +2,7 @@ pub(crate) mod apps;
 pub mod overrides;
 pub mod roles;
 pub mod schemes;
+pub mod skwd_wall;
 
 use std::time::Duration;
 
@@ -39,9 +40,10 @@ pub struct Theme {
 }
 
 /// A frame or a screen's corners in this colour take the scheme's surface
-/// instead, so that they stay one with the bar whatever the scheme. It must
-/// stay the frame colour that `config.rs` and `default-config.luau` ship
-/// and the settings offer as Bar, which is the built-in scheme's surface.
+/// instead, so that they stay one with the bar whatever the scheme. It
+/// needn't be any scheme's surface, tonish's own included, but it must stay
+/// the frame colour that `config.rs` and `default-config.luau` ship and
+/// the settings offer as Bar, since the users' settings files hold it.
 const BAR: Rgba = Rgba {
     r: 0x11,
     g: 0x13,
@@ -65,7 +67,7 @@ impl Theme {
     }
 
     pub fn builtin() -> Self {
-        schemes::tonish_dark()
+        schemes::tonish().dark.theme.clone()
     }
 
     /// `color` from the settings, the scheme's surface where it is the

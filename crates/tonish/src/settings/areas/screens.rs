@@ -7,12 +7,14 @@ use crate::settings::widgets::brightness;
 
 /// What may show outside the monitor's round corners: the black of the
 /// screen's edge, the bar's colour, which the frame has too, and a few more.
+/// Slate and Lavender are Tonish's outline and accent on its dark side,
+/// whichever side shows, since the corners meet the screen's black edge.
 const CORNERS: &[(&str, &str)] = &[
     ("Black", "#000000"),
     ("Bar", "#111318"),
     ("Graphite", "#24262b"),
-    ("Slate", "#3a3e48"),
-    ("Sand", "#c9a96e"),
+    ("Slate", "#66676e"),
+    ("Lavender", "#9998b3"),
     ("White", "#ffffff"),
 ];
 

@@ -1,18 +1,17 @@
-//! The colour schemes: tonish's own, the ones it brings, and the palettes
-//! on this machine in Noctalia's format, so that what is made for Noctalia
-//! works here too: the community's, as Noctalia downloads them, and the
-//! user's own, such as those skwd-wall writes from the wallpaper. Each has a
-//! light and a dark side, which the settings pick, or the desktop's
-//! preference.
+//! The colour schemes: tonish's own, the ones it brings, the user's
+//! palettes in `~/.config/tonish/palettes`, in Noctalia's file format so
+//! that a palette made for Noctalia works here too, and the wallpaper's,
+//! which skwd-wall works out ([`skwd_wall`]). Each has a light and a dark
+//! side, which the settings pick, or the desktop's preference.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use renderer::Rgba;
 use serde_json::Value;
 use tracing::{debug, warn};
 
-use super::Theme;
+use super::{Theme, skwd_wall};
 use crate::sync::lock;
 use crate::{desktop, xdg};
 
@@ -22,6 +21,10 @@ use crate::{desktop, xdg};
 /// Tokyo Night.
 const BUNDLED: &str = include_str!("bundled.json");
 
+/// tonish's own colours, GTA VI's, as a palette file in the format of the
+/// others, which names every colour a side has.
+const OWN: &str = include_str!("tonish.json");
+
 /// The built-in scheme's name, which the settings ship with.
 pub const TONISH: &str = "Tonish";
 
@@ -29,7 +32,6 @@ pub const TONISH: &str = "Tonish";
 pub enum Source {
     Tonish,
     Bundled,
-    Community,
     Yours,
 }
 
@@ -46,7 +48,7 @@ pub struct Palette {
 
 /// The sixteen colours a palette file in Noctalia's format names, by their
 /// names in its version 2. Where a file leaves one out, it is made from the
-/// side's [`Theme`], as [`Keys::of`] makes tonish's own.
+/// side's [`Theme`] by [`Keys::of`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keys {
     pub primary: Rgba,
@@ -75,9 +77,8 @@ const VARIANT: f32 = 0.3;
 
 impl Keys {
     /// The keys `theme` stands for: the inverse of what a side of a palette
-    /// file reads into a theme, so that tonish's own scheme reads back as
-    /// itself, and the text on an accent the surface, as Noctalia's own
-    /// palettes have it.
+    /// file reads into a theme, with the text on an accent the surface, as
+    /// Noctalia's own palettes have it.
     pub fn of(t: &Theme) -> Self {
         Self {
             primary: t.primary,
@@ -149,8 +150,7 @@ impl Scheme {
 
 /// How far a palette without mSurfaceVariant raises its surface toward its
 /// text, about as far as Noctalia's own palettes raise theirs (0.07 to
-/// 0.11), and how far one without mShadow takes it toward black. tonish's
-/// own sides are made the same way.
+/// 0.11), and how far one without mShadow takes it toward black.
 const RAISED: f32 = 0.1;
 const SHADOW: f32 = 0.75;
 
@@ -158,85 +158,61 @@ fn hex(h: u32) -> Rgba {
     Rgba::from_hex(h, 1.0)
 }
 
-pub fn tonish_dark() -> Theme {
-    Theme {
-        primary: hex(0xc9a96e),
-        surface: hex(0x111318),
-        raised: hex(0x27282b),
-        shadow: hex(0x040506),
-        on_surface: hex(0xe8e3d8),
-        outline: hex(0x3a3e48),
-        secondary: hex(0x7fa7d9),
-        alert: hex(0xd9b45a),
-        good: hex(0x8fbf7f),
-        bad: hex(0xd9665a),
-        light: false,
-    }
-}
-
-/// Pleama's light side. Its sand is deeper than the dark side's, which
-/// would be too faint on a light surface for the text written in it.
-fn tonish_light() -> Theme {
-    Theme {
-        primary: hex(0xa07c3c),
-        surface: hex(0xf1eee8),
-        raised: hex(0xdcdad5),
-        shadow: hex(0x3c3c3a),
-        on_surface: hex(0x22252a),
-        outline: hex(0xc8c3b8),
-        secondary: hex(0x3d6fa8),
-        alert: hex(0x9a7417),
-        good: hex(0x3f8a52),
-        bad: hex(0xb4483a),
-        light: true,
-    }
-}
-
-fn tonish() -> Scheme {
-    let own = |theme: Theme, marks| Palette {
-        keys: Keys::of(&theme),
-        theme,
-        marks,
-        terminal: Terminal::default(),
-    };
-    Scheme {
-        name: TONISH.into(),
-        source: Source::Tonish,
-        dark: own(tonish_dark(), [hex(0x8fbf7f), hex(0xd9b45a), hex(0xd9665a)]),
-        light: own(
-            tonish_light(),
-            [hex(0x3f8a52), hex(0x9a7417), hex(0xb4483a)],
-        ),
-    }
+/// tonish's own scheme, read once, since every other palette file takes
+/// the colours it leaves out from it.
+pub(super) fn tonish() -> &'static Scheme {
+    static READ: LazyLock<Scheme> = LazyLock::new(|| {
+        let file = serde_json::from_str(OWN).unwrap_or_else(|e| {
+            warn!("tonish's own colour scheme is broken: {e}");
+            Value::Null
+        });
+        Scheme {
+            name: TONISH.into(),
+            source: Source::Tonish,
+            dark: side_over(&file, "dark", false, None),
+            light: side_over(&file, "light", true, None),
+        }
+    });
+    &READ
 }
 
 /// One side of a palette file, `which`, as pleama reads it: a file without
 /// that side gives its dark side for it, and a file with neither side is a
 /// single side, which serves for both.
 pub(super) fn side(file: &Value, which: &str, light: bool) -> Palette {
+    side_over(file, which, light, Some(&tonish().side(light).theme))
+}
+
+/// [`side`], taking from `base` the colours the file neither names nor
+/// makes from its others, or black without a base. tonish's own file is
+/// read without one, since it names every colour.
+fn side_over(file: &Value, which: &str, light: bool, base: Option<&Theme>) -> Palette {
     let d = file.get(which).or_else(|| file.get("dark")).unwrap_or(file);
     let version2 = (file.get("version").and_then(Value::as_i64)).is_some_and(|v| v >= 2);
-    let base = if light { tonish_light() } else { tonish_dark() };
     let get = |current: &str, version1: &str| colour(d, version2, current, version1);
+    let or_base = |found: Option<Rgba>, pick: fn(&Theme) -> Rgba| {
+        (found.or_else(|| base.map(pick))).unwrap_or_else(|| hex(0x000000))
+    };
     let terminal = terminal(d.get("terminal"), version2);
-    let fallback = tonish().side(light).marks;
+    let green = terminal.normal[GREEN].or(get("tertiary", "tertiary"));
+    let yellow = terminal.normal[YELLOW].or(get("secondary", "secondary"));
     let marks = [
-        (terminal.normal[GREEN].or(get("tertiary", "tertiary"))).unwrap_or(fallback[0]),
-        (terminal.normal[YELLOW].or(get("secondary", "secondary"))).unwrap_or(fallback[1]),
-        get("error", "error").unwrap_or(fallback[2]),
+        or_base(green, |b| b.good),
+        or_base(yellow, |b| b.alert),
+        or_base(get("error", "error"), |b| b.bad),
     ];
-    let surface = get("surface", "surface").unwrap_or(base.surface);
-    let on_surface = get("on_surface", "onSurface").unwrap_or(base.on_surface);
+    let surface = or_base(get("surface", "surface"), |b| b.surface);
+    let on_surface = or_base(get("on_surface", "onSurface"), |b| b.on_surface);
+    let secondary = get("tertiary", "tertiary").or(terminal.normal[BLUE]);
     let theme = Theme {
-        primary: get("primary", "primary").unwrap_or(base.primary),
+        primary: or_base(get("primary", "primary"), |b| b.primary),
         surface,
         raised: (get("surface_container", "surfaceVariant"))
             .unwrap_or_else(|| surface.mix(on_surface, RAISED)),
         shadow: (get("shadow", "shadow")).unwrap_or_else(|| surface.mix(hex(0x000000), SHADOW)),
         on_surface,
-        outline: get("outline_variant", "outline").unwrap_or(base.outline),
-        secondary: (get("tertiary", "tertiary").or(terminal.normal[BLUE]))
-            .unwrap_or(base.secondary),
+        outline: or_base(get("outline_variant", "outline"), |b| b.outline),
+        secondary: or_base(secondary, |b| b.secondary),
         alert: marks[1],
         good: marks[0],
         bad: marks[2],
@@ -323,20 +299,20 @@ fn scheme(name: String, source: Source, file: &Value) -> Scheme {
     }
 }
 
-/// Where the palettes on this machine are, in the order they are read.
+/// Where the user's palettes are.
 fn folders() -> Vec<(PathBuf, Source)> {
-    let yours = xdg::config_home().map(|c| (c.join("noctalia/palettes"), Source::Yours));
-    let community =
-        (xdg::cache_home()).map(|c| (c.join("noctalia/community-palettes"), Source::Community));
-    yours.into_iter().chain(community).collect()
+    let yours = xdg::config_home().map(|c| (c.join("tonish/palettes"), Source::Yours));
+    yours.into_iter().collect()
 }
 
 /// Read from the disk on every call, unlike [`all`].
 pub fn files() -> Vec<PathBuf> {
-    files_in(&folders())
+    files_in(&folders(), skwd_wall::file().as_deref())
 }
 
-fn files_in(folders: &[(PathBuf, Source)]) -> Vec<PathBuf> {
+/// The palettes in `folders`, each folder's sorted by name, then
+/// `wallpaper`, skwd-wall's scheme, where it is.
+fn files_in(folders: &[(PathBuf, Source)], wallpaper: Option<&Path>) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for (folder, _) in folders {
         let Ok(entries) = std::fs::read_dir(folder) else {
@@ -349,15 +325,16 @@ fn files_in(folders: &[(PathBuf, Source)]) -> Vec<PathBuf> {
         files.sort();
         found.extend(files);
     }
+    found.extend(wallpaper.filter(|f| f.is_file()).map(Path::to_path_buf));
     found
 }
 
 fn read() -> Vec<Scheme> {
-    read_in(&folders())
+    read_in(&folders(), skwd_wall::file().as_deref())
 }
 
-pub(super) fn read_in(folders: &[(PathBuf, Source)]) -> Vec<Scheme> {
-    let mut all = vec![tonish()];
+pub(super) fn read_in(folders: &[(PathBuf, Source)], wallpaper: Option<&Path>) -> Vec<Scheme> {
+    let mut all = vec![tonish().clone()];
     match serde_json::from_str::<Value>(BUNDLED) {
         Ok(Value::Object(map)) => {
             for (name, file) in map.iter().filter(|(n, _)| !n.starts_with('_')) {
@@ -366,33 +343,48 @@ pub(super) fn read_in(folders: &[(PathBuf, Source)]) -> Vec<Scheme> {
         }
         _ => warn!("the bundled colour schemes are broken"),
     }
-    let files = files_in(folders);
+    // Of two schemes with one name, the first read is kept: the built-in
+    // ones, whose names the settings may hold anywhere, then the user's
+    // palettes, so that one named skwd-wall goes over skwd-wall's.
+    let mut add = |name: &str, source: Source, file: Option<Value>| {
+        if let Some(file) = file
+            && !all.iter().any(|s| s.name == name)
+        {
+            all.push(scheme(name.into(), source, &file));
+        }
+    };
+    let files = files_in(folders, wallpaper);
     for (folder, source) in folders {
         for path in files.iter().filter(|p| p.parent() == Some(folder)) {
             let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            let text = match std::fs::read_to_string(path) {
-                Ok(text) => text,
-                Err(e) => {
-                    warn!(file = %path.display(), "cannot read a colour scheme: {e}");
-                    continue;
-                }
-            };
-            match serde_json::from_str::<Value>(&text) {
-                // Of two schemes with one name, the first read is kept: the
-                // built-in ones, whose names the settings may hold anywhere,
-                // then the user's own, over a download of the same name.
-                Ok(file) if !all.iter().any(|s| s.name == name) => {
-                    all.push(scheme(name.into(), *source, &file))
-                }
-                Ok(_) => {}
-                Err(e) => warn!(file = %path.display(), "leaving out a broken colour scheme: {e}"),
-            }
+            add(name, *source, document(path));
         }
+    }
+    if let Some(path) = wallpaper.filter(|&p| files.iter().any(|f| f == p)) {
+        let palette = document(path).and_then(|doc| {
+            let palette = skwd_wall::palette(&doc);
+            if palette.is_none() {
+                warn!(file = %path.display(), "leaving out a broken colour scheme: no colours");
+            }
+            palette
+        });
+        add(skwd_wall::NAME, Source::Yours, palette);
     }
     debug!(schemes = all.len(), "colour schemes read");
     all
+}
+
+/// The JSON in `path`: none, with a warning, where it can't be read or
+/// isn't JSON.
+fn document(path: &Path) -> Option<Value> {
+    let text = (std::fs::read_to_string(path))
+        .inspect_err(|e| warn!(file = %path.display(), "cannot read a colour scheme: {e}"))
+        .ok()?;
+    (serde_json::from_str(&text))
+        .inspect_err(|e| warn!(file = %path.display(), "leaving out a broken colour scheme: {e}"))
+        .ok()
 }
 
 static SCHEMES: Mutex<Option<Arc<Vec<Scheme>>>> = Mutex::new(None);
@@ -468,30 +460,25 @@ mod tests {
         assert_eq!(dark.marks, [hex(0xa3be8c), hex(0xebcb8b), hex(0xbf616a)]);
         let t = &dark.theme;
         assert_eq!([t.good, t.alert, t.bad], dark.marks, "the theme's marks");
-        assert_eq!(dark.theme.outline, tonish_dark().outline);
+        let own = named(TONISH);
+        assert_eq!(dark.theme.outline, own.dark.theme.outline);
         assert_eq!(dark.theme.raised, hex(0x3b4252));
         assert_eq!(dark.theme.shadow, hex(0x242933));
         let light = side(&file, "light", true);
         assert_eq!(light.theme.surface, hex(0xeceff4));
-        assert_eq!(light.theme.primary, tonish_light().primary);
+        assert_eq!(light.theme.primary, own.light.theme.primary);
         assert!(light.theme.light && !dark.theme.light);
     }
 
     /// From its surface, a step toward its text and most of the way to
-    /// black, as tonish's own sides are made, which the palettes' own come
-    /// close to.
+    /// black, which the palettes' own come close to.
     #[test]
     fn a_palette_without_a_raised_or_shadow_surface_makes_them_from_its_own() {
         let file = json!({ "dark": { "mSurface": "#2e3440", "mOnSurface": "#eceff4" } });
         let t = side(&file, "dark", false).theme;
-        let black = hex(0x000000);
         assert_eq!(t.raised, t.surface.mix(t.on_surface, RAISED));
-        assert_eq!(t.shadow, t.surface.mix(black, SHADOW));
+        assert_eq!(t.shadow, t.surface.mix(hex(0x000000), SHADOW));
         assert_eq!((t.raised, t.shadow), (hex(0x414752), hex(0x0c0d10)));
-        for t in [tonish_dark(), tonish_light()] {
-            assert_eq!(t.raised, t.surface.mix(t.on_surface, RAISED), "{}", t.light);
-            assert_eq!(t.shadow, t.surface.mix(black, SHADOW), "{}", t.light);
-        }
     }
 
     /// Every key a version 1 file names by its old name, which version 2
@@ -557,7 +544,7 @@ mod tests {
         let mixed = json!({ "version": 2, "dark": { "mPrimary": "#8fbcbb" } });
         assert_eq!(
             side(&mixed, "dark", false).keys.primary,
-            tonish_dark().primary
+            named(TONISH).dark.theme.primary
         );
     }
 
@@ -579,7 +566,7 @@ mod tests {
 
     #[test]
     fn the_built_in_schemes_come_first_and_a_name_none_has_is_tonish_s() {
-        let all = read_in(&[]);
+        let all = read_in(&[], None);
         assert_eq!(all[0].name, TONISH);
         let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
         assert!(
@@ -637,27 +624,152 @@ mod tests {
         assert_eq!(fnv, 0xadc1_9da5_c1d8_4c03);
     }
 
+    /// tonish's own and GTA VI's are one: the scheme the settings ship with
+    /// has the palette's colours on both sides, its terminal's included.
     #[test]
-    fn the_user_s_palette_goes_over_a_download_but_never_over_a_built_in_one() {
+    fn tonish_s_own_scheme_has_gta_vi_s_colours() {
+        let gta: Value = serde_json::from_str(include_str!("fixtures/gta-vi.json")).unwrap();
+        let own = named(TONISH);
+        assert_eq!(own.source, Source::Tonish);
+        assert_eq!(own.dark, side(&gta, "dark", false));
+        assert_eq!(own.light, side(&gta, "light", true));
+        assert_eq!(own.dark.theme.surface, hex(0x1c1c21));
+        assert_eq!(own.dark.theme.primary, hex(0x9998b3));
+        assert_eq!(own.light.theme.surface, hex(0xe4e3e8));
+        for p in [&own.dark, &own.light] {
+            let t = &p.terminal;
+            let all = (t.normal.iter()).chain(&t.bright).chain(&t.direct);
+            assert_eq!(all.flatten().count(), 22, "{}", p.theme.light);
+        }
+    }
+
+    /// Read over a white base and over none, tonish's own file gives the
+    /// same colours, so no colour of it is the black that stands in where
+    /// neither the file nor a base has one.
+    #[test]
+    fn tonish_s_own_file_names_every_colour() {
+        let file: Value = serde_json::from_str(OWN).unwrap();
+        let w = hex(0xffffff);
+        let white = Theme {
+            primary: w,
+            surface: w,
+            raised: w,
+            shadow: w,
+            on_surface: w,
+            outline: w,
+            secondary: w,
+            alert: w,
+            good: w,
+            bad: w,
+            light: false,
+        };
+        for (which, light) in [("dark", false), ("light", true)] {
+            let bare = side_over(&file, which, light, None);
+            assert_eq!(
+                bare,
+                side_over(&file, which, light, Some(&white)),
+                "{which}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_palette_of_yours_never_goes_over_a_built_in_one() {
         let folder = Folder::new("palettes");
-        let (yours, community) = (folder.path().join("yours"), folder.path().join("community"));
-        fs::create_dir_all(&yours).unwrap();
-        fs::create_dir_all(&community).unwrap();
+        let yours = folder.path().to_owned();
         let palette = |surface: &str| format!(r#"{{ "dark": {{ "mSurface": "{surface}" }} }}"#);
         fs::write(yours.join("Mine.json"), palette("#111111")).unwrap();
-        fs::write(community.join("Mine.json"), palette("#222222")).unwrap();
-        fs::write(community.join("Nord.json"), palette("#333333")).unwrap();
-        fs::write(community.join("Broken.json"), "{ not json").unwrap();
-        fs::write(community.join("notes.txt"), "").unwrap();
-        let folders = [(yours, Source::Yours), (community, Source::Community)];
-        let all = read_in(&folders);
+        fs::write(yours.join("Nord.json"), palette("#333333")).unwrap();
+        fs::write(yours.join("Broken.json"), "{ not json").unwrap();
+        fs::write(yours.join("notes.txt"), "").unwrap();
+        let folders = [(yours, Source::Yours)];
+        let all = read_in(&folders, None);
         let mine: Vec<&Scheme> = all.iter().filter(|s| s.name == "Mine").collect();
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].source, Source::Yours);
         assert_eq!(mine[0].dark.theme.surface, hex(0x111111));
-        let nord = all.iter().find(|s| s.name == "Nord").unwrap();
-        assert_eq!(nord.source, Source::Bundled);
+        let nord: Vec<&Scheme> = all.iter().filter(|s| s.name == "Nord").collect();
+        assert_eq!(nord.len(), 1);
+        assert_eq!(nord[0].source, Source::Bundled);
         assert!(!all.iter().any(|s| s.name == "Broken"));
-        assert_eq!(files_in(&folders).len(), 4);
+        assert_eq!(files_in(&folders, None).len(), 3);
+    }
+
+    /// tonish's own folder alone: none of Noctalia's.
+    #[test]
+    fn your_palettes_are_in_tonish_s_own_folder() {
+        let folders = folders();
+        assert_eq!(folders.len(), 1, "{folders:?}");
+        let (folder, source) = &folders[0];
+        assert!(folder.ends_with("tonish/palettes"), "{folder:?}");
+        assert_eq!(*source, Source::Yours);
+    }
+
+    // ── skwd-wall's scheme ───────────────────────────────────────────────────
+
+    const SKWD_WALL: &str = include_str!("fixtures/skwd-wall-scheme.json");
+
+    /// Folder `name` with a folder for the user's palettes and skwd-wall's
+    /// scheme file in another, with `scheme` in it where there is one.
+    fn with_skwd_wall(
+        name: &str,
+        scheme: Option<&str>,
+    ) -> (Folder, [(PathBuf, Source); 1], PathBuf) {
+        let folder = Folder::new(name);
+        let (yours, cache) = (folder.path().join("palettes"), folder.path().join("cache"));
+        fs::create_dir_all(&yours).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        let file = cache.join("scheme.json");
+        if let Some(scheme) = scheme {
+            fs::write(&file, scheme).unwrap();
+        }
+        (folder, [(yours, Source::Yours)], file)
+    }
+
+    #[test]
+    fn skwd_wall_s_scheme_is_yours_unless_a_palette_of_yours_has_its_name() {
+        let (_folder, folders, file) = with_skwd_wall("skwd-wall-yours", Some(SKWD_WALL));
+        let named = |all: &[Scheme]| -> Vec<Scheme> {
+            (all.iter())
+                .filter(|s| s.name == skwd_wall::NAME)
+                .cloned()
+                .collect()
+        };
+        let wallpaper = named(&read_in(&folders, Some(&file)));
+        assert_eq!(wallpaper.len(), 1);
+        assert_eq!(wallpaper[0].source, Source::Yours);
+        // The wallpaper's surface, as skwd-wall wrote it for Noctalia.
+        assert_eq!(wallpaper[0].dark.theme.surface, hex(0x15130c));
+        let palette = r##"{ "dark": { "mSurface": "#111111" } }"##;
+        fs::write(folders[0].0.join("skwd-wall.json"), palette).unwrap();
+        let yours = named(&read_in(&folders, Some(&file)));
+        assert_eq!(yours.len(), 1);
+        assert_eq!(yours[0].dark.theme.surface, hex(0x111111));
+    }
+
+    /// Not JSON, or JSON without colours, or no file at all: no scheme of
+    /// skwd-wall's, and every other as it is.
+    #[test]
+    fn a_broken_skwd_wall_scheme_is_left_out() {
+        for scheme in [Some("{ not json"), Some(r#"{ "base16": {} }"#), None] {
+            let (_folder, folders, file) = with_skwd_wall("skwd-wall-broken", scheme);
+            let all = read_in(&folders, Some(&file));
+            assert!(!all.iter().any(|s| s.name == skwd_wall::NAME), "{scheme:?}");
+            assert_eq!(all, read_in(&folders, None), "{scheme:?}");
+        }
+    }
+
+    /// So that the shell watches it, and recolours as skwd-wall writes it.
+    #[test]
+    fn files_name_skwd_wall_s_scheme_where_it_is() {
+        let (_folder, folders, file) = with_skwd_wall("skwd-wall-files", Some(SKWD_WALL));
+        fs::write(folders[0].0.join("Mine.json"), "{}").unwrap();
+        let mine = folders[0].0.join("Mine.json");
+        assert_eq!(
+            files_in(&folders, Some(&file)),
+            [mine.clone(), file.clone()]
+        );
+        fs::remove_file(&file).unwrap();
+        assert_eq!(files_in(&folders, Some(&file)), [mine]);
     }
 }
