@@ -23,6 +23,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: Some(reload),
+    reads_itself: None,
 };
 
 const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/neovim/tonish.lua");

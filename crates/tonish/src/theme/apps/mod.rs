@@ -82,6 +82,11 @@ struct Target {
     /// Tells the running app to read its colours again: none for an app
     /// that reads them only as it starts. An error says why it couldn't.
     reload: Option<fn() -> Result<(), String>>,
+    /// Whether the running app reads a file of its config again by itself
+    /// where it changed, as Hyprland does unless `misc:disable_autoreload`
+    /// is set: a reload asked as well would have it read them twice. None
+    /// for an app that never does.
+    reads_itself: Option<fn() -> bool>,
 }
 
 /// Code and Spicetify come after every other app that shows a change at
@@ -268,6 +273,14 @@ fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
         if !(put.wrote || put.edited || (job.reload && on)) {
             continue;
         }
+        // An app that watches the files it read sees an edit of its config
+        // and a file of tonish's it read before, never one written where
+        // there was none.
+        let seen = put.edited || (put.wrote && !put.created);
+        if seen && app.reads_itself.is_some_and(|reads| reads()) {
+            debug!(app = app.name, "app reads its colours again by itself");
+            continue;
+        }
         if let Some(Err(reason)) = app.reload.map(|reload| reload()) {
             debug!(app = app.name, "app not reloaded: {reason}");
         }
@@ -313,6 +326,8 @@ pub(super) struct Put<'a> {
     desktop: bool,
     /// Whether a file of tonish's changed, or went.
     wrote: bool,
+    /// Whether a file of tonish's was written where there was none.
+    created: bool,
     /// Whether the app's own config changed.
     edited: bool,
 }
@@ -334,6 +349,7 @@ impl<'a> Put<'a> {
             family,
             desktop: false,
             wrote: false,
+            created: false,
             edited: false,
         }
     }
@@ -407,9 +423,11 @@ impl<'a> Put<'a> {
     /// `text` into `path`, a file of tonish's own, as [`Put::file`] writes
     /// a template it rendered. Returns whether the file holds it.
     pub(super) fn write(&mut self, path: &Path, text: &str) -> bool {
+        let missing = !path.exists();
         match write::write(path, text) {
             Ok(wrote) => {
                 self.wrote |= wrote;
+                self.created |= wrote && missing;
                 true
             }
             Err(e) => {
@@ -596,6 +614,10 @@ mod tests {
             on.insert(app.name.into(), (app.name == name).into());
         }
         serde_json::from_value(on.into()).unwrap()
+    }
+
+    fn reloads(hyprland: &crate::hyprland::Answering) -> usize {
+        hyprland.asked().iter().filter(|a| *a == "reload").count()
     }
 
     /// The name the settings and `colours apply` give an app is the
@@ -959,12 +981,74 @@ mod tests {
         assert_eq!(hyprland.asked(), Vec::<String>::new());
         put_all(home.path(), None, &job(only("hyprland")));
         put_all(home.path(), None, &job(only("hyprland")));
-        assert_eq!(hyprland.asked(), ["reload"; 2], "written, then as it was");
+        assert_eq!(reloads(&hyprland), 2, "written, then as it was");
         put_all(home.path(), None, &job(only("")));
         assert!(!home.path().join("hypr/tonish.lua").exists());
         assert_eq!(fs::read_to_string(&lua).unwrap(), main);
-        assert_eq!(hyprland.asked(), ["reload"; 3], "for what it took back");
+        assert_eq!(reloads(&hyprland), 3, "for what it took back");
         put_all(home.path(), None, &job(only("")));
-        assert_eq!(hyprland.asked(), ["reload"; 3], "with nothing left");
+        assert_eq!(reloads(&hyprland), 3, "with nothing left");
+    }
+
+    /// Hyprland reads its config again by itself where a file of it
+    /// changed, unless `misc:disable_autoreload` is set (its
+    /// `CConfigWatcher`, 0.57.2): a reload asked after tonish's write had
+    /// it read the whole config twice, and run twice all it runs on load.
+    #[test]
+    fn a_hyprland_that_reloads_by_itself_is_asked_for_no_second_reload() {
+        use crate::hyprland::{Answering, Value};
+        let home = Folder::new("app-colours-autoreload");
+        let lua = home.path().join("hypr/hyprland.lua");
+        fs::create_dir_all(lua.parent().unwrap()).unwrap();
+        fs::write(&lua, "require(\"conf.vanity\")\n").unwrap();
+        let hyprland = Answering::new(true, &[("misc:disable_autoreload", Value::Bool(false))]);
+        let job = |scheme, reload| Job {
+            colours: colours(scheme),
+            family: "sans-serif".into(),
+            apps: only("hyprland"),
+            reload,
+        };
+        put_all(home.path(), None, &job("Nord", false));
+        put_all(home.path(), None, &job("Dracula", false));
+        assert_eq!(
+            reloads(&hyprland),
+            0,
+            "its config pointed at tonish.lua, then tonish.lua again"
+        );
+        put_all(home.path(), None, &job("Dracula", true));
+        assert_eq!(
+            reloads(&hyprland),
+            1,
+            "as colours apply asks, with nothing changed"
+        );
+        hyprland.set("misc:disable_autoreload", Value::Bool(true));
+        put_all(home.path(), None, &job("Nord", false));
+        assert_eq!(reloads(&hyprland), 2, "with its own reloads off");
+    }
+
+    /// Hyprland watches only the files it read: a tonish.lua that a pcall
+    /// in its config found missing is read only by a reload.
+    #[test]
+    fn a_tonish_lua_hyprland_never_read_is_reloaded_for() {
+        use crate::hyprland::{Answering, Value};
+        let home = Folder::new("app-colours-autoreload-new");
+        let hypr = home.path().join("hypr");
+        fs::create_dir_all(hypr.join("conf")).unwrap();
+        fs::write(hypr.join("hyprland.lua"), "require(\"conf.colors\")\n").unwrap();
+        fs::write(
+            hypr.join("conf/colors.lua"),
+            "local ok, tonish = pcall(require, \"tonish\")\n",
+        )
+        .unwrap();
+        let hyprland = Answering::new(true, &[("misc:disable_autoreload", Value::Bool(false))]);
+        let job = Job {
+            colours: colours("Nord"),
+            family: "sans-serif".into(),
+            apps: only("hyprland"),
+            reload: false,
+        };
+        put_all(home.path(), None, &job);
+        assert!(hypr.join("tonish.lua").is_file());
+        assert_eq!(reloads(&hyprland), 1);
     }
 }

@@ -10,6 +10,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: Some(|| super::signal("btop", "-USR2")),
+    reads_itself: None,
 };
 
 const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/btop/tonish.theme");

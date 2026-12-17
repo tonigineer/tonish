@@ -36,6 +36,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: None,
+    reads_itself: None,
 };
 
 const USER_CHROME: &str = include_str!("../../../../../assets/app-colours/zen/userChrome.css");
