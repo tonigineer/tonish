@@ -1,3 +1,5 @@
+use renderer::Rgba;
+
 use super::*;
 use crate::theme::FADE as THEME_FADE;
 use crate::theme::{apps, roles, schemes};
@@ -188,4 +190,34 @@ fn switching_an_app_on_or_off_asks_without_a_scheme_change() {
     let job = apps::taken().expect("asked for GTK switched off");
     assert!(!job.apps.gtk && job.apps.kitty);
     assert_eq!(apps::taken(), None, "once");
+}
+
+/// The side shown crosses over to its override and the apps take it, as
+/// at a scheme picked; an override of the other side alone changes only
+/// the apps', which hold both sides.
+#[test]
+fn a_changed_override_crosses_over_as_a_changed_scheme_does() {
+    let on = "mode = Mode.Dark, apps = { kitty = true }";
+    let saved = Saved::new("theme-override", &bare(on));
+    let mut shell = saved.shell();
+    apps::taken().expect("asked as it starts");
+    let (black, white) = (Rgba::from_hex(0x000000, 1.0), Rgba::from_hex(0xffffff, 1.0));
+    let dark = format!("{on}, overrides = {{ dark = {{ surface = \"#000000\" }} }}");
+    saved.save(&mut shell, &bare(&dark));
+    assert_eq!(shell.theme_to.surface, black);
+    assert!(shell.theme_from.is_some());
+    assert_ne!(shell.theme.surface, black, "it crosses over, not at once");
+    let job = apps::taken().expect("asked at the change");
+    assert_eq!(job.colours.dark.get("background"), Some(black));
+    crossed_over(&mut shell);
+    shell.to_redraw();
+    let light = format!(
+        "{on}, overrides = {{ dark = {{ surface = \"#000000\" }}, \
+         light = {{ surface = \"#ffffff\" }} }}"
+    );
+    saved.save(&mut shell, &bare(&light));
+    assert!(shell.theme_from.is_none(), "the dark side is as it was");
+    assert_eq!(shell.theme.surface, black);
+    let job = apps::taken().expect("asked for the light side's");
+    assert_eq!(job.colours.light.get("background"), Some(white));
 }

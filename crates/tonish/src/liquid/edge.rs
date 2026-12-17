@@ -111,6 +111,15 @@ pub struct Dock {
 /// frame's curve inside, or the monitor's round corner, between them.
 const CORNER: f32 = 96.0;
 
+/// How far past a side's start an edge across it may lie and still meet it
+/// there. The bar's edge lands on a whole logical pixel
+/// ([`landing::landed`](crate::landing::landed)), up to half a logical
+/// pixel from where the shell put it, while the sides start where the
+/// shell put them: at a `scale` of 1.25, a bar 22 thick lands at 22.4, and
+/// the side below it starts at 22. Half a logical pixel is at most 1 of
+/// tonish's pixels, at the smallest `scale`, 0.5.
+const LANDED: f32 = 1.0;
+
 impl Edge {
     pub fn at(&self, along: f32, across: f32) -> Point {
         let e = self.edge;
@@ -158,7 +167,8 @@ impl Edge {
     /// straight part, at `end` 0, or across its end, at 1: square to it,
     /// facing back along it, and with its own straight part starting near
     /// this edge, as two sides of a frame meet round the curve between
-    /// them.
+    /// them. It may lie up to `LANDED` past that end, inside the straight
+    /// part, where a landed edge comes to lie.
     pub fn across_end(&self, end: usize, others: &[Edge]) -> Option<Edge> {
         let (at, back) = if end == 0 {
             (self.straight.0, 1.0)
@@ -175,7 +185,7 @@ impl Edge {
             .filter(|o| {
                 let near = (o.straight.0 - self.edge).abs();
                 let near = near.min((o.straight.1 - self.edge).abs());
-                (-CORNER..=0.0).contains(&gap(o)) && near <= CORNER
+                (-CORNER..=LANDED).contains(&gap(o)) && near <= CORNER
             })
             .min_by(|a, b| gap(b).total_cmp(&gap(a)))
     }
@@ -340,6 +350,28 @@ mod tests {
             ..bar
         };
         assert_eq!(short.across_end(0, &[short, left, right]), None);
+    }
+
+    /// At a `scale` of 1.25, a bar 22 thick lands its edge at 22.4, while
+    /// the monitor's side below it starts at 22.
+    #[test]
+    fn a_side_meets_a_bar_whose_edge_landed_just_past_its_start() {
+        let side = Edge {
+            edge: 0.0,
+            straight: (22.0, 1080.0),
+            ..left()
+        };
+        let landed = Edge {
+            edge: 22.4,
+            ..bar()
+        };
+        assert_eq!(side.across_end(0, &[landed, side]), Some(landed));
+        // Further in than a landing moves an edge, it is no corner.
+        let further = Edge {
+            edge: 24.0,
+            ..bar()
+        };
+        assert_eq!(side.across_end(0, &[further, side]), None);
     }
 
     #[test]

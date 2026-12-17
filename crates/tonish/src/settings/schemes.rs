@@ -1,6 +1,7 @@
 //! The colour scheme's picker, laid out as pleama's: every scheme a card
-//! drawn in its own colours, on the side the window is on, light or dark,
-//! with the user's own palettes in a section of their own first.
+//! drawn in its own colours with the overrides over them, as picking it
+//! gives, on the side the window is on, light or dark, with the user's own
+//! palettes in a section of their own first.
 
 use renderer::{Circle, Point, Rgba};
 
@@ -10,6 +11,7 @@ use super::*;
 use crate::changes::Value;
 use crate::config::Config;
 use crate::icons::symbols::Symbol;
+use crate::theme::overrides;
 use crate::theme::schemes::{self, Scheme, Source};
 use crate::widgets::Align;
 
@@ -98,7 +100,8 @@ impl Settings {
         };
         card.fill(r, 8.0, card.ink(a));
         let [b0, b1] = r;
-        let scheme = schemes::named(&config.theme.scheme);
+        let overrides = &config.theme.overrides;
+        let scheme = overrides::apply(schemes::named(&config.theme.scheme), overrides);
         let at = card.at(b0.x + 10.0, p.middle);
         card.write(
             &scheme.name,
@@ -157,7 +160,7 @@ impl Settings {
         let light = card.pen.theme.light;
         let fade = card.fade;
         for (i, r) in placed {
-            let scheme = &all[i];
+            let scheme = &overrides::apply(all[i].clone(), &config.theme.overrides);
             let side = scheme.side(light);
             let t = &side.theme;
             let [r0, r1] = r;

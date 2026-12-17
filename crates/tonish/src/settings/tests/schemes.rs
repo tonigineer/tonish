@@ -68,3 +68,28 @@ fn a_press_on_a_card_sets_its_scheme_and_closes_the_picker() {
     assert_eq!(press(&mut s, middle(r), &config), Response::Change(set));
     assert!(!s.schemes);
 }
+
+/// Each card in the overridden surface of the side the window is on, as
+/// the scheme's button is, since that is what picking it gives.
+#[test]
+fn the_picker_draws_every_scheme_with_the_overrides() {
+    // A colour no palette on the machine is likely to have for its own.
+    let own = renderer::Rgba::from_hex(0x0a0b0c, 1.0);
+    let mut config = Config::default();
+    let surface = row("theme.overrides.dark.surface");
+    (surface.set)(&mut config, &Value::Text("#0a0b0c".into()));
+    let mut s = Settings::default();
+    let scheme = show_with(&mut s, size(), "theme.scheme", &config);
+    let button = picker_rect(&scheme);
+    assert_eq!(press(&mut s, middle(button), &config), Response::Redraw);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let filled =
+        |r: [Point; 2]| (scene.shapes.iter()).any(|sh| sh.color() == own && inside(sh.bounds(), r));
+    assert!(filled(button), "the button's");
+    let all = schemes::all();
+    let (placed, _) = cards(s.sheet(size()), &all);
+    for (i, r) in placed {
+        assert_ne!(all[i].dark.theme.surface, own);
+        assert!(filled(r), "{}", all[i].name);
+    }
+}

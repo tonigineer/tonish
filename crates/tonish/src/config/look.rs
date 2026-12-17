@@ -25,6 +25,68 @@ pub struct ThemeSetting {
     /// the one the wallpaper program that runs shows.
     pub wallpaper: String,
     pub apps: AppColours,
+    pub overrides: Overrides,
+}
+
+/// The user's own colours over every scheme's, a set for each side, since
+/// a surface meant for a dark side would lie under a light side's dark
+/// text. [`theme::overrides`](crate::theme::overrides) applies them.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Overrides {
+    pub dark: SideOverrides,
+    pub light: SideOverrides,
+}
+
+impl Overrides {
+    pub fn side(&self, light: bool) -> &SideOverrides {
+        if light { &self.light } else { &self.dark }
+    }
+}
+
+/// One side's override of each of the scheme's colours, by the words of
+/// [`Role`]: "scheme" keeps the scheme's own, and a role's word takes the
+/// scheme's own colour of that role, never another override.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SideOverrides {
+    #[serde(deserialize_with = "paint")]
+    pub accent: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub second: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub alert: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub good: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub bad: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub text: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub surface: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub raised: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub shadow: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub outline: Paint,
+}
+
+impl SideOverrides {
+    pub fn get(&self, role: Role) -> Paint {
+        match role {
+            Role::Accent => self.accent,
+            Role::Second => self.second,
+            Role::Alert => self.alert,
+            Role::Good => self.good,
+            Role::Bad => self.bad,
+            Role::Text => self.text,
+            Role::Surface => self.surface,
+            Role::Raised => self.raised,
+            Role::Shadow => self.shadow,
+            Role::Outline => self.outline,
+        }
+    }
 }
 
 /// Which of the other apps tonish writes the scheme's colours into, and

@@ -329,10 +329,10 @@ def test_a_fullscreen_video_fills_its_monitor(desktop):
     desktop.wait_for_log("inlay gone", seconds=5)
 
 
-def test_closing_the_card_pauses_the_video_and_opening_it_plays_on(desktop):
-    """mpv's time stands still while no card shows the video, and moves on
-    from there once one does again."""
-    clip = green_clip(desktop, sound=True)
+def pauses_with_its_card_and_plays_on(desktop, clip):
+    """Plays `clip`, closes the card a second in and opens it again: mpv's
+    time stands still while no card shows the video, and moves on from
+    there once one does again."""
     desktop.configure(BAR)
     assert desktop.msg("video", "play", str(clip)) == ""
     assert wait_for(lambda: green_box(desktop) is not None, 10), desktop.logged()
@@ -347,6 +347,17 @@ def test_closing_the_card_pauses_the_video_and_opening_it_plays_on(desktop):
     assert wait_for(lambda: green_box(desktop) is not None, 10)
     assert desktop.msg("video", "stop") == ""
     desktop.wait_for_log("inlay gone", seconds=5)
+
+
+def test_closing_the_card_pauses_the_video_and_opening_it_plays_on(desktop):
+    pauses_with_its_card_and_plays_on(desktop, green_clip(desktop, sound=True))
+
+
+def test_a_video_without_sound_pauses_with_its_card_and_plays_on(desktop):
+    """Without sound, the video is all mpv plays: the card's closing takes
+    the video away from a file that then still has its place, rather than
+    ending it as one that could not play."""
+    pauses_with_its_card_and_plays_on(desktop, green_clip(desktop, sound=False))
 
 
 def test_a_link_held_back_when_the_card_closes_waits_for_the_opening(desktop):

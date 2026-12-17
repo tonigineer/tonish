@@ -107,6 +107,9 @@ sizes! {
     about_char = 6.6;
     /// An open picker's height.
     sheet = 322.0;
+    /// The width of the sheet of the colours an override can be added for,
+    /// which holds two to a line.
+    override_w = 260.0;
     /// On a badge's row, the tile before the label that shows the badge on
     /// its icon, the room between the two, and the button at the row's end.
     /// The button names a colour in a few words, and is narrower than a

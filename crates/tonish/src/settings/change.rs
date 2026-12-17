@@ -44,6 +44,7 @@ pub(super) fn of(row: &Row, value: Value, config: &Config) -> Vec<(&'static str,
         | Control::Arrange
         | Control::Codes(_)
         | Control::Button(..)
+        | Control::AddOverride { .. }
         | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
         _ => vec![(row.path, value)],
     }

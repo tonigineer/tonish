@@ -156,6 +156,24 @@ fn a_row_that_does_not_apply_is_not_found() {
     assert!(s.shown().is_empty(), "{:?}", found(&s));
 }
 
+/// An override shows only once it is set, and the search finds only what
+/// shows.
+#[test]
+fn the_search_finds_an_override_set_and_not_one_that_follows_the_scheme() {
+    let surface = "theme.overrides.dark.surface";
+    let mut config = Config::default();
+    config.theme.mode = crate::config::Mode::Auto;
+    (row(surface).set)(&mut config, &Value::Text("#000000".into()));
+    let mut s = Settings::default();
+    s.take(&config);
+    search(&mut s, "surface");
+    let overrides: Vec<_> = (found(&s).into_iter())
+        .filter(|(title, _)| title.contains("Overrides"))
+        .collect();
+    let dark = "Appearance › Colours & Text › Dark Overrides".to_owned();
+    assert_eq!(overrides, [(dark, vec![surface])]);
+}
+
 #[test]
 fn escape_clears_the_search_and_shows_the_page_again() {
     let part: Vec<_> = (showing(0, 0, &Config::default()).shown_rows().iter())

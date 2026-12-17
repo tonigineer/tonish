@@ -1,4 +1,5 @@
 pub(crate) mod apps;
+pub mod overrides;
 pub mod roles;
 pub mod schemes;
 

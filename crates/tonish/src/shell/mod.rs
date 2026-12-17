@@ -42,7 +42,7 @@ use crate::panel::{Component, Panel};
 use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
-use crate::theme::{Theme, apps, schemes};
+use crate::theme::{Theme, apps, overrides, schemes};
 use crate::widgets::layout::tab::Tab;
 use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
@@ -592,9 +592,10 @@ impl Shell {
         self.cards_dropped(dropped);
     }
 
-    /// The theme the settings ask for, from the first monitor's: crossing
-    /// over to it with `fade`, or at once, as before the first frame. The
-    /// other apps take its colours from the same settings, and some of them
+    /// The theme the settings ask for, from the first monitor's, the
+    /// scheme with the overrides over it: crossing over to it with `fade`,
+    /// or at once, as before the first frame. The other apps take its
+    /// colours from the same settings, overrides and all, and some of them
     /// the font's family.
     fn retheme(&mut self, fade: bool) {
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
@@ -613,7 +614,7 @@ impl Shell {
                 mode == config::Mode::Light
             }
         };
-        let scheme = schemes::named(&setting.scheme);
+        let scheme = overrides::apply(schemes::named(&setting.scheme), &setting.overrides);
         // Before the shell's own theme, which leaves out the font and most of
         // the colours the other apps take, and so may stay as it was where
         // theirs change.

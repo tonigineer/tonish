@@ -36,6 +36,81 @@ const WINDOW: &[(&str, &str)] = &[
     ("Normal", "normal"),
 ];
 
+/// Side `$s`'s override of each of the scheme's colours, as rows, the light
+/// side's where `$light`, and the line under them that adds one.
+macro_rules! overrides {
+    ($s:ident, $light:expr) => {
+        overrides!(@rows $s, $light,
+            accent Accent "Accent" "",
+            second Second "Second" "",
+            alert Alert "Alert" "",
+            good Good "Good" "",
+            bad Bad "Bad" "",
+            text Text "Text" "",
+            surface Surface "Surface" "The background of the bar, the frame and every panel.",
+            raised Raised "Raised" "",
+            shadow Shadow "Shadow" "",
+            outline Outline "Outline" ""
+        )
+    };
+    (@rows $s:ident, $light:expr, $($field:ident $role:ident $label:literal $about:literal),*) => {
+        &[$(Row {
+            path: concat!("theme.overrides.", stringify!($s), ".", stringify!($field)),
+            about: $about,
+            when: None,
+            set: |c, v| {
+                let side = &mut c.theme.overrides.$s;
+                side.$field = config::parse_paint(v.text()).unwrap_or(side.$field);
+            },
+            label: $label,
+            control: Control::Override {
+                light: $light,
+                role: config::Role::$role,
+            },
+            get: |c| Value::Text(config::paint_text(c.theme.overrides.$s.$field)),
+        }),*, Row {
+            path: concat!("theme.overrides.", stringify!($s), ".~add"),
+            about: "",
+            when: None,
+            set: |_, _| {},
+            label: "",
+            control: Control::AddOverride { light: $light },
+            get: |_| Value::Text(String::new()),
+        }]
+    };
+}
+
+/// Whether the layout leaves out `row`, one of the overrides' rows, with
+/// `config`: the other side's while the mode shows one; an override that
+/// follows the scheme, unless its sheet of colours is open, `painting`,
+/// since Add override has just added it; and Add override once its side
+/// overrides every colour. Auto shows both sides, since the side the
+/// desktop prefers isn't in the settings the rows are laid out by.
+pub(in crate::settings) fn override_left_out(
+    row: &Row,
+    config: &Config,
+    painting: Option<&str>,
+) -> bool {
+    let set = |light: bool, role: config::Role| {
+        config.theme.overrides.side(light).get(role) != config::Paint::Scheme
+    };
+    let (light, shows) = match row.control {
+        Control::Override { light, role } => {
+            (light, set(light, role) || painting == Some(row.path))
+        }
+        Control::AddOverride { light } => {
+            (light, config::Role::ALL.iter().any(|&r| !set(light, r)))
+        }
+        _ => return false,
+    };
+    let other_side = match config.theme.mode {
+        config::Mode::Auto => false,
+        config::Mode::Light => !light,
+        config::Mode::Dark => light,
+    };
+    other_side || !shows
+}
+
 pub(in crate::settings) const AREA: Area = Area {
     name: "Appearance",
     symbol: Symbol::Palette,
@@ -93,6 +168,14 @@ pub(in crate::settings) const AREA: Area = Area {
                             get: |c| Value::Text(c.theme.wallpaper.clone()),
                         },
                     ],
+                },
+                Group {
+                    title: "Dark Overrides",
+                    rows: overrides!(dark, false),
+                },
+                Group {
+                    title: "Light Overrides",
+                    rows: overrides!(light, true),
                 },
                 Group {
                     title: "Text",

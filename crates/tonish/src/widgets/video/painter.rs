@@ -81,8 +81,16 @@ impl engine::Painter for Painter {
 
     fn stop(&self) {
         let mut d = lock(&self.drawing);
-        if d.render.take().is_some() {
+        if let Some(render) = d.render.take() {
+            // The video goes off before its render context is freed: freed
+            // with the video on, libmpv counts the video as failed (`do_kill`
+            // in client.c), and a file with no sound to play on then ends as
+            // one that could not play. client.h promises no order between
+            // asynchronous calls, but libmpv 0.42.0 puts this request and the
+            // one the free makes (`kill_video_async`) on the core's one
+            // dispatch queue, in the order they are made.
             self.core.set_async("vid", "no", 0);
+            drop(render);
         }
         d.size = None;
     }

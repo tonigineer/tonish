@@ -498,6 +498,7 @@ impl Settings {
         self.picking.take().is_some()
             || std::mem::take(&mut self.schemes)
             || self.profile_list.take().is_some()
+            || self.overriding.take().is_some()
             || self.font_list.take().is_some()
             || self.adding.take().is_some()
             || self.spacer_sheet.take().is_some()

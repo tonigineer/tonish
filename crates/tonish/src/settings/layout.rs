@@ -88,6 +88,10 @@ pub(super) enum Hit {
     /// colour in it.
     PaintButton(&'static str),
     Paint(usize),
+    /// A side's Add override, the light side's where true, and in the
+    /// sheet it opens, one of the scheme's colours, by its role.
+    AddOverride(bool),
+    Override(crate::config::Role),
     /// In the sheet of colours: the + beside Yours, which opens the picker
     /// of any colour, a part of the picker, the field of its hex, and its
     /// button that keeps the colour among the user's own.
@@ -444,7 +448,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             .map(|i| (Hit::Segment(path, i), swatch(p, i, n).1))
             .collect(),
         Control::Badge(_) => vec![(Hit::PaintButton(path), picker_rect(p))],
-        Control::Paint(_) => {
+        Control::Paint(_) | Control::Override { .. } => {
             let (scheme, button) = super::paints::paint_rects(p);
             vec![
                 (Hit::Segment(path, 0), scheme),
@@ -488,6 +492,9 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             (Hit::Choose(path), button_rect(p)),
         ],
         Control::Button(..) => vec![(Hit::Button(path), button_rect(p))],
+        Control::AddOverride { light } => {
+            vec![(Hit::AddOverride(light), super::overrides::add_rect(p))]
+        }
     }
 }
 
@@ -526,20 +533,23 @@ impl Settings {
 
     /// Keeps what laying out and finding a press need of the settings the
     /// window is drawn with, since neither has them: the bar's lists, the
-    /// user's own colours, the length of the indicator's preview and the
-    /// depth of the bar the notification's hangs from, the NZXT presets',
-    /// and the rows that don't apply, which the layout leaves out, as it
-    /// does those of the presets the window doesn't show and those of what
-    /// the machine lacks.
+    /// user's own colours, the scheme as its palette has it, the length of
+    /// the indicator's preview and the depth of the bar the notification's
+    /// hangs from, the NZXT presets', and the rows that don't apply, which
+    /// the layout leaves out, as it does those of the presets the window
+    /// doesn't show, the overrides it doesn't, and those of what the
+    /// machine lacks.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);
         self.take_presets(config);
         self.palette = config.theme.palette.clone();
+        self.own = Some(crate::theme::schemes::named(&config.theme.scheme));
         self.left_out = (areas::rows())
             .filter(|r| {
                 r.when.is_some_and(|applies| !applies(config))
                     || self.another_preset(r.path)
+                    || areas::override_left_out(r, config, self.painting)
                     || super::widgets::gamemode::lacking(r.path, config)
                     || super::widgets::powermode::lacking(r.path, config)
                     || super::widgets::nzxt::lacking(r.path)
@@ -630,14 +640,15 @@ impl Settings {
     }
 
     /// Whether a sheet or a list is open over the page: a picker, the
-    /// colour schemes, the profiles, the sheet of colours, the list of
-    /// fonts, or one of the bar's widgets' sheets, which then alone takes
-    /// the pointer.
+    /// colour schemes, the profiles, the sheet of colours, the colours an
+    /// override can be added for, the list of fonts, or one of the bar's
+    /// widgets' sheets, which then alone takes the pointer.
     pub(super) fn sheet_open(&self) -> bool {
         self.picking.is_some()
             || self.schemes
             || self.profile_list.is_some()
             || self.painting.is_some()
+            || self.overriding.is_some()
             || self.font_list.is_some()
             || self.adding.is_some()
             || self.spacer_sheet.is_some()
@@ -1075,12 +1086,13 @@ impl Settings {
             .collect()
     }
 
-    /// An open picker's box, the looks', the icons' or the fonts': hanging
-    /// from the button that opened it, below it, or above it where there is
-    /// more room there. The controls' picker spans the column, as many
-    /// looks to a line as fit, and only as high as their lines need; the
-    /// icons' is only as wide as its boxes; the others keep a size of their
-    /// own, so that what they hold keeps its size.
+    /// An open picker's or sheet's box: hanging from the button that
+    /// opened it, below it, or above it where there is more room there.
+    /// The controls' picker spans the column, as many looks to a line as
+    /// fit, and only as high as their lines need; the icons' is only as
+    /// wide as its boxes; the sheet of colours, the profiles and Add
+    /// override's sheet are as high as what they hold; the others keep a
+    /// size of their own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
         if let Some(r) = self.arrange_sheet(size) {
             return r;
@@ -1098,7 +1110,10 @@ impl Settings {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
             (None, Control::Scheme) => self.schemes,
-            (None, Control::Paint(_) | Control::Badge(_)) => self.painting == Some(row.path),
+            (None, Control::Paint(_) | Control::Override { .. } | Control::Badge(_)) => {
+                self.painting == Some(row.path)
+            }
+            (None, Control::AddOverride { light }) => self.overriding == Some(light),
             _ => false,
         };
         let (w, h) = if let Some(kind) = self.picking {
@@ -1110,6 +1125,11 @@ impl Settings {
             (w, self.sheet_height())
         } else if self.profile_list.is_some() {
             (self.m.column().min(x1 - x0), self.profiles_height())
+        } else if let Some(light) = self.overriding {
+            (
+                self.m.override_w().min(x1 - x0),
+                self.overriding_height(light),
+            )
         } else {
             (self.m.column().min(x1 - x0), self.m.sheet())
         };
@@ -1118,12 +1138,23 @@ impl Settings {
         } else {
             (self.rows(size).into_iter())
                 .find(|p| opener(p.row))
-                .map(|p| picker_rect(&p))
+                .map(|p| match p.row.control {
+                    Control::AddOverride { .. } => super::overrides::add_rect(&p),
+                    _ => picker_rect(&p),
+                })
         };
         let Some([b0, b1]) = button else {
             return rect(x0, self.m.top(), x0 + w, self.m.top() + h);
         };
-        let left = if profiles { x0 } else { (b1.x - w).max(x0) };
+        // Add override's line runs across its group, and its words, which
+        // the sheet hangs under, stand at the line's start.
+        let left = if profiles {
+            x0
+        } else if self.overriding.is_some() {
+            b0.x.min(x1 - w)
+        } else {
+            (b1.x - w).max(x0)
+        };
         let (below, above) = (v1.y - b1.y - SHEET_GAP, b0.y - SHEET_GAP - self.m.top());
         // The sheet of colours with its picker can be taller than either
         // side of its row in a short window, and a picker cut short can't
@@ -1281,6 +1312,13 @@ impl Settings {
                 return None;
             }
             return Some(self.profile_hit(sheet, local));
+        }
+        if let Some(light) = self.overriding {
+            let sheet = self.sheet(size);
+            if !contains(sheet, local) {
+                return None;
+            }
+            return Some(self.overriding_hit(light, sheet, local));
         }
         if let Some(kind) = self.picking {
             let sheet = self.sheet(size);

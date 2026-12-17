@@ -7,7 +7,7 @@ use super::*;
 /// dragged, nor a widget's Part of the Bar, which the command line's
 /// `widget` sets, nor an NZXT preset's curves, pictures and colours, which
 /// are set where they show, nor a few values of a setting, which its own
-/// row offers, nor what sets nothing.
+/// row offers, nor what sets nothing, as a button and Add override.
 fn typed(row: &Row) -> bool {
     match row.control {
         Control::Board(_)
@@ -16,7 +16,8 @@ fn typed(row: &Row) -> bool {
         | Control::Place(_)
         | Control::Codes(_)
         | Control::Offers(..)
-        | Control::Button(..) => false,
+        | Control::Button(..)
+        | Control::AddOverride { .. } => false,
         Control::Nzxt(block) => matches!(block, Block::Effect(_)),
         _ => true,
     }
