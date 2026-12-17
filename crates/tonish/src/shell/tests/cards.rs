@@ -824,3 +824,66 @@ fn a_spanning_or_gapped_bar_never_reaches() {
     assert_eq!(reach(&opened("gap = 4")), (0.0, 0.0));
     assert_eq!(opened("length = 0").popup.unwrap().bar(), None);
 }
+
+// ── At a fractional scale ────────────────────────────────────────────────────
+
+/// At a `scale` of 1.25, on a monitor 1536 × 864 of tonish's pixels,
+/// below a bar 22 thick that spans it, whose edge lands at 22.4 while the
+/// sides start at 22: the system's panel, 440 wide, docked to the right
+/// side and moved up it by its grip, stays on the side, stops against the
+/// bar and docks in the corner, melted into the bar too.
+#[test]
+fn at_a_fractional_scale_a_card_moved_up_the_side_docks_in_the_corner() {
+    let mut shell = shell_on_dp1(
+        r#"return { scale = 1.25,
+            widgets = { left = { "system" }, center = {}, right = { "clock" } },
+            bar = { thickness = 22, inverse_radius = 0 },
+            frame = { width = 0, inverse_radius = 0 },
+            corners = { radius = 10 },
+            panel = { radius = 8, inverse_radius = 8 } }"#,
+    );
+    click_on_bar(&mut shell, "system");
+    play(&mut shell, 1.5);
+    // Pulled off the bar, and let go with its middle where it sits against
+    // the right side.
+    let grip = grip(&shell);
+    shell.pressed(POPUP, grip, Button::Left);
+    for to in [(grip.0, 400.0), (1316.0, 400.0)] {
+        for _ in 0..10 {
+            shell.moved(POPUP, to);
+            play(&mut shell, 0.03);
+        }
+    }
+    shell.released(POPUP, (1316.0, 400.0), Button::Left);
+    play(&mut shell, 1.5);
+    assert_eq!(shell.popup.as_ref().unwrap().edge.side, Side::Left);
+    assert_eq!(card_rect(&shell).2, 1536.0);
+    // Up the side by its grip, far past the bar, and held there.
+    let (x, y) = (1316.0, card_rect(&shell).1 + 9.0);
+    shell.pressed(POPUP, (x, y), Button::Left);
+    for k in 1..=30 {
+        shell.moved(POPUP, (x, y - 600.0 * k as f32 / 30.0));
+        play(&mut shell, 0.03);
+        let card = shell.popup.as_ref().unwrap();
+        assert!(
+            card.edge.side == Side::Left && !card.out(),
+            "{k}: {:?}",
+            card.edge
+        );
+    }
+    play(&mut shell, 0.5);
+    shell.released(POPUP, (x, y - 600.0), Button::Left);
+    play(&mut shell, 1.5);
+    let card = shell.popup.as_ref().unwrap();
+    assert!(
+        card.edge.side == Side::Left && !card.out(),
+        "{:?}",
+        card.edge
+    );
+    let (left, top, right, _) = card_rect(&shell);
+    assert_eq!((top, right), (22.0, 1536.0));
+    // Beside its side, the curve into the bar's edge, and below that curve
+    // nothing.
+    let scene = paint(&mut shell, POPUP);
+    assert!(covered(&scene, left - 2.0, 24.4) && !covered(&scene, left - 2.0, 34.4));
+}
