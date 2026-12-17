@@ -1,13 +1,16 @@
 //! The animations of the motions' settings, beside them. They are all one
 //! journey of a panel, which grows out of the bar, is pulled off it and
 //! folds away, so that they read as one, each marking its own part of the
-//! way. They compare rather
-//! than cycle: the presets all at once, side by side, and any other motion
-//! as it is, beside what its slider makes of it while it is dragged, and
-//! after it is let go, until the setting is reset or another is looked at.
+//! way. The liquid's are all one pull off the bar and back, close up, since
+//! it is too small to see on the whole journey. They compare rather
+//! than cycle: the presets all at once, side by side, a liquid's preset
+//! beside the liquid as it is while the pointer is on its button, and any
+//! other motion as it is, beside what its slider makes of it while it is
+//! dragged, and after it is let go, until the setting is reset or another is
+//! looked at.
 //!
 //! The pictures are drawn with the shell's own sums, the renderer's liquid
-//! with the neck and the waves of [`liquid`](crate::liquid), and its
+//! with the liquid and the waves of [`liquid`](crate::liquid), and its
 //! springs, so that they look and move as the bar and the panels do. Each
 //! of their shapes has a form the GPU draws, since they change in every
 //! frame.
@@ -74,20 +77,35 @@ pub(super) fn wallpaper(
     }
 }
 
-/// How high a demo `width` wide is: two rows of two pictures, each shaped
-/// as a monitor, which the presets fill; the other motions use the first.
-pub(super) fn height(width: f32) -> f32 {
-    2.0 * (LEGEND + picture_height(width)) + GAP + CAPTION
+/// How high a demo `width` wide is for a page of `rows`: a row of two
+/// pictures, each shaped as a monitor, and a second where the presets are
+/// among them, which fill both.
+pub(super) fn height<'a>(width: f32, rows: impl IntoIterator<Item = &'a Row>) -> f32 {
+    let one = LEGEND + picture_height(width);
+    let presets = (rows.into_iter()).any(at_once);
+    CAPTION + if presets { 2.0 * one + GAP } else { one }
 }
 
-/// How wide each picture is in a demo `width` wide, two to a row.
-fn picture_width(width: f32) -> f32 {
-    (width - GAP) / 2.0
+/// Whether `row`'s demo shows a picture for each of its presets.
+fn at_once(row: &Row) -> bool {
+    matches!(row.control, Control::Presets(p) if p.at_once)
 }
 
-/// How high each picture is in a demo `width` wide, sixteen by nine.
+/// Whether `row`'s demo shows what its button under the pointer does, beside
+/// the settings as they are.
+pub(super) fn one_at_a_time(row: &Row) -> bool {
+    matches!(row.control, Control::Presets(_) | Control::Choice(_)) && !at_once(row)
+}
+
+/// How wide each picture is in a demo `width` wide, `across` to a row.
+fn picture_width(width: f32, across: usize) -> f32 {
+    (width - GAP * (across - 1) as f32) / across as f32
+}
+
+/// How high each picture is in a demo `width` wide with two to a row,
+/// sixteen by nine.
 fn picture_height(width: f32) -> f32 {
-    picture_width(width) * 9.0 / 16.0
+    picture_width(width, 2) * 9.0 / 16.0
 }
 
 /// The room between two pictures side by side.
@@ -208,7 +226,8 @@ impl Ctx<'_, '_> {
 /// Setting `row`'s demo in the box `[r0, r1]` on the monitor, `screen`
 /// large, `time` seconds after it began, with `config` as the settings are,
 /// faded in by `fade`: `held` is the value under the pointer while its
-/// slider is held, and `before` what it was before its last change.
+/// slider is held, or of the liquid's button it is on, and `before` what it
+/// was before its last change.
 pub(super) fn draw(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -218,21 +237,25 @@ pub(super) fn draw(
     screen: (f32, f32),
     time: f32,
     fade: f32,
-    held: Option<f32>,
+    held: Option<Value>,
     before: Option<&Value>,
 ) {
-    let Some(demo) = plan(row.path) else {
+    let Some((demo, lasts)) = plan(row.path) else {
         return;
     };
-    let phase = time.max(0.0) % motion::JOURNEY;
+    let phase = time.max(0.0) % lasts;
     let pictures = pictures(row, config, screen, held, before);
     let farthest = farthest(row, config, &pictures);
-    let (w, h) = (picture_width(r1.x - r0.x), picture_height(r1.x - r0.x));
+    // With the user's own before the presets, three to a row, which keeps
+    // them in the room the presets have.
+    let across = if pictures.len() > 4 { 3 } else { 2 };
+    let w = picture_width(r1.x - r0.x, across);
+    let h = w * 9.0 / 16.0;
     let mut bottom = r0.y + LEGEND + h;
     let t = pen.theme.clone();
     let mut said = None;
     for (k, (value, label)) in pictures.iter().enumerate() {
-        let (col, line) = ((k % 2) as f32, (k / 2) as f32);
+        let (col, line) = ((k % across) as f32, (k / across) as f32);
         let x0 = r0.x + col * (w + GAP);
         let x1 = x0 + w;
         let r0 = Point::new(r0.x, r0.y + line * (LEGEND + h + GAP));
@@ -255,7 +278,7 @@ pub(super) fn draw(
             12.0,
             name,
         );
-        if !matches!(row.control, Control::Presets(_)) {
+        if !at_once(row) {
             let after = x0 + 2.0 + pen.width(label, 12.0) + 8.0;
             let figure = shown(row, screen, config, value);
             let quiet = t.on_surface.alpha(0.55 * fade);
@@ -300,16 +323,21 @@ pub(super) fn draw(
 /// The pictures of row `row`'s demo, by the value each shows and the name
 /// over it: the presets in the order of their buttons, the user's named;
 /// any other motion as it is, or before and after a change, while its
-/// slider is held and after it is let go.
+/// slider is held and after it is let go, and the liquid as it is, and as
+/// the preset under the pointer has it.
 fn pictures(
     row: &Row,
     config: &Config,
     screen: (f32, f32),
-    held: Option<f32>,
+    held: Option<Value>,
     before: Option<&Value>,
 ) -> Vec<(Value, String)> {
     let current = (row.get)(config);
-    if matches!(row.control, Control::Presets(_)) {
+    if one_at_a_time(row) {
+        let tried = held.filter(|v| *v != current).map(|v| (v, "Try".into()));
+        return [(current, "Now".into())].into_iter().chain(tried).collect();
+    }
+    if at_once(row) {
         // Before them, the user's own where it is none of them.
         let options = row.control.options();
         let own = !options
@@ -329,14 +357,15 @@ fn pictures(
             })
             .collect();
     }
-    let after = held.map(Value::Number).or_else(|| {
+    let holding = held.is_some();
+    let after = held.or_else(|| {
         before
             .filter(|was| **was != current)
             .map(|_| current.clone())
     });
     match after {
         Some(after) => {
-            let was = if held.is_some() {
+            let was = if holding {
                 current
             } else {
                 before.cloned().unwrap_or(current)
@@ -359,18 +388,58 @@ fn farthest(row: &Row, config: &Config, pictures: &[(Value, String)]) -> f32 {
         .fold(0.0, f32::max)
 }
 
-type Demo = fn(&mut Ctx);
+/// What draws a demo, and how many seconds it loops on.
+type Demo = (fn(&mut Ctx), f32);
 
-/// The demos there are: the motions', each the same journey of a panel.
-/// The frames a second have none: the journey at fewer frames reads as a
-/// slower one, not as a choppier one.
+/// The demos there are: the motions', each the same journey of a panel, and
+/// the liquid's, each the same pull of one, close up, and the panel's, each
+/// the same pull of one that is moved aside, whole. The frames a second
+/// have none: the journey at fewer frames reads as a slower one, not as a
+/// choppier one.
 fn plan(path: &str) -> Option<Demo> {
+    let slowed: fn(&mut Ctx) = match path {
+        "animation.detaching.thickness" => motion::thickness,
+        "animation.liquid.spread" => motion::spread,
+        "animation.liquid.roundness" => motion::roundness,
+        _ => {
+            return (pull(path).or_else(|| moved(path)))
+                .or_else(|| Some((journey(path)?, motion::JOURNEY)));
+        }
+    };
+    Some((slowed, motion::SLOWED))
+}
+
+fn pull(path: &str) -> Option<Demo> {
+    let close_up: fn(&mut Ctx) = match path {
+        "animation.liquid" => motion::liquid,
+        "animation.liquid.viscosity" => motion::viscosity,
+        "animation.ripples.height" | "animation.ripples.duration" | "animation.ripples.reach" => {
+            motion::ripples
+        }
+        "animation.detaching.kick" => motion::recoil,
+        _ => return None,
+    };
+    Some((close_up, motion::PULLED))
+}
+
+fn moved(path: &str) -> Option<Demo> {
+    let whole: fn(&mut Ctx) = match path {
+        "animation.wobble" => motion::panel,
+        "animation.wobble.deform" => motion::deform,
+        "animation.wobble.shape" => motion::shape,
+        "animation.wobble.amount" => motion::wobble,
+        "animation.wobble.stiffness" => motion::speed,
+        "animation.wobble.damping" => motion::settling,
+        _ => return None,
+    };
+    Some((whole, motion::MOVED))
+}
+
+fn journey(path: &str) -> Option<fn(&mut Ctx)> {
     Some(match path {
         "animation" => motion::feel,
-        "animation.wobble.amount" => motion::wobble,
         "animation.detaching.distance" => motion::distance,
         "animation.detaching.pull" => motion::hold,
-        "animation.ripples.height" => motion::ripples,
         _ => return None,
     })
 }

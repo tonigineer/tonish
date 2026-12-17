@@ -164,8 +164,12 @@ pub(super) struct Laid {
     pub(super) headings: Vec<(usize, [Point; 2])>,
     pub(super) groups: Vec<(String, [Point; 2])>,
     pub(super) rows: Vec<Placed>,
-    /// Where the motions' part shows their animation.
-    pub(super) stage: Option<[Point; 2]>,
+    /// Where each part that holds motions shows their animation, by the
+    /// part's place.
+    pub(super) stages: Vec<(usize, [Point; 2])>,
+    /// The top of the room, where the rows scroll away under an animation
+    /// held there, so that it stays in sight of every slider it shows.
+    pub(super) held: Option<[Point; 2]>,
     /// Where each part's heading starts down the page, unscrolled.
     pub(super) starts: Vec<(usize, f32)>,
     pub(super) run: Run,
@@ -807,10 +811,11 @@ impl Settings {
         (x0, x0 + w)
     }
 
-    /// How high the animation is, `w` wide: the line that names its
-    /// setting, and the picture.
-    fn stage_height(&self, w: f32) -> f32 {
-        self.m.tabs() + self.m.below_tabs() + demo::height(w)
+    /// How high the animation of a page of `shown` is, `w` wide: the line
+    /// that names its setting, and the picture.
+    fn stage_height(&self, w: f32, shown: &[Shown]) -> f32 {
+        let rows = shown.iter().flat_map(|s| s.rows.iter().copied());
+        self.m.tabs() + self.m.below_tabs() + demo::height(w, rows)
     }
 
     /// A row's height in a group that runs `across`, with `lines` of what
@@ -854,7 +859,7 @@ impl Settings {
         // From the top of what shows, and moved by the scroll once its
         // height, and so how far it scrolls, is known.
         let mut bottom = 0.0;
-        let (mut stage, mut headings, mut starts) = (None, Vec::new(), Vec::new());
+        let (mut stages, mut headings, mut starts) = (Vec::new(), Vec::new(), Vec::new());
         for (n, section) in self.shown().into_iter().enumerate() {
             // The room under the last group holds one group's gap already,
             // which the gap between sections takes the place of.
@@ -870,12 +875,13 @@ impl Settings {
             bottom = top;
             let shown = section.groups;
             // No wider than its pictures read well side by side.
-            if !self.searching() && animated(&shown) {
+            if let Some(part) = section.part.filter(|_| animated(&shown)) {
                 let w = (x1 - x0).min(STAGE);
-                let h = self.stage_height(w);
-                stage = Some(rect(x0, top, x0 + w, top + h));
+                let h = self.stage_height(w, &shown);
+                stages.push((part, rect(x0, top, x0 + w, top + h), 0.0));
                 bottom = top + h + self.m.gap();
             }
+            let own = animated(&shown).then(|| stages.len().wrapping_sub(1));
             for s in shown {
                 let top = bottom;
                 let first = rows.len();
@@ -910,6 +916,9 @@ impl Settings {
                 }
                 groups.push((s.title, g));
                 bottom = g[1].y + self.m.gap();
+                if let Some((.., end)) = own.and_then(|i| stages.get_mut(i)) {
+                    *end = g[1].y;
+                }
             }
         }
         let height = bottom;
@@ -920,11 +929,27 @@ impl Settings {
         };
         let dy = v0.y - self.scrolled().at.clamp(0.0, run.most());
         let moved = |[a, b]: [Point; 2]| rect(a.x, a.y + dy, b.x, b.y + dy);
+        // An animation scrolled past the top stays there until its part ends,
+        // where it leaves the rows at least as much of the room as it takes.
+        let mut held = None;
+        let stages = (stages.into_iter())
+            .map(|(part, stage, end)| {
+                let [a, b] = moved(stage);
+                let room = b.y - a.y + self.m.gap();
+                if a.y >= v0.y || end + dy <= v0.y || 2.0 * room > v1.y - v0.y {
+                    return (part, [a, b]);
+                }
+                let top = v0.y.min(end + dy - room);
+                held = Some(rect(x0, v0.y, x1, top + room));
+                (part, rect(a.x, top, b.x, top + b.y - a.y))
+            })
+            .collect();
         Laid {
             headings: (headings.into_iter()).map(|(i, h)| (i, moved(h))).collect(),
             groups: (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect(),
             rows: rows.into_iter().map(|p| p.moved(dy)).collect(),
-            stage: stage.map(moved),
+            stages,
+            held,
             starts,
             run,
         }
@@ -1159,10 +1184,11 @@ impl Settings {
 
     /// The row at `local`, all of its lines, where the rows show.
     pub(super) fn row_at(&self, local: (f32, f32), size: (f32, f32)) -> Option<&'static Row> {
-        if !contains(self.view(size), local) {
+        let laid = self.lay(size);
+        if !contains(self.view(size), local) || laid.held.is_some_and(|h| contains(h, local)) {
             return None;
         }
-        (self.rows(size).into_iter())
+        (laid.rows.into_iter())
             .find(|p| {
                 let [g0, g1] = p.group;
                 contains(rect(g0.x, p.top(), g1.x, p.top() + p.height), local)
@@ -1170,31 +1196,47 @@ impl Settings {
             .map(|p| p.row)
     }
 
-    /// The setting whose animation shows, and since when: the motion the
-    /// pointer was last on, or else the first on the page.
-    pub(super) fn focused(&self) -> Option<(&'static Row, Option<Instant>)> {
-        let rows = self.shown_rows();
-        let mut animated = rows.into_iter().filter(|r| demo::shows(r.path));
-        let first = animated.next()?;
-        let Some((path, since)) = self.focus else {
-            return Some((first, None));
-        };
-        if first.path == path {
-            return Some((first, Some(since)));
-        }
-        Some(match animated.find(|r| r.path == path) {
-            Some(row) => (row, Some(since)),
-            None => (first, None),
-        })
+    /// The setting whose animation shows in part `part` of the area, and
+    /// since when: the motion of its own the pointer was last on, or else its
+    /// first.
+    pub(super) fn focused(&self, part: usize) -> Option<(&'static Row, Option<Instant>)> {
+        let rows = self.motions(part);
+        let looked_at = rows.iter().find_map(|row| {
+            let (_, since) = self.focus.iter().find(|(path, _)| *path == row.path)?;
+            Some((*row, Some(*since)))
+        });
+        looked_at.or_else(|| Some((*rows.first()?, None)))
     }
 
-    /// Show what the page's first motion does, from now, where it has
-    /// one.
-    pub(super) fn refocus(&mut self) {
-        let first = (self.shown_rows().into_iter()).find(|r| demo::shows(r.path));
-        if let Some(row) = first {
-            self.focus = Some((row.path, Instant::now()));
+    /// The settings of part `part` of the area that have an animation.
+    fn motions(&self, part: usize) -> Vec<&'static Row> {
+        (self.shown().into_iter())
+            .filter(|s| s.part == Some(part))
+            .flat_map(|s| s.groups)
+            .flat_map(|g| g.rows)
+            .filter(|r| demo::shows(r.path))
+            .collect()
+    }
+
+    /// Shows what `row`'s motion does in the part that holds it, from `now`.
+    pub(super) fn look_at(&mut self, row: &'static Row, now: Instant) {
+        let part = (0..self.area().parts.len())
+            .map(|part| self.motions(part))
+            .find(|rows| rows.iter().any(|r| r.path == row.path));
+        for other in part.into_iter().flatten() {
+            self.focus.retain(|(path, _)| *path != other.path);
         }
+        self.focus.push((row.path, now));
+    }
+
+    /// Show what each part's first motion does, from now, where the page has
+    /// any.
+    pub(super) fn refocus(&mut self) {
+        let now = Instant::now();
+        let first = (0..self.area().parts.len())
+            .filter_map(|part| Some((self.motions(part).first()?.path, now)))
+            .collect();
+        self.focus = first;
     }
 
     /// What is at `local`, from the top-left corner of a window `size`
@@ -1298,7 +1340,11 @@ impl Settings {
         // Beside the column, a row with a label leaves its path and its
         // Reset to the card.
         let beside = self.beside(size);
-        for p in self.lay(size).rows {
+        let laid = self.lay(size);
+        if laid.held.is_some_and(|h| contains(h, local)) {
+            return None;
+        }
+        for p in laid.rows {
             let carded = beside && !p.row.label.is_empty();
             if let Some(hit) = self.editor_at(&p, local) {
                 return Some(hit);

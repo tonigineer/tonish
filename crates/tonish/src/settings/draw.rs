@@ -99,8 +99,12 @@ impl Settings {
             let none = "No setting by that name.";
             card.write(none, at, Align::Start, m.label(), card.ink(0.5));
         }
-        let stage = laid.stage.filter(|[a, b]| seen(a.y, b.y));
-        let focused = stage.and(self.focused()).map(|(row, _)| row.path);
+        let stages: Vec<_> = (laid.stages.iter().copied())
+            .filter(|(_, [a, b])| seen(a.y, b.y))
+            .collect();
+        let focused: Vec<_> = (stages.iter())
+            .filter_map(|&(part, _)| Some(self.focused(part)?.0.path))
+            .collect();
         let beside = self.beside(size);
         let mut carets = None;
         // Until the About area's Now block draws them: its graphs slide
@@ -112,7 +116,7 @@ impl Settings {
                 continue;
             }
             let path = Some(p.row.path);
-            let lit = focused == path || (beside && self.described == path);
+            let lit = focused.contains(&p.row.path) || (beside && self.described == path);
             let carded = beside && !p.row.label.is_empty();
             self.draw_row(card, p, lit, carded, changes);
             carets = carets.or(self.draw_control(card, p, config, screen, now));
@@ -120,8 +124,18 @@ impl Settings {
         // Over the rows round its cell, as every one is drawn before it.
         self.draw_gif_preview(card, &laid.rows, [v0, v1], config, now);
         // The motions' animation runs its frames only while it is in sight.
-        self.staged = stage.is_some();
-        if let Some(stage) = stage {
+        self.staged = !stages.is_empty();
+        if let Some(held) = laid.held {
+            // Whole, where the rows it lies over fade out at the top.
+            card.scene.set_window(Some(Window {
+                fade: [room.fade[0], 0.0, room.fade[2], room.fade[3]],
+                ..room
+            }));
+            card.fill(held, 0.0, card.pen.theme.surface.alpha(card.fade));
+            let [a, b] = held;
+            card.fill(rect(a.x, b.y - 1.0, b.x, b.y), 0.0, card.ink(0.08));
+        }
+        for stage in stages {
             self.draw_stage(card, stage, (config, screen, changes), now);
         }
         card.scene.set_window(shown);
@@ -687,22 +701,22 @@ impl Settings {
         }
     }
 
-    /// In the motions' part, on `[d0, d1]`: the animation of the motion the
-    /// pointer was last on, under its name, and what it is set to and
-    /// where. It fades in as another motion takes its place.
+    /// In part `part`, on `[d0, d1]`: the animation of its motion the pointer
+    /// was last on, under its name, and what it is set to and where. It
+    /// fades in as another motion takes its place.
     fn draw_stage(
         &mut self,
         card: &mut Card,
-        [d0, d1]: [Point; 2],
+        (part, [d0, d1]): (usize, [Point; 2]),
         (config, screen, changes): (&Config, (f32, f32), &Changes),
         now: Instant,
     ) {
-        let Some((row, since)) = self.focused() else {
+        let Some((row, since)) = self.focused(part) else {
             return;
         };
         // Shown before the pointer was on any, its time starts now.
         let since = since.unwrap_or_else(|| {
-            self.focus = Some((row.path, now));
+            self.look_at(row, now);
             now
         });
         let time = now.saturating_duration_since(since).as_secs_f32();
@@ -731,7 +745,7 @@ impl Settings {
         let before = (self.changed.as_ref())
             .filter(|(path, _)| *path == row.path)
             .map(|(_, v)| v);
-        let held = self.held(row.path);
+        let held = (self.held(row.path).map(Value::Number)).or_else(|| self.tried(row));
         demo::draw(
             card.scene, card.pen, r, row, config, screen, time, card.fade, held, before,
         );

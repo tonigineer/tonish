@@ -4,7 +4,6 @@
 //! whichever of the two sets them.
 
 use super::areas::{Control, Row, Slider, clock_time, round_corners, row_of};
-use super::presets;
 use crate::changes::Value;
 use crate::config::{self, Config};
 
@@ -34,9 +33,7 @@ pub(super) fn of(row: &Row, value: Value, config: &Config) -> Vec<(&'static str,
             let time = config::time_text(clock_time(value.number()));
             vec![(row.path, Value::Text(time))]
         }
-        Control::Presets(all) => (all.iter())
-            .find(|p| p.name == value.text())
-            .map_or_else(Vec::new, |p| presets::changes(&p.animation)),
+        Control::Presets(presets) => presets.changes(value.text()),
         Control::Picker(kind) => kind
             .find(value.text())
             .map_or_else(Vec::new, |i| kind.changes(i)),

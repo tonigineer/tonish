@@ -233,7 +233,7 @@ fn the_grip_pulls_the_card_off_the_bar() {
 /// none at the next press either, and a click elsewhere leaves it.
 #[test]
 fn docked_again_under_the_bar_by_its_grip_it_stays_pinned() {
-    // In the middle of the bar, out of a neck's reach of the monitor's
+    // In the middle of the bar, out of a bridge's reach of the monitor's
     // sides, which a card off the bar would dock to.
     let mut shell = panel_opened();
     let drag = |shell: &mut Shell, from: f32, to: f32| {

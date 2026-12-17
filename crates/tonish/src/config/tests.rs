@@ -98,14 +98,22 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 damping: 0.58,
                 kick: 200.0,
             },
+            liquid: Liquid {
+                viscosity: 1.0,
+                spread: 1.0,
+                roundness: 1.0,
+            },
             wobble: Wobble {
                 amount: 1.0,
+                deform: 1.0,
+                shape: PanelShape::Drop,
                 stiffness: 420.0,
                 damping: 0.32,
             },
             ripples: Ripples {
                 height: 17.0,
                 duration: 1.1,
+                reach: 102.0,
                 stiffness: 420.0,
                 damping: 0.32,
             },
@@ -955,6 +963,7 @@ fn the_shipped_file_sets_every_setting() {
         "detaching",
         "drag",
         "fold",
+        "liquid",
         "max_fps",
         "popout",
         "ripples",
@@ -969,9 +978,11 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&animation.get("detaching").unwrap()), detaching);
     let attaching = ["damping", "kick", "stiffness"];
     assert_eq!(keys(&animation.get("attaching").unwrap()), attaching);
-    let wobble = ["amount", "damping", "stiffness"];
+    let wobble = ["amount", "damping", "deform", "shape", "stiffness"];
     assert_eq!(keys(&animation.get("wobble").unwrap()), wobble);
-    let ripples = ["damping", "duration", "height", "stiffness"];
+    let liquid = ["roundness", "spread", "viscosity"];
+    assert_eq!(keys(&animation.get("liquid").unwrap()), liquid);
+    let ripples = ["damping", "duration", "height", "reach", "stiffness"];
     assert_eq!(keys(&animation.get("ripples").unwrap()), ripples);
     assert_eq!(keys(&shipped.get("hud").unwrap()), ["show"]);
     let bar = [
@@ -1024,6 +1035,10 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in HOVER_FORM {
         assert!(TYPES.contains(&format!("{constant}: HoverForm")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in PANEL_SHAPE {
+        assert!(TYPES.contains(&format!("{constant}: PanelShape")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in HOVER_STYLE {
@@ -1188,6 +1203,19 @@ fn every_hover_form_has_a_constant() {
         let text = format!("return {{ clock = {{ look = {{ hover = HoverForm.{constant} }} }} }}");
         assert_eq!(settings(&text).unwrap().clock.look.hover, Some(form));
     }
+}
+
+#[test]
+fn every_panel_shape_has_a_constant() {
+    for ((constant, value), shape) in PANEL_SHAPE.into_iter().zip(PanelShape::ALL) {
+        assert_eq!(shape.value(), value);
+        let text =
+            format!("return {{ animation = {{ wobble = {{ shape = PanelShape.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().animation.wobble.shape, shape);
+    }
+    let err = settings("return { animation = { wobble = { shape = \"cube\" } } }").unwrap_err();
+    let named = "PanelShape.Waist or PanelShape.Arch";
+    assert!(err.contains("wobble.shape") && err.contains(named), "{err}");
 }
 
 #[test]
@@ -2264,7 +2292,7 @@ fn still_leaves_no_wobble_ripples_or_kicks() {
         springs.iter().all(|m| m.stiffness == f32::INFINITY),
         "{springs:?}"
     );
-    assert_eq!(still.wobble.amount, 0.0);
+    assert_eq!((still.wobble.amount, still.wobble.deform), (0.0, 0.0));
     assert_eq!((still.ripples.height, still.ripples.duration), (0.0, 0.0));
     assert_eq!((still.detaching.kick, still.attaching.kick), (0.0, 0.0));
     assert_eq!(still.kick(200.0), 0.0);
@@ -3339,6 +3367,17 @@ fn wrong_values_are_errors() {
             "less than 20",
         ),
         ("animation = { wobble = { amount = -1 } }", "amount -1"),
+        ("animation = { wobble = { deform = 3 } }", "outside 0 to 2"),
+        (
+            "animation = { liquid = { viscosity = 0 } }",
+            "outside 0.2 to 4",
+        ),
+        ("animation = { liquid = { spread = 3 } }", "outside 0 to 2"),
+        (
+            "animation = { liquid = { roundness = 0.1 } }",
+            "outside 0.4 to 2",
+        ),
+        ("animation = { ripples = { reach = -1 } }", "reach -1"),
         ("animation = { fold = { speed = 3 } }", "speed"),
         ("panel = { gap = 4 }", "gap"),
     ] {

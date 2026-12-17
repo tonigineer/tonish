@@ -269,10 +269,10 @@ pub struct Settings {
     /// settings to ask a row's `when` with, as finding what a press is on
     /// has none.
     left_out: HashSet<&'static str>,
-    /// The motion whose animation shows, by its path, and since when: the last
-    /// one the pointer was on, which stays as the pointer goes to read about
-    /// it.
-    focus: Option<(&'static str, Instant)>,
+    /// The motions whose animation shows, by their paths, and since when, one
+    /// at the most for each part: the last of its own the pointer was on,
+    /// which stays as the pointer goes to read about it.
+    focus: Vec<(&'static str, Instant)>,
     /// Whether the motions' animation was in sight as the window was last
     /// drawn.
     staged: bool,
@@ -409,6 +409,17 @@ impl Settings {
             .map(|(_, _, v)| v)
     }
 
+    /// The preset or the choice of `row` whose button the pointer is on,
+    /// where its animation shows one of them at a time.
+    fn tried(&self, row: &Row) -> Option<Value> {
+        (demo::one_at_a_time(row)
+            .then(|| row.control.options())?
+            .iter())
+        .enumerate()
+        .find(|&(i, _)| self.lit(Hit::Segment(row.path, i)))
+        .map(|(_, (_, v))| Value::Text((*v).into()))
+    }
+
     /// Whether a press at `at`, on the window `card`, does something, where
     /// [`Settings::cursor`] shows a hand.
     #[cfg(test)]
@@ -453,9 +464,9 @@ impl Settings {
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
             && demo::shows(row.path)
-            && self.focus.is_none_or(|(path, _)| path != row.path)
+            && !self.focus.iter().any(|(path, _)| *path == row.path)
         {
-            self.focus = Some((row.path, Instant::now()));
+            self.look_at(row, Instant::now());
             // Another motion looked at drops the last one's comparison.
             if self
                 .changed

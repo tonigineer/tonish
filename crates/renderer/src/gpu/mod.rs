@@ -42,13 +42,13 @@ struct Instance {
     melt: [f32; 4],
     /// The melted shape's clip, as its corners.
     clip: [f32; 4],
-    /// The waves on its edge: centre, amplitude and reach, and 0, with an
-    /// amplitude of 0 for none.
+    /// The waves on its edge: centre, amplitude and reach, with an amplitude
+    /// of 0 for none, and how far its meniscus's tips are rounded off.
     wave: [f32; 4],
-    /// The neck's `from` and `to`, each as x and y.
-    neck: [f32; 4],
-    /// The neck's radius, how short of its ends it stops, its blend, and 0
-    /// for no neck or 1 for one.
+    /// The meniscus's foot, head, rise and lean: a rise of 0 for none, and
+    /// below 0 for one parted into two drops.
+    meniscus: [f32; 4],
+    /// Its circles' spread, radii and turn.
     more: [f32; 4],
     /// The bulge's centre and height, 0 for none, and the edge's extent.
     bulge: [f32; 4],
@@ -58,13 +58,17 @@ struct Instance {
     fade: [f32; 4],
     /// The sweep's pivot, from and turn, with a turn below 0 for none.
     sweep: [f32; 4],
-    /// The shift, the width of the fade across the edge, and 0, as
-    /// [`Sdf`] has them.
+    /// The shift and the width of the fade across the edge, as [`Sdf`] has
+    /// them, and the form the box gives in, as its place in
+    /// [`Form::ALL`](crate::shapes::Form::ALL), for which no attribute is
+    /// left.
     shadow: [f32; 4],
     /// The framebuffer's pixels a later shape covers whole and opaque, as
     /// [`covered`] gives them, which the quad leaves out; none where the
     /// right is not past the left.
     hidden: [f32; 4],
+    /// As [`Give`](crate::shapes::Give) has it, but for its form, 0 for none.
+    give: [f32; 4],
 }
 
 /// So far out that a shape without a window shows whole.
@@ -227,7 +231,7 @@ impl Gpu {
                 (4, glow::FLOAT, offset_of!(Instance, melt)),
                 (5, glow::FLOAT, offset_of!(Instance, clip)),
                 (6, glow::FLOAT, offset_of!(Instance, wave)),
-                (7, glow::FLOAT, offset_of!(Instance, neck)),
+                (7, glow::FLOAT, offset_of!(Instance, meniscus)),
                 (8, glow::FLOAT, offset_of!(Instance, more)),
                 (9, glow::FLOAT, offset_of!(Instance, bulge)),
                 (10, glow::FLOAT, offset_of!(Instance, window)),
@@ -235,6 +239,7 @@ impl Gpu {
                 (12, glow::FLOAT, offset_of!(Instance, sweep)),
                 (13, glow::FLOAT, offset_of!(Instance, shadow)),
                 (14, glow::FLOAT, offset_of!(Instance, hidden)),
+                (15, glow::FLOAT, offset_of!(Instance, give)),
             ] {
                 gl.enable_vertex_attrib_array(index);
                 // Normalised, so that the colour bytes arrive as 0..1.
@@ -697,16 +702,22 @@ fn area([x0, y0, x1, y1]: [f32; 4]) -> f32 {
 
 /// A shape's form as the shader takes it.
 fn instance(sdf: &Sdf, c: Rgba, window: Window, hidden: [f32; 4]) -> Instance {
-    let (melt, clip, wave, neck, more, bulge) = match sdf.melt {
+    let (melt, clip, wave, meniscus, more, bulge) = match sdf.melt {
         Some(m) => (
             [m.normal.x, m.normal.y, m.offset, m.radius],
             [m.clip[0].x, m.clip[0].y, m.clip[1].x, m.clip[1].y],
-            m.wave
-                .map_or([0.0; 4], |w| [w.center, w.amplitude, w.reach, 0.0]),
-            m.neck
-                .map_or([0.0; 4], |n| [n.from.x, n.from.y, n.to.x, n.to.y]),
-            m.neck
-                .map_or([0.0; 4], |n| [n.radius, n.short, n.blend, 1.0]),
+            {
+                let tip = m.meniscus.and_then(|l| l.tip).unwrap_or(0.0);
+                m.wave.map_or([0.0, 0.0, 0.0, tip], |w| {
+                    [w.center, w.amplitude, w.reach, tip]
+                })
+            },
+            m.meniscus.map_or([0.0; 4], |l| {
+                let rise = if l.tip.is_some() { -l.rise } else { l.rise };
+                [l.foot, l.head, rise, l.lean]
+            }),
+            m.meniscus
+                .map_or([0.0; 4], |l| [l.spread, l.radii.x, l.radii.y, l.turn]),
             {
                 let [lo, hi] = m.extent;
                 m.bulge
@@ -729,7 +740,7 @@ fn instance(sdf: &Sdf, c: Rgba, window: Window, hidden: [f32; 4]) -> Instance {
         melt,
         clip,
         wave,
-        neck,
+        meniscus,
         more,
         bulge,
         color: [c.r, c.g, c.b, c.a],
@@ -741,8 +752,13 @@ fn instance(sdf: &Sdf, c: Rgba, window: Window, hidden: [f32; 4]) -> Instance {
         sweep: sdf.sweep.map_or([0.0, 0.0, 0.0, -1.0], |s| {
             [s.pivot.x, s.pivot.y, s.from, s.turn]
         }),
-        shadow: [sdf.shift.x, sdf.shift.y, sdf.soft, 0.0],
+        shadow: {
+            let form = (sdf.melt.and_then(|m| m.give)).map_or(0.0, |g| g.form as u8 as f32);
+            [sdf.shift.x, sdf.shift.y, sdf.soft, form]
+        },
         hidden,
+        give: (sdf.melt.and_then(|m| m.give))
+            .map_or([0.0; 4], |g| [g.drawn, g.swing, g.sag, g.inset]),
     }
 }
 

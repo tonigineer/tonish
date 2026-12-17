@@ -130,7 +130,7 @@ impl Card {
         if !self.out {
             // Past where it may dock, it slides on at half the hand's pace
             // and sags off the edge, as liquid off the end of a ledge, until
-            // the neck breaks, rather than stopping as against a wall. Into
+            // the bridge breaks, rather than stopping as against a wall. Into
             // a corner, it goes as far as the edge across, which stops it.
             let side = self.edge.side;
             let [f0, f1] = self.pose().flush(side);
@@ -156,7 +156,7 @@ impl Card {
         let half = self.pose().half(self.edge.side);
         let (along, mut across) = self.edge.keep(half, self.border, (along, across));
         if !self.out {
-            // Pulled by the edge while the neck holds, less as it stretches.
+            // Pulled by the edge while the bridge holds, less as it stretches.
             let hang = Pose::hanging(along, self.size, self.edge.side).across;
             let stretched = Pose {
                 across,
@@ -170,7 +170,7 @@ impl Card {
         true
     }
 
-    /// Let go while a neck joins it to an edge, the edge pulls it in, and it
+    /// Let go while a bridge joins it to an edge, the edge pulls it in, and it
     /// docks where it is along the edge, as far as the edge runs straight.
     /// Free, it stays where it was let go.
     pub fn release(&mut self) {
@@ -203,7 +203,7 @@ impl Card {
     }
 
     /// How near the edge across a corner pulls the card into it: as far as
-    /// a neck from it reaches, so that no card comes to rest with a neck
+    /// a bridge from it reaches, so that no card comes to rest with a bridge
     /// stretched to it.
     fn snap(&self) -> f32 {
         self.anim.detaching.distance

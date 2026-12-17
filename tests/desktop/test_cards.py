@@ -12,7 +12,7 @@ ON_CLOCK = (960, 22)
 EMPTY = (10, 200)
 INSIDE = (740 + EMPTY[0], 44 + EMPTY[1])
 # Pulled off by its grip to (960, 450), 9 below its top: from 441 to 736, out
-# of a neck's reach of the bar and of the monitor's bottom edge, which it
+# of a bridge's reach of the bar and of the monitor's bottom edge, which it
 # would dock to.
 PULLED = (740 + EMPTY[0], 441 + EMPTY[1])
 # The grip lies along the middle of the card's edge at the bar, 9 px below it.

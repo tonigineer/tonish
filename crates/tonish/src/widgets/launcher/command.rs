@@ -999,6 +999,7 @@ mod tests {
             [
                 "reset bar.thickness",
                 "reset animation",
+                "reset animation.wobble",
                 "reset animation.wobble.amount"
             ]
         );
@@ -1007,7 +1008,7 @@ mod tests {
             panic!("{:?}", found[1].act);
         };
         assert!(springs.len() > 1 && springs.contains(&"animation.wobble.amount"));
-        assert_eq!(found[2].act, Act::Unset(vec!["animation.wobble.amount"]));
+        assert_eq!(found[3].act, Act::Unset(vec!["animation.wobble.amount"]));
     }
 
     // ── The bar and the profiles ─────────────────────────────────────────────

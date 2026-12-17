@@ -136,10 +136,9 @@ fn a_value_typed_sets_what_its_control_sets() {
         .map(|(path, r)| (path, Value::Number(r)))
         .collect();
     assert_eq!(change("bar.radius", Value::Number(40.0), &config), rounded);
-    let preset = &presets::PRESETS[1];
     assert_eq!(
-        change("animation", text(preset.name), &config),
-        presets::changes(&preset.animation)
+        change("animation", text("Calm"), &config),
+        presets::MOTIONS.changes("Calm")
     );
     assert_eq!(change("animation", text("Wobblier"), &config), []);
     assert_eq!(

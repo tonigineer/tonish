@@ -5,7 +5,8 @@ use crate::liquid::{Bar, Look, draw};
 use crate::testing::covered;
 use crate::theme::Theme;
 use engine::{Cursor, OutputId, Side, SurfaceId};
-use renderer::Scene;
+use renderer::shapes::{Melt, Sdf};
+use renderer::{Scene, Shape};
 
 /// Below a bar 44 high along the top of a monitor 1920 × 1080, at 400.
 fn hanging() -> Card {
@@ -36,9 +37,9 @@ fn popup() -> PopupSpec {
     }
 }
 
-/// The shipped motions, but for a neck that breaks 140 pixels out and a
+/// The shipped motions, but for a bridge that breaks 140 pixels out and a
 /// bar that holds the card back by 0.35, which the tests' distances are
-/// measured against: they need more room between a card the neck holds
+/// measured against: they need more room between a card the bridge holds
 /// and one it has let go than the shipped 50 pixels leave.
 fn animation() -> Animation {
     let mut a = Config::default().animation;
@@ -96,7 +97,7 @@ fn opened_it_rests_where_it_hangs_and_takes_the_pointer_over_the_card() {
 }
 
 #[test]
-fn let_go_before_the_neck_breaks_it_springs_back() {
+fn let_go_before_the_bridge_breaks_it_springs_back() {
     let mut p = opened();
     pull(&mut p, 140.0);
     assert!(!p.out() && p.spec.grab);
@@ -106,7 +107,7 @@ fn let_go_before_the_neck_breaks_it_springs_back() {
 }
 
 #[test]
-fn pulled_far_enough_the_neck_breaks_and_the_card_is_free() {
+fn pulled_far_enough_the_bridge_breaks_and_the_card_is_free() {
     let mut p = opened();
     pull(&mut p, 600.0);
     assert!(p.out());
@@ -118,26 +119,6 @@ fn pulled_far_enough_the_neck_breaks_and_the_card_is_free() {
     run(&mut p, 1.0);
     assert!(p.pose().across > 400.0, "{:?}", p.pose());
     assert!(p.spec.input.iter().all(|&(_, y, _, _)| y > 400) && !p.spec.input.is_empty());
-}
-
-#[test]
-fn the_break_kicks_the_bar_and_leaves_a_drop_where_the_neck_hung() {
-    let mut p = opened();
-    p.hold((400.0, 53.0));
-    let mut kicked = false;
-    let mut drop = None;
-    for i in 1..=40 {
-        p.drag((400.0, 53.0 + 600.0 * i as f32 / 40.0));
-        p.step(1.0 / 60.0);
-        kicked |= p.pose().bounce.abs() > 1.0;
-        drop = drop.or(p.pose().collapse);
-    }
-    assert!(kicked && p.pose().ripple.is_some());
-    // Under the card, as far out as the card was when it broke, which
-    // has gone on since.
-    let drop = drop.unwrap();
-    assert!((drop.along - 400.0).abs() < 1.0, "{drop:?}");
-    assert!(drop.out > 100.0 && drop.out < p.pose().across, "{drop:?}");
 }
 
 #[test]
@@ -162,7 +143,7 @@ fn drag(p: &mut Card, from: (f32, f32), to: (f32, f32)) {
 }
 
 #[test]
-fn while_the_neck_holds_the_bar_pulls_the_card_back() {
+fn while_the_bridge_holds_the_bar_pulls_the_card_back() {
     let mut p = opened();
     pull(&mut p, 140.0);
     // Held 9 px below its top edge, which the pointer at 140 puts 87 px
@@ -172,7 +153,7 @@ fn while_the_neck_holds_the_bar_pulls_the_card_back() {
 }
 
 #[test]
-fn let_go_on_its_neck_it_docks_where_it_is_along_the_bar() {
+fn let_go_on_its_bridge_it_docks_where_it_is_along_the_bar() {
     let mut p = opened();
     drag(&mut p, (400.0, 53.0), (900.0, 140.0));
     assert!(!p.out());
@@ -203,10 +184,10 @@ fn dragged_far_past_where_it_docks_it_tears_off_the_bars_end() {
 }
 
 #[test]
-fn a_free_card_let_go_while_a_neck_reaches_it_docks() {
+fn a_free_card_let_go_while_a_bridge_reaches_it_docks() {
     let mut p = opened();
     pull_off(&mut p);
-    // Back to where the neck shows again but has not joined yet: the
+    // Back to where the bridge shows again but has not joined yet: the
     // card's centre 167 px from the bar, half way to breaking.
     let from = (400.0, grip(&p));
     drag(&mut p, from, (700.0, 130.0));
@@ -448,29 +429,6 @@ fn let_go_under_the_end_of_the_bar_a_free_card_slides_in_to_dock() {
 }
 
 #[test]
-fn as_the_neck_breaks_the_drop_it_leaves_shrinks_away() {
-    let mut p = opened();
-    pull(&mut p, 600.0);
-    assert!(p.out());
-    p.release();
-    let card = p.pose();
-    assert!(!card.joined, "{card:?}");
-    // Just after the break, most of the drop is still there; soon after,
-    // none.
-    let mut p2 = opened();
-    p2.hold((400.0, 53.0));
-    let mut seen = false;
-    for i in 1..=40 {
-        p2.drag((400.0, 53.0 + 600.0 * i as f32 / 40.0));
-        p2.step(1.0 / 60.0);
-        seen |= p2.pose().collapse.is_some_and(|c| c.left > 0.2);
-    }
-    assert!(seen);
-    run(&mut p2, 0.8);
-    assert_eq!(p2.pose().collapse, None);
-}
-
-#[test]
 fn its_edge_moved_it_springs_after_it_from_where_it_was() {
     let mut p = opened();
     let before = p.edge.at(p.along.value, p.across.value);
@@ -579,6 +537,60 @@ fn arrived_runs_from_0_to_1_over_the_move() {
     assert_eq!(p.arrived(), 1.0);
 }
 
+/// The liquid lets go of a card pulled off: the bar springs, the bridge is
+/// gone and its drops draw back, and only once the bar's has fallen back into
+/// it do the waves run, from where it stood.
+#[test]
+fn the_liquid_parts_into_drops_whose_fall_sends_the_waves_out() {
+    let mut p = opened();
+    p.hold((400.0, 53.0));
+    let mut kicked = false;
+    let mut seen = Vec::new();
+    for i in 1..=110 {
+        p.drag((400.0, 53.0 + 600.0 * (i as f32 / 40.0).min(1.0)));
+        p.step(1.0 / 120.0);
+        kicked |= p.pose().bounce.abs() > 1.0;
+        seen.push((p.pose().bond, p.pose().ripple));
+    }
+    assert!(kicked && p.out());
+    let bonds: Vec<f32> = seen.iter().map(|s| s.0).collect();
+    assert!(bonds.windows(2).all(|b| b[1] <= b[0] + 1e-3), "{bonds:?}");
+    assert!(
+        bonds[0] == 1.0 && *bonds.last().unwrap() < -0.95,
+        "{bonds:?}"
+    );
+    let first = seen.iter().find(|s| s.1.is_some()).unwrap();
+    assert!(first.0 < -0.5, "{first:?}");
+    assert!((first.1.unwrap().0 - 400.0).abs() < 1.0, "{first:?}");
+    run(&mut p, 2.0);
+    assert_eq!(p.pose().bond, -1.0);
+    assert!(!p.moving());
+}
+
+/// A card that moves along its edge while pulled a little off it has its
+/// liquid lean after it, no further than it flows, and upright again at rest.
+#[test]
+fn moved_along_its_edge_its_liquid_leans_after_it() {
+    let mut p = opened();
+    p.hold((400.0, 53.0));
+    drag_steps(&mut p, (400.0, 53.0), (400.0, 103.0), 20);
+    let mut most = 0.0f32;
+    for i in 1..=20 {
+        p.drag((400.0 + 10.0 * i as f32, 103.0));
+        p.step(1.0 / 60.0);
+        most = most.max(p.pose().lean);
+        let gap = p.pose().across - 90.0;
+        assert!(
+            p.pose().along - p.pose().foot <= 0.251 * gap,
+            "{:?}",
+            p.pose()
+        );
+    }
+    assert!(most > 0.05, "{most}");
+    run(&mut p, 1.5);
+    assert!(p.pose().lean.abs() < 0.01, "{:?}", p.pose());
+}
+
 #[test]
 fn the_waves_where_it_docks_run_out_sooner_than_where_it_breaks() {
     let mut p = opened();
@@ -587,7 +599,7 @@ fn the_waves_where_it_docks_run_out_sooner_than_where_it_breaks() {
     while p.pose().ripple.is_none() {
         p.step(1.0 / 60.0);
     }
-    // A fifth of a second later, through what a broken neck's waves are
+    // A fifth of a second later, through what a broken bridge's waves are
     // after a third.
     run(&mut p, 0.2);
     let (_, t) = p.pose().ripple.unwrap();
@@ -691,4 +703,437 @@ fn pulled_off_the_island_breaks_free_and_the_bar_draws_back() {
     );
     assert!(covered(&scene, 861.0, 20.0) && covered(&scene, 1059.0, 20.0));
     assert!(!covered(&scene, 859.0, 20.0) && !covered(&scene, 1061.0, 20.0));
+}
+
+/// Brought back, let go and docked, thrown off and caught again: whatever a
+/// hand does, the liquid goes from one frame to the next no faster than its
+/// spring and the closing of the last 24 pixels take it, and is as wide as
+/// the card once it hangs, as shipped, and as thin and as thick as it is set.
+#[test]
+fn whatever_the_hand_does_the_liquid_never_jumps() {
+    for (viscosity, fastest) in [(0.2, 0.5), (1.0, 0.15), (4.0, 0.1)] {
+        let mut p = opened();
+        p.anim.liquid.viscosity = viscosity;
+        p.hold((400.0, 53.0));
+        let mut last = p.pose();
+        let mut most = (0.0f32, 0);
+        let path = [130.0, 600.0, 60.0, 300.0, 120.0, 420.0, 53.0];
+        let (mut y, mut frame) = (53.0, 0);
+        let mut seen = |p: &mut Card| {
+            p.step(1.0 / 240.0);
+            let pose = p.pose();
+            frame += 1;
+            let closing = (pose.across - last.across).abs() * 2.0 * 1.5 / 24.0;
+            let jump = (pose.bond - last.bond).abs() - closing;
+            if jump > most.0 {
+                most = (jump, frame);
+            }
+            last = pose;
+        };
+        for to in path {
+            for k in 1..=60 {
+                p.drag((400.0, y + (to - y) * k as f32 / 60.0));
+                seen(&mut p);
+            }
+            y = to;
+        }
+        p.release();
+        for _ in 0..1200 {
+            seen(&mut p);
+        }
+        assert!(most.0 < fastest, "{viscosity}: {most:?}");
+        assert!(!p.out(), "{viscosity}");
+        assert_eq!(p.pose().bond, 1.0, "{viscosity}");
+    }
+}
+
+/// The thicker the liquid, the longer the drops it parts into take to sink
+/// back, and the later the waves run, in the same proportion.
+#[test]
+fn twice_as_thick_the_drops_take_twice_as_long_to_sink_back() {
+    let waves = |viscosity: f32| {
+        let mut p = opened();
+        p.anim.liquid.viscosity = viscosity;
+        p.bond = Spring::new(0.0);
+        p.hold((400.0, 53.0));
+        p.drag((400.0, 900.0));
+        let mut time = 0.0;
+        while p.pose().ripple.is_none() {
+            p.step(1.0 / 480.0);
+            time += p.out() as u32 as f32 / 480.0;
+            assert!(time < 10.0);
+        }
+        time
+    };
+    let (one, two) = (waves(1.0), waves(2.0));
+    assert!((two / one - 2.0).abs() < 0.3, "{one} {two}");
+}
+
+/// Pulled at, the card's side there is drawn out, the more the further it
+/// is from the bar, and springs back past flat as the liquid lets go. At
+/// rest it is flat again, and asks for no more frames.
+#[test]
+fn the_liquid_draws_the_card_s_side_out_and_lets_it_spring_back() {
+    let mut p = opened();
+    assert_eq!(p.pose().drawn, 0.0);
+    p.hold((400.0, 53.0));
+    let mut last = 0.0;
+    for y in [80.0, 110.0, 140.0] {
+        p.drag((400.0, y));
+        run(&mut p, 0.6);
+        let drawn = p.pose().drawn;
+        assert!(drawn > last, "{drawn} at {y}, after {last}");
+        last = drawn;
+    }
+    p.drag((400.0, 700.0));
+    let mut least = 0.0f32;
+    for _ in 0..240 {
+        p.step(1.0 / 240.0);
+        least = least.min(p.pose().drawn);
+    }
+    assert!(p.out() && least < -1.0, "{least}");
+    run(&mut p, 3.0);
+    let pose = p.pose();
+    assert_eq!((pose.drawn, pose.swing, pose.sag), (0.0, 0.0, 0.0));
+    assert!(!p.moving());
+}
+
+/// Moved to the right, its bottom trails to the left, and down, its ends
+/// trail upward, no further than they may, however fast the hand is.
+#[test]
+fn the_card_trails_the_hand_that_moves_it() {
+    let mut p = opened();
+    pull(&mut p, 600.0);
+    run(&mut p, 2.0);
+    let mut most = (0.0f32, 0.0f32);
+    for k in 1..=30 {
+        p.drag((400.0 + 20.0 * k as f32, 600.0 + 10.0 * k as f32));
+        p.step(1.0 / 60.0);
+        let pose = p.pose();
+        most = (most.0.max(pose.swing), most.1.max(pose.sag));
+    }
+    let deform = p.anim.wobble.deform;
+    let wobbles = 1.6 * deform;
+    assert!(most.0 > 3.0 && most.0 < wobbles * SWING.1, "{most:?}");
+    assert!(most.1 > 1.0 && most.1 < wobbles * SAGS.1, "{most:?}");
+}
+
+#[test]
+fn a_card_with_no_deform_keeps_its_shape_whatever_the_hand_does() {
+    let mut p = opened();
+    p.anim.wobble.deform = 0.0;
+    run(&mut p, 1.0);
+    p.hold((400.0, 53.0));
+    for k in 1..=120 {
+        p.drag((400.0 + 4.0 * k as f32, 53.0 + 6.0 * k as f32));
+        p.step(1.0 / 60.0);
+        let pose = p.pose();
+        assert_eq!((pose.drawn, pose.swing, pose.sag), (0.0, 0.0, 0.0));
+    }
+}
+
+/// Every setting of the liquid and the panel at either end of its range, with
+/// every shape, the thickness at the ends of the settings window's.
+fn extremes() -> Vec<Animation> {
+    let mut all = Vec::new();
+    for shape in crate::config::PanelShape::ALL {
+        for viscosity in [0.2, 4.0] {
+            for (spread, roundness, thickness) in [(0.0, 0.4, 0.4), (2.0, 2.0, 2.5)] {
+                for (deform, amount) in [(0.0, 0.0), (0.0, 2.0), (2.0, 0.0), (2.0, 2.0)] {
+                    let mut a = animation();
+                    a.liquid.viscosity = viscosity;
+                    a.liquid.spread = spread;
+                    a.liquid.roundness = roundness;
+                    a.detaching.thickness = thickness;
+                    a.wobble.deform = deform;
+                    a.wobble.amount = amount;
+                    a.wobble.shape = shape;
+                    all.push(a);
+                }
+            }
+        }
+    }
+    all
+}
+
+/// On a monitor 3840 wide, where a card far along an edge has little
+/// precision left for its springs to settle in, and the least for how far
+/// along it is just past 2048: held still at any distance, let go, docked and
+/// folded, it asks for no more frames, and docked or free it is drawn as it
+/// was before it moved, with no liquid and no give.
+#[test]
+fn at_either_end_of_every_setting_it_comes_to_rest() {
+    let screen = (3840.0, 2160.0);
+    let homes = [3003.7, 2050.3];
+    for (anim, home) in extremes().into_iter().flat_map(|a| homes.map(|h| (a, h))) {
+        let edge = Edge {
+            screen,
+            straight: (0.0, screen.0),
+            ..bar()
+        };
+        let dock = Dock {
+            edge,
+            range: (154.0, screen.0 - 154.0),
+            corners: [None, None],
+            island: false,
+        };
+        let mut p = Card::new(popup(), vec![dock], SIZE, home, anim, 0.0);
+        let rests = |p: &mut Card, at: &str| {
+            for _ in 0..1200 {
+                p.step(1.0 / 60.0);
+                if !p.moving() {
+                    return;
+                }
+            }
+            panic!("{at}: {:?} of {anim:?}", p.pose());
+        };
+        let look = Look::new(&Config::default(), &anim);
+        let plain = |p: &Card, at: &str| {
+            let mut scene = Scene::new();
+            draw(
+                &mut scene,
+                &p.edge,
+                None,
+                &look,
+                &p.pose(),
+                &Theme::builtin(),
+            );
+            for m in crate::testing::melted(&scene) {
+                assert!(m.give.is_none() && m.meniscus.is_none(), "{at}: {m:?}");
+            }
+        };
+        rests(&mut p, "opened");
+        plain(&p, "opened");
+        p.hold((home, 53.0));
+        for (x, y) in [
+            (6.6, 90.0),
+            (98.2, 130.0),
+            (-0.6, 700.0),
+            (-96.4, 120.0),
+            (-52.8, 100.0),
+            (0.0, 90.0),
+            (0.0, 700.0),
+        ] {
+            p.drag((home + x, y));
+            rests(&mut p, &format!("held at {x}, {y}"));
+        }
+        p.release();
+        rests(&mut p, "free");
+        plain(&p, "free");
+        p.hold((home, 700.0));
+        p.drag((home, 100.0));
+        rests(&mut p, "back");
+        p.release();
+        rests(&mut p, "docked");
+        assert!(!p.out());
+        plain(&p, "docked");
+        p.close();
+        rests(&mut p, "closed");
+        assert!(p.gone());
+    }
+}
+
+/// The shipped settings, with a line 2 wide round every card.
+fn lined() -> Config {
+    Config {
+        border: 2.0,
+        ..Config::default()
+    }
+}
+
+/// The first point just past the box a melted shape is cut to that the shape
+/// would cover but for the cut, on a monitor `screen` large and `clear` out of
+/// its edge's side, which runs on under its line.
+fn cut_off(sdf: &Sdf, screen: (f32, f32), clear: f32) -> Option<Point> {
+    let m = sdf.melt?;
+    let [c0, c1] = m.clip;
+    let far = [Point::new(-1e5, -1e5), Point::new(1e5, 1e5)];
+    let whole = Sdf {
+        melt: Some(Melt { clip: far, ..m }),
+        ..*sdf
+    };
+    let (w, h) = (c1.x - c0.x + 1.0, c1.y - c0.y + 1.0);
+    let ring = (0..=(w / 3.0) as usize)
+        .map(|i| c0.x - 0.5 + 3.0 * i as f32)
+        .flat_map(|x| [Point::new(x, c0.y - 0.5), Point::new(x, c1.y + 0.5)])
+        .chain(
+            (0..=(h / 3.0) as usize)
+                .map(|j| c0.y - 0.5 + 3.0 * j as f32)
+                .flat_map(|y| [Point::new(c0.x - 0.5, y), Point::new(c1.x + 0.5, y)]),
+        );
+    ring.filter(|p| (0.0..screen.0).contains(&p.x) && (0.0..screen.1).contains(&p.y))
+        .filter(|p| p.x * m.normal.x + p.y * m.normal.y - m.offset > clear)
+        .find(|&p| whole.distance(p) < 0.0)
+}
+
+/// A hand that takes the card by its grip, wanders all over the monitor with
+/// it and lets go of it now and then, the same way on every run.
+fn wander(p: &mut Card, (w, h): (f32, f32), frames: usize, mut seen: impl FnMut(&Card, usize)) {
+    for frame in 0..frames {
+        let t = frame as f32 / 60.0;
+        let grip = |p: &Card| {
+            let m = p.edge.at(p.along.value, p.across.value);
+            (m.x, m.y - p.size.1 / 2.0 + 9.0)
+        };
+        match frame % 200 {
+            0 => p.hold(grip(p)),
+            170 => p.release(),
+            _ => {}
+        }
+        if p.held.is_some() {
+            let x = w * (0.5 + 0.52 * (1.3 * t).sin() * (0.31 * t).cos());
+            let y = h * (0.45 + 0.5 * (2.1 * t + 1.0).sin() * (0.23 * t).cos());
+            p.drag((x, y));
+        }
+        p.step(1.0 / 60.0);
+        seen(p, frame);
+    }
+}
+
+/// Whatever a hand does with a card, at either end of every setting: each
+/// shape it is drawn with has a distance everywhere, the same as the GPU has
+/// it, and lies within the box it is cut to, so that neither rasteriser cuts
+/// anything of it off.
+#[test]
+fn whatever_the_hand_does_nothing_drawn_is_cut_off() {
+    let screen = (3840.0, 2160.0);
+    let config = lined();
+    let far = |a: &Animation| a.liquid.viscosity == 4.0 && a.wobble.deform == 2.0;
+    for anim in extremes().into_iter().filter(far) {
+        let edge = Edge {
+            screen,
+            straight: (600.0, 2400.0),
+            ..bar()
+        };
+        let look = Look::new(&config, &anim);
+        let dock = look.dock(edge, SIZE);
+        let mut p = Card::new(popup(), vec![dock], SIZE, 1500.0, anim, 2.0);
+        run(&mut p, 1.0);
+        wander(&mut p, screen, 1600, |p, frame| {
+            let mut scene = Scene::new();
+            draw(
+                &mut scene,
+                &p.edge,
+                None,
+                &look,
+                &p.pose(),
+                &Theme::builtin(),
+            );
+            for shape in &scene.shapes {
+                let [b0, b1] = shape.bounds();
+                let at = |i: usize, j: usize| {
+                    let (u, v) = (i as f32 / 6.0, j as f32 / 6.0);
+                    Point::new(b0.x + (b1.x - b0.x) * u, b0.y + (b1.y - b0.y) * v)
+                };
+                let sdf = shape.sdf().expect("the GPU draws a card");
+                for q in (0..=6).flat_map(|i| (0..=6).map(move |j| at(i, j))) {
+                    let (d, e) = (shape.distance(q), sdf.distance(q));
+                    assert!(d.is_finite() && (d - e).abs() < 1e-3, "{d} {e} at {q:?}");
+                }
+                assert!(sdf.distance(sdf.center).is_finite(), "{sdf:?}");
+                if shape.soft() == 0.0 && frame % 4 == 0 {
+                    let off = cut_off(&sdf, screen, 2.0 * config.border + 1.0);
+                    assert!(
+                        off.is_none(),
+                        "{off:?} of {sdf:?} at {frame}: {:?}",
+                        p.pose()
+                    );
+                }
+            }
+        });
+    }
+}
+
+/// In and out of the corners of a frame, where the edge across joins the card
+/// with liquid of its own, and past the ends of a short bar.
+#[test]
+fn in_every_corner_what_is_drawn_has_a_distance_everywhere() {
+    let screen = (1920.0, 1080.0);
+    let config = lined();
+    let soft = |a: &Animation| a.wobble.deform == 2.0 && a.wobble.amount == 2.0;
+    for anim in extremes().into_iter().filter(soft) {
+        let (bar, bottom, left) = (bar(), bottom(), left());
+        let bar = Edge {
+            straight: (700.0, 1220.0),
+            ..bar
+        };
+        let look = Look::new(&config, &anim);
+        let docks = vec![
+            look.dock(bar, SIZE),
+            Dock {
+                corners: [None, Some(bottom)],
+                ..look.dock(left, SIZE)
+            },
+            Dock {
+                corners: [Some(left), None],
+                ..look.dock(bottom, SIZE)
+            },
+        ];
+        let mut p = Card::new(popup(), docks, SIZE, 960.0, anim, 2.0);
+        run(&mut p, 1.0);
+        wander(&mut p, screen, 1600, |p, frame| {
+            let mut scene = Scene::new();
+            draw(
+                &mut scene,
+                &p.edge,
+                None,
+                &look,
+                &p.pose(),
+                &Theme::builtin(),
+            );
+            for shape in &scene.shapes {
+                let [b0, b1] = shape.bounds();
+                for (u, v) in (0..=6).flat_map(|i| (0..=6).map(move |j| (i, j))) {
+                    let (u, v) = (u as f32 / 6.0, v as f32 / 6.0);
+                    let q = Point::new(b0.x + (b1.x - b0.x) * u, b0.y + (b1.y - b0.y) * v);
+                    let d = shape.distance(q);
+                    assert!(d.is_finite(), "{d} at {q:?}, {frame}: {:?}", p.pose());
+                }
+            }
+        });
+    }
+}
+
+/// Dragged along a short bar past its end, the card sags, tears off, and
+/// springs back up beside the bar, stretched as it goes, while the drops it
+/// left still draw back: its side is in the bar's row then, with no gap for a
+/// drop to stand in.
+#[test]
+fn torn_off_the_end_of_a_bar_it_is_drawn_without_drops_in_no_gap() {
+    let config = lined();
+    for anim in extremes() {
+        let bar = Edge {
+            straight: (700.0, 1220.0),
+            ..bar()
+        };
+        let look = Look::new(&config, &anim);
+        let mut p = Card::new(popup(), vec![look.dock(bar, SIZE)], SIZE, 960.0, anim, 2.0);
+        run(&mut p, 1.5);
+        p.hold((960.0, 53.0));
+        let mut none = 0;
+        for frame in 0..240 {
+            p.drag((960.0 + 14.0 * frame.min(60) as f32, 53.0));
+            p.step(1.0 / 120.0);
+            let mut scene = Scene::new();
+            draw(
+                &mut scene,
+                &p.edge,
+                None,
+                &look,
+                &p.pose(),
+                &Theme::builtin(),
+            );
+            for m in crate::testing::melted(&scene) {
+                let gap = m.meniscus.map_or(1.0, |l| l.rise);
+                assert!(gap > 0.0, "{m:?} at {frame}: {:?}", p.pose());
+                none += (p.out() && m.meniscus.is_none()) as usize;
+            }
+            for shape in &scene.shapes {
+                let [b0, b1] = shape.bounds();
+                let middle = Point::new((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+                assert!(shape.distance(middle).is_finite(), "{frame}");
+            }
+        }
+        assert!(p.out() && none > 0, "{:?}", p.pose());
+    }
 }

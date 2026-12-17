@@ -7,7 +7,7 @@ const MOTION: &str = "Motion";
 
 /// The settings on the motions' part, as drawn with the shipped settings.
 fn motions() -> Settings {
-    let (area, part) = place("animation.wobble.amount");
+    let (area, part) = place("animation.detaching.distance");
     assert_eq!(AREAS[area].parts[part].name, MOTION);
     showing(area, part, &Config::default())
 }
@@ -32,7 +32,7 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
     // under it.
     let column = s.column(SCREEN);
     let laid = s.lay(SCREEN);
-    let stage = laid.stage.unwrap();
+    let stage = laid.stages[0].1;
     assert!(stage[0].x == column.0 && stage[1].x <= column.1);
     let (_, heading) = (laid.headings.iter())
         .find(|&&(part, _)| part == s.part_index())
@@ -46,9 +46,9 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
     // It follows the pointer from motion to motion, and stays as the
     // pointer goes to read about it or to a setting with no animation.
     let full = window(SCREEN);
-    let focused = |s: &Settings| s.focused().unwrap().0.path;
+    let focused = |s: &Settings| s.focused(s.part_index()).unwrap().0.path;
     assert_eq!(focused(&s), "animation");
-    let second = s.placed(SCREEN, "animation.wobble.amount").unwrap();
+    let second = s.placed(SCREEN, "animation.detaching.distance").unwrap();
     let on = (second.group[0].x + m().inset() + 10.0, second.middle);
     assert!(s.hover(Some(on), full, &none()));
     assert_eq!(focused(&s), second.row.path);
@@ -64,7 +64,11 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
     // A press on the part's tab from another shows what its first motion
     // does, from then.
     let mut s = showing(place("animation").0, 0, &config);
-    assert!(s.focused().unwrap().1.is_none(), "{}", s.part().name);
+    assert!(
+        s.focused(place("animation").1).unwrap().1.is_none(),
+        "{}",
+        s.part().name
+    );
     let (_, tab) = (s.tab_rects(SCREEN).into_iter())
         .find(|(i, _)| s.area().parts[*i].name == MOTION)
         .unwrap();
@@ -72,7 +76,7 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
         s.press(amid(tab), full, &config, SCREEN, &none()),
         Response::Redraw
     );
-    let (row, since) = s.focused().unwrap();
+    let (row, since) = s.focused(s.part_index()).unwrap();
     assert!(row.path == "animation" && since.is_some());
 }
 
@@ -94,7 +98,7 @@ fn the_motions_animation_runs_only_while_in_sight() {
     // motions', it stops.
     let laid = s.lay(short);
     let (start, [v0, _]) = (s.scrolled().at, s.view(short));
-    let below = start + laid.stage.unwrap()[1].y - v0.y;
+    let below = start + laid.stages[0].1[1].y - v0.y;
     assert!(laid.run.most() > below, "it scrolls out of sight");
     for at in [laid.run.most(), 0.0] {
         *s.scrolled_mut() = still(at);
@@ -110,13 +114,58 @@ fn the_motions_animation_runs_only_while_in_sight() {
     assert!(!s.animating());
 }
 
+/// In a window the liquid's settings don't fit in, its animation is held at
+/// the top of the room as they scroll away under it, where it takes the
+/// pointer from them, until the part ends.
+#[test]
+fn the_liquid_s_animation_stays_in_sight_of_every_one_of_its_sliders() {
+    let config = Config::default();
+    let size = (980.0, 700.0);
+    let (area, part) = place("animation.detaching.kick");
+    let mut s = showing(area, part, &config);
+    let [v0, v1] = s.view(size);
+    let natural = s.lay(size);
+    let of = |laid: &crate::settings::layout::Laid| {
+        let (_, stage) = laid.stages.iter().find(|(of, _)| *of == part).unwrap();
+        *stage
+    };
+    let start = natural.start(part);
+    *s.scrolled_mut() = still(start);
+    assert!(s.lay(size).held.is_none(), "where its part starts");
+    let mut under = 0;
+    for down in (0..).map(|k| 20.0 * k as f32) {
+        *s.scrolled_mut() = still(start + down);
+        let laid = s.lay(size);
+        let stage = of(&laid);
+        assert!(stage[0].y >= v0.y - 0.01 && stage[1].y < v1.y, "{down}");
+        for p in laid.rows.iter().filter(|p| place(p.row.path).1 == part) {
+            let on = (p.group[0].x + 20.0, p.middle);
+            if p.middle <= v0.y || p.middle >= v1.y {
+                continue;
+            }
+            let hidden = laid.held.is_some_and(|[_, b]| p.middle < b.y);
+            under += hidden as usize;
+            let found = s.row_at(on, size).map(|r| r.path);
+            assert_eq!(found, (!hidden).then_some(p.row.path), "{down}");
+        }
+        if start + down >= laid.run.most() {
+            break;
+        }
+    }
+    assert!(under > 0, "rows scroll under it");
+    // The presets' takes too much of the room to hold.
+    let (_, motion) = place("animation");
+    *s.scrolled_mut() = still(natural.start(motion) + 200.0);
+    assert!(s.lay(size).held.is_none());
+}
+
 #[test]
 fn the_groups_come_under_the_animation() {
     let mut s = Settings::default();
     let wobble = show_on(&mut s, FLOATING, "animation.wobble.amount");
     *s.scrolled_mut() = Scroll::default();
     let wobble_top = s.placed(FLOATING, wobble.row.path).unwrap().group[0].y;
-    let stage = s.lay(FLOATING).stage.unwrap();
+    let stage = s.lay(FLOATING).stages[0].1;
     assert!(stage[1].x - stage[0].x <= STAGE);
     assert!(stage[1].y <= wobble_top);
 }
@@ -136,10 +185,16 @@ fn a_slider_held_keeps_its_animation_as_the_drag_goes() {
     let dragged = (x0 + 60.0, below.middle);
     s.drag(dragged, full);
     s.hover(Some(dragged), full, &none());
-    assert_eq!(s.focused().unwrap().0.path, "animation.detaching.distance");
+    assert_eq!(
+        s.focused(s.part_index()).unwrap().0.path,
+        "animation.detaching.distance"
+    );
     s.release(&config);
     s.hover(Some(dragged), full, &none());
-    assert_eq!(s.focused().unwrap().0.path, "animation.detaching.pull");
+    assert_eq!(
+        s.focused(s.part_index()).unwrap().0.path,
+        "animation.detaching.pull"
+    );
 }
 
 /// Every part of every area, with each of its motions shown in turn,
@@ -158,7 +213,7 @@ fn what_the_settings_draw_stays_in_the_window() {
                     .collect();
                 for motion in motions.into_iter().chain([None]) {
                     let start = Instant::now();
-                    s.focus = motion.map(|path| (path, start));
+                    s.focus = motion.map(|path| (path, start)).into_iter().collect();
                     let mut scene = Scene::new();
                     let later = start + std::time::Duration::from_millis(1500);
                     with_pen(|pen| {

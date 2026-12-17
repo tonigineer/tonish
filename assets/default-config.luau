@@ -280,37 +280,71 @@ local settings: Settings = {
 
         -- Pulling a panel off the bar by its grip.
         detaching = {
-            -- How far out, in pixels, the neck between them breaks, at
+            -- How far out, in pixels, the liquid between them lets go, at
             -- least 20.
             distance = 50,
-            -- How much the bar holds the panel back while the neck holds:
-            -- from 0, not at all, to 0.9.
+            -- How much the bar holds the panel back until then: from 0, not
+            -- at all, to 0.9.
             pull = 0,
-            -- How thick the neck is, and how far the bar swells toward the
-            -- panel: 1 as shipped, 2 twice as much.
+            -- How long the liquid stays thick as you pull: 1 as shipped,
+            -- above 1 it thins later, below 1 sooner.
             thickness = 1,
-            -- How hard the bar's edge springs back as the neck breaks, in
+            -- How hard the bar's edge springs back as the liquid lets go, in
             -- pixels a second.
             kick = 280,
         },
 
-        -- A panel let go while a neck joins it to the bar, or to the frame
+        -- A panel let go while liquid joins it to the bar, or to the frame
         -- or the monitor's edge, docking there, and how hard that edge
-        -- springs back as it arrives, in pixels a second. A neck reaching
+        -- springs back as it arrives, in pixels a second. Liquid reaching
         -- out to a panel again pulls the edge out toward it with 0.4 of
         -- that.
         attaching = { stiffness = 300, damping = 0.58, kick = 200 },
 
+        -- What the liquid between a panel and the bar is like, each 1 as
+        -- shipped.
+        liquid = {
+            -- How thick it is, from 0.2 to 4: 2 takes twice as long to
+            -- narrow, to part and to sink back, as honey does, and 0.5 half
+            -- as long, as water does.
+            viscosity = 1,
+            -- How far it spreads along the bar and the panel as it is drawn
+            -- out, from 0, no further than inverse_radius, to 2.
+            spread = 1,
+            -- How round the drops are that it parts into, from 0.4, pointed,
+            -- to 2, a wide swell.
+            roundness = 1,
+        },
+
         -- How much a panel squashes and stretches as it moves, sags as it
-        -- lands and shakes as it breaks off and docks, 0 not at all, and
-        -- how it wobbles once it stops.
-        wobble = { amount = 1, stiffness = 420, damping = 0.32 },
+        -- lands and shakes as it breaks off and docks, 0 not at all; how
+        -- much its shape gives as the liquid pulls at it and as it moves,
+        -- from 0, not at all, to 2; and how it wobbles once it stops.
+        wobble = {
+            amount = 1,
+            deform = 1,
+            -- What its shape gives into: PanelShape.Drop, pointed toward the
+            -- bar and full below; PanelShape.Round, swollen on every side;
+            -- PanelShape.Bell, narrow at the bar and wide below;
+            -- PanelShape.Waist, drawn long and narrow in the middle; or
+            -- PanelShape.Arch, bent toward the bar.
+            shape = PanelShape.Drop,
+            stiffness = 420,
+            damping = 0.32,
+        },
 
         -- The waves on the bar's edge where a panel leaves or joins it: how
-        -- high they rise in pixels, and how many seconds they run where a
-        -- panel breaks off, 0.55 of that where it docks or folds away. The
-        -- spring is the bar's edge ringing when kicked.
-        ripples = { height = 17, duration = 1.1, stiffness = 420, damping = 0.32 },
+        -- high they rise in pixels, how many seconds they run where a panel
+        -- breaks off, 0.55 of that where it docks or folds away, and how far
+        -- they run to either side in pixels. The spring is the bar's edge
+        -- ringing when kicked.
+        ripples = {
+            height = 17,
+            duration = 1.1,
+            reach = 102,
+            stiffness = 420,
+            damping = 0.32,
+        },
     },
 
     -- A frame along every edge of the monitor, which the bar is part of.

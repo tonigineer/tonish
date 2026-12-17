@@ -274,6 +274,16 @@ pub(super) const HOVER_STYLE: [(&str, &str); 3] = [
 pub(super) const HOVER_FORM: [(&str, &str); 3] =
     [("Line", "line"), ("Card", "card"), ("Pictures", "pictures")];
 
+/// The global `PanelShape`, as [`ORIENTATION`] is `Orientation`, for
+/// [`PanelShape`].
+pub(super) const PANEL_SHAPE: [(&str, &str); 5] = [
+    ("Drop", "drop"),
+    ("Round", "round"),
+    ("Bell", "bell"),
+    ("Waist", "waist"),
+    ("Arch", "arch"),
+];
+
 /// The global `BadgeCorner`, as [`ORIENTATION`] is `Orientation`, for
 /// [`BadgeCorner`].
 pub(super) const BADGE_CORNER: [(&str, &str); 4] = [
@@ -412,6 +422,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "IconSet", &[&ICON_SET[..], &shell].concat())?;
     constants(&lua, "HoverForm", &[&HOVER_FORM[..], &shell].concat())?;
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
+    constants(&lua, "PanelShape", &PANEL_SHAPE)?;
     constants(&lua, "BadgeCorner", &BADGE_CORNER)?;
     constants(&lua, "BadgeStyle", &BADGE_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;

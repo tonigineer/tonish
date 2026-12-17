@@ -86,6 +86,7 @@ export type NzxtPreset = {
     }?,
 }
 export type HoverForm = "line" | "card" | "pictures"
+export type PanelShape = "drop" | "round" | "bell" | "waist" | "arch"
 export type HoverStyle = "drop" | "underlined" | "outlined"
 export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right"
 export type BadgeStyle = "filled" | "outlined" | "symbol"
@@ -227,14 +228,22 @@ export type Settings = {
             damping: number?,
             kick: number?,
         }?,
+        liquid: {
+            viscosity: number?,
+            spread: number?,
+            roundness: number?,
+        }?,
         wobble: {
             amount: number?,
+            deform: number?,
+            shape: PanelShape?,
             stiffness: number?,
             damping: number?,
         }?,
         ripples: {
             height: number?,
             duration: number?,
+            reach: number?,
             stiffness: number?,
             damping: number?,
         }?,
@@ -716,6 +725,14 @@ declare HoverForm: {
     Card: HoverForm,
     Pictures: HoverForm,
     Shell: "shell",
+}
+
+declare PanelShape: {
+    Drop: PanelShape,
+    Round: PanelShape,
+    Bell: PanelShape,
+    Waist: PanelShape,
+    Arch: PanelShape,
 }
 
 declare HoverStyle: {

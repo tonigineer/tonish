@@ -1,6 +1,6 @@
 use super::rounded::inside_box;
-use super::sdf::{clipped, edge_distance, room, round_union, rounded_box, with_neck};
-use super::{Bulge, Melt, Neck, Sdf, Shape, Wave, center_half, merged, stretch};
+use super::sdf::melted;
+use super::{Bulge, Give, Melt, Meniscus, Sdf, Shape, Wave, center_half, merged, stretch};
 use crate::scene::{Point, Rgba};
 
 /// A rounded box melted into a straight edge, as a panel into the bar it
@@ -30,11 +30,16 @@ pub struct Liquid {
     pub blend: f32,
     pub wave: Option<Wave>,
     pub bulge: Option<Bulge>,
-    pub neck: Option<Neck>,
+    /// Joins the box to the edge it has come away from, across the gap
+    /// between them, which `blend` can't: its corners are exact only where
+    /// the two meet, and it is 0 then.
+    pub meniscus: Option<Meniscus>,
     /// Where the edge runs, along it: x for an edge along the x axis, y for
     /// one along the y axis. Past its ends the edge's side is empty, and a
     /// box beside it melts into its end as into its edge.
     pub extent: [f32; 2],
+    /// How the box gives, as a soft body does.
+    pub give: Option<Give>,
     pub bounds: [Point; 2],
     pub color: Rgba,
 }
@@ -43,6 +48,20 @@ impl Liquid {
     /// An edge without ends. Not infinite, which the shader would turn
     /// into NaN in its sums.
     pub const ENDLESS: [f32; 2] = [-1e9, 1e9];
+
+    fn melt(&self) -> Melt {
+        Melt {
+            normal: self.normal,
+            offset: self.offset,
+            radius: self.blend,
+            clip: self.bounds,
+            wave: self.wave,
+            bulge: self.bulge,
+            meniscus: self.meniscus,
+            extent: self.extent,
+            give: self.give,
+        }
+    }
 
     /// The stretch of the row at `y` that lies `depth` into the edge's side,
     /// unbounded, for a straight edge along either axis. A slanted edge or one
@@ -76,23 +95,7 @@ impl Shape for Liquid {
 
     fn distance(&self, p: Point) -> f32 {
         let (c, h) = center_half([self.p0, self.p1]);
-        let edge = edge_distance(
-            self.normal,
-            self.offset,
-            self.wave,
-            self.bulge,
-            self.extent,
-            p,
-        );
-        // The neck melts in after the edge's exact join, so that the box's
-        // corners at the edge keep their radius however gooey the neck is.
-        let room = room(self.normal, self.extent, p);
-        let d = round_union(edge, rounded_box(c, h, self.radii, p), self.blend);
-        clipped(
-            with_neck(d, self.neck, self.normal, room, p),
-            self.bounds,
-            p,
-        )
+        melted(c, h, self.radii, &self.melt(), p)
     }
 
     /// The unions never lie outside any part, so a stretch inside the
@@ -100,7 +103,8 @@ impl Shape for Liquid {
     /// together where they overlap. The clip takes `depth` off every side.
     fn inside(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
         let [b0, b1] = self.bounds;
-        if y < b0.y + depth || y > b1.y - depth {
+        // What gives has no straight side to take a stretch from.
+        if self.give.is_some() || y < b0.y + depth || y > b1.y - depth {
             return None;
         }
         let (c, h) = center_half([self.p0, self.p1]);
@@ -117,16 +121,7 @@ impl Shape for Liquid {
             center,
             half,
             radii: self.radii,
-            melt: Some(Melt {
-                normal: self.normal,
-                offset: self.offset,
-                radius: self.blend,
-                clip: self.bounds,
-                wave: self.wave,
-                bulge: self.bulge,
-                neck: self.neck,
-                extent: self.extent,
-            }),
+            melt: Some(self.melt()),
             ..Sdf::default()
         })
     }
@@ -136,6 +131,7 @@ impl Shape for Liquid {
 mod tests {
     use super::*;
     use crate::shapes::fixtures::liquid;
+    use crate::shapes::sdf::edge_distance;
 
     /// An edge from x 15 to 45, at y 10, the box from 20 to 40 below it.
     fn ended() -> Liquid {

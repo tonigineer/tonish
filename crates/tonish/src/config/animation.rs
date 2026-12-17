@@ -2,6 +2,7 @@
 //! the bar; and the same played faster or not at all, as the game mode
 //! plays them.
 
+use renderer::shapes::Form;
 use serde::Deserialize;
 
 use super::*;
@@ -18,6 +19,7 @@ pub struct Animation {
     pub drag: Motion,
     pub detaching: Detaching,
     pub attaching: Attaching,
+    pub liquid: Liquid,
     pub wobble: Wobble,
     pub ripples: Ripples,
     /// How many times as fast as set the motion plays: 1 as the settings
@@ -47,12 +49,13 @@ pub struct Motion {
 #[serde(deny_unknown_fields)]
 pub struct Detaching {
     /// Logical pixels the card's middle goes out from where it hangs
-    /// before the neck breaks.
+    /// before the liquid lets go.
     #[serde(deserialize_with = "distance")]
     pub distance: f32,
     #[serde(deserialize_with = "pull")]
     pub pull: f32,
-    /// A multiple of the shipped neck's width.
+    /// How long the liquid holds its width as it is pulled, as `held` in
+    /// `liquid/pose.rs` has it: 1 as shipped, more for longer.
     #[serde(deserialize_with = "thickness_share")]
     pub thickness: f32,
     /// Pixels a second.
@@ -73,11 +76,34 @@ pub struct Attaching {
     pub kick: f32,
 }
 
+/// What the liquid between a card and its edge is like, each 1 as shipped.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Liquid {
+    /// How many times as long the liquid takes to follow the card, to part
+    /// and to draw back.
+    #[serde(deserialize_with = "viscosity")]
+    pub viscosity: f32,
+    /// How far along the edge and the card it spreads as it is drawn out.
+    #[serde(deserialize_with = "spread")]
+    pub spread: f32,
+    /// How blunt the tips of the drops are that it parts into.
+    #[serde(deserialize_with = "roundness")]
+    pub roundness: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Wobble {
     #[serde(deserialize_with = "amount")]
     pub amount: f32,
+    /// How much the card gives as the liquid pulls at it and as it moves, 0
+    /// not at all.
+    #[serde(deserialize_with = "deform")]
+    pub deform: f32,
+    /// What it gives into.
+    #[serde(deserialize_with = "panel_shape")]
+    pub shape: PanelShape,
     #[serde(deserialize_with = "stiffness")]
     pub stiffness: f32,
     #[serde(deserialize_with = "damping")]
@@ -93,10 +119,55 @@ pub struct Ripples {
     pub height: f32,
     #[serde(deserialize_with = "duration")]
     pub duration: f32,
+    /// Logical pixels each of the two waves runs along the edge.
+    #[serde(deserialize_with = "reach")]
+    pub reach: f32,
     #[serde(deserialize_with = "stiffness")]
     pub stiffness: f32,
     #[serde(deserialize_with = "damping")]
     pub damping: f32,
+}
+
+/// The shape a panel takes on as it gives, each as its [`Form`] has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelShape {
+    Drop,
+    Round,
+    Bell,
+    Waist,
+    Arch,
+}
+
+impl PanelShape {
+    pub const ALL: [PanelShape; 5] = [
+        PanelShape::Drop,
+        PanelShape::Round,
+        PanelShape::Bell,
+        PanelShape::Waist,
+        PanelShape::Arch,
+    ];
+
+    /// As the settings write it, under the constant `PanelShape.<name>`.
+    pub fn value(self) -> &'static str {
+        match self {
+            PanelShape::Drop => "drop",
+            PanelShape::Round => "round",
+            PanelShape::Bell => "bell",
+            PanelShape::Waist => "waist",
+            PanelShape::Arch => "arch",
+        }
+    }
+
+    pub fn form(self) -> Form {
+        match self {
+            PanelShape::Drop => Form::Drop,
+            PanelShape::Round => Form::Round,
+            PanelShape::Bell => Form::Bell,
+            PanelShape::Waist => Form::Waist,
+            PanelShape::Arch => Form::Arch,
+        }
+    }
 }
 
 impl Animation {
@@ -159,6 +230,7 @@ impl Animation {
             },
             wobble: Wobble {
                 amount: 0.0,
+                deform: 0.0,
                 stiffness: f32::INFINITY,
                 ..self.wobble
             },
@@ -177,6 +249,12 @@ impl Animation {
     /// card's own, played at [`Animation::pace`].
     pub fn paced(&self, m: Motion) -> Motion {
         m.faster(self.pace)
+    }
+
+    /// `m`, a motion of the liquid's, played at [`Animation::pace`] and as
+    /// slowly as its viscosity has it.
+    pub fn flowing(&self, m: Motion) -> Motion {
+        m.faster(self.pace / self.liquid.viscosity)
     }
 
     /// A kick of `v` a second, one that takes nothing from here, played at

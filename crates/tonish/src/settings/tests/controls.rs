@@ -554,7 +554,7 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
     let Response::Change(change) = press(&mut s, at, &config) else {
         panic!("no change");
     };
-    assert_eq!(change, presets::changes(&presets::PRESETS[1].animation));
+    assert_eq!(change, presets::MOTIONS.changes("Calm"));
     assert!(!change.iter().any(|(path, _)| *path == "animation.max_fps"));
     // The default preset is lit for the shipped settings, and a press on
     // it changes nothing.
@@ -574,7 +574,7 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
     let Response::Unset(paths) = s.press(dot, floating, &config, SCREEN, &changes) else {
         panic!("no unset");
     };
-    assert_eq!(paths, presets::paths());
+    assert_eq!(paths, presets::MOTIONS.paths());
     assert!(paths.contains(&"animation.wobble.amount"));
     assert!(!paths.contains(&"animation.max_fps"));
 }

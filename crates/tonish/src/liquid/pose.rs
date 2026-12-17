@@ -24,15 +24,53 @@ const BUTTON_HIT: f32 = 26.0;
 const LEAVE: f32 = 14.0;
 
 /// How far a held card has left its edge, as [`Pose::detached`] counts it,
-/// when its neck breaks: just short of all the way, so that the neck is
-/// still there to break.
+/// when the liquid lets go of it: just short of all the way, where the bridge
+/// has all but closed on its own.
 pub(crate) const BREAKS: f32 = 0.95;
 
-/// A neck reaches the card while its foot, under the card's middle, is at
-/// least `NECK_ROOM` and `OFF_BAR` in from the ends of the straight edge,
+/// How far off a card the liquid has let go of, the edge and the card begin to
+/// reach for each other, and where the two drops have met, as shares of the
+/// way to where it lets go: so much nearer than that, as two drops hold on
+/// longer than they reach, that a card near either never flickers.
+pub(super) const REACHES: f32 = 0.85;
+const MEETS: f32 = 0.45;
+
+/// Closer than this to its edge, in pixels, a card's side is wet all along,
+/// whatever the bond says: the last of the gap closes from the bridge
+/// outward, rather than stand as a slit until the bond has caught up.
+const WETS: f32 = 26.0;
+
+/// The same for a card at rest beside an edge across from its own, which
+/// hangs from its own alone unless it all but touches the other.
+const CLINGS: f32 = 12.0;
+
+/// How wide the bridge is, as a [`Pose::bond`], `det` of the way to where it
+/// lets go, `thickness` as [`Look::thickness`](super::Look::thickness): its
+/// volume stays, so it narrows fast at first and then slower, and a thicker
+/// one later.
+pub(crate) fn held(det: f32, thickness: f32) -> f32 {
+    (1.0 - det.clamp(0.0, 1.0)).powf(1.8 / thickness.max(0.1))
+}
+
+/// The bond of a card the liquid has let go of, `det` of the way out: the
+/// drops rise as it nears, and meet.
+pub(crate) fn nearing(det: f32, thickness: f32) -> f32 {
+    let near = smoothstep(REACHES, MEETS, det);
+    -1.0 + near * (1.0 + held(det.min(MEETS), thickness))
+}
+
+/// `bond` for a card whose side is `gap` out of an edge, wet as [`WETS`] has
+/// it while `held`, as 1, and as [`CLINGS`] has it at rest, as 0.
+pub(crate) fn wet(bond: f32, gap: f32, held: f32) -> f32 {
+    let within = CLINGS + (WETS - CLINGS) * held;
+    bond + (1.0 - bond) * smoothstep(within, 2.0, gap)
+}
+
+/// A bridge reaches the card while its foot, under the card's middle, is at
+/// least `BRIDGE_ROOM` and `OFF_BAR` in from the ends of the straight edge,
 /// and thins away to nothing over `OFF_BAR` closer to them, so that it never
 /// hangs from the very end of a bar, or from nothing.
-const NECK_ROOM: f32 = 40.0;
+const BRIDGE_ROOM: f32 = 40.0;
 const OFF_BAR: f32 = 40.0;
 
 /// Where the card is and how it moves, in the terms of the [`Edge`] it
@@ -53,7 +91,7 @@ pub struct Pose {
     pub grow: f32,
     /// How much it stretches along and across, from how fast it moves.
     pub stretch: (f32, f32),
-    /// The edge kicked when the neck breaks or joins, in pixels out
+    /// The edge kicked when the bridge breaks or joins, in pixels out
     /// of it.
     pub bounce: f32,
     /// Waves on the edge: where they started along it, and seconds
@@ -61,7 +99,7 @@ pub struct Pose {
     pub ripple: Option<(f32, f32)>,
     /// 0 to 1, as the pointer is over the grip or holds it.
     pub grip: f32,
-    /// How far its middle goes out from where it hangs before the neck
+    /// How far its middle goes out from where it hangs before the bridge
     /// breaks.
     pub reach: f32,
     /// 0 to 1, as the pin shows that it is docked away from the bar, and
@@ -73,18 +111,32 @@ pub struct Pose {
     pub straight: (f32, f32),
     /// As [`Dock::corners`](super::Dock::corners).
     pub corners: [Option<Edge>; 2],
-    /// 0 to 1, as the edges across its corners reach out to it with necks
+    /// 0 to 1, as the edges across its corners reach out to it with bridges
     /// of their own: only while it is held, since only a hand takes it into
     /// a corner, and resting beside one, it hangs from its own edge alone.
     pub reaching: f32,
-    /// Whether a neck joins it to the edge: not from when the neck breaks
-    /// until the card comes close enough again to reach for.
-    pub joined: bool,
-    /// The drop of goo a broken neck left, until it has shrunk away.
-    pub collapse: Option<Collapse>,
-    /// How far its neck has formed, from 0 as it reaches out again for a
-    /// card that came back to 1, so that it grows in rather than appear.
-    pub neck: f32,
+    /// What the liquid between it and the edge is doing: one value for all of
+    /// it, so that nothing about it ever switches. At 1 it is as wide as the
+    /// card, from there to 0 a bridge that narrows, at 0 the two sides of the
+    /// bridge meet and it parts, and from there to -1 the two drops it leaves
+    /// draw back into the edge and the card. Reaching for each other again,
+    /// the edge and the card go the same way back.
+    pub bond: f32,
+    /// Along the edge, where the liquid stands on it, a little behind a card
+    /// that moves along it.
+    pub foot: f32,
+    /// How much further along the liquid is for each pixel out of the edge.
+    pub lean: f32,
+    /// How high the two drops stood as the bridge parted: half the gap then.
+    /// Infinite while they reach for each other, over half the gap there is.
+    pub parted: f32,
+    /// How far the liquid has drawn its side at `drawn_by` out, below 0 as
+    /// that springs back in, and how far its bottom trails its top and its
+    /// ends its middle, as [`Give`](renderer::shapes::Give) has them.
+    pub drawn: f32,
+    pub drawn_by: Side,
+    pub swing: f32,
+    pub sag: f32,
     /// 1 shows the grip, 0 leaves it out, on a card no hand takes, which only
     /// shows something while the pointer rests on what it hangs from.
     pub handle: f32,
@@ -102,17 +154,15 @@ pub struct Pose {
     pub island: f32,
 }
 
-/// Where a neck broke, along its edge and how far out from it it reached, and
-/// how much of the drop it left is still there, from 1 as it breaks to 0 once
-/// it has shrunk away.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Collapse {
-    pub along: f32,
-    pub out: f32,
-    pub left: f32,
-}
-
 impl Pose {
+    /// How much of it the liquid can reach from the straight part of its
+    /// edge, from 1 to 0 as its middle goes out past an end of that.
+    pub(crate) fn over(&self, side: Side) -> f32 {
+        let pulled = self.pulled(side);
+        let off = self.detached(side) - pulled;
+        1.0 - (off / (1.0 - pulled).max(1e-3)).clamp(0.0, 1.0)
+    }
+
     /// Its length along the edge.
     pub fn length(&self, side: Side) -> f32 {
         along_across(side, self.size).0
@@ -146,9 +196,14 @@ impl Pose {
             straight: (f32::NEG_INFINITY, f32::INFINITY),
             corners: [None, None],
             reaching: 0.0,
-            joined: true,
-            collapse: None,
-            neck: 1.0,
+            bond: 1.0,
+            foot: along,
+            lean: 0.0,
+            parted: f32::INFINITY,
+            drawn: 0.0,
+            drawn_by: side,
+            swing: 0.0,
+            sag: 0.0,
             handle: 1.0,
             landing: 0.0,
             shown: 0.0,
@@ -156,11 +211,24 @@ impl Pose {
         }
     }
 
-    /// How far it has pulled away from the edge: 0 hanging, 1 as the neck
+    /// How far it has pulled away from the edge: 0 hanging, 1 as the bridge
     /// breaks.
     pub fn pulled(&self, side: Side) -> f32 {
         let pulled = self.across - self.depth(side) / 2.0;
         ((pulled - LEAVE) / (self.reach - LEAVE)).clamp(0.0, 1.0)
+    }
+
+    /// From 1 to 0, how much it still gives near the edges across its corners:
+    /// none at all by where they reach for it, since two shapes make up the
+    /// card there. By how far off they are alone, so that it is the same from
+    /// either edge as the card changes from one to the other.
+    pub(crate) fn gives(&self, edge: &Edge) -> f32 {
+        let m = edge.at(self.along, self.across);
+        (self.corners.iter().flatten()).fold(1.0, |least, c| {
+            let out = c.local((m.x, m.y)).1 - self.depth(c.side) / 2.0;
+            let far = (out - LEAVE) / (self.reach - LEAVE);
+            least.min(smoothstep(1.0, 1.3, far))
+        })
     }
 
     /// Along the edge, where its middle is when it sits in the corner at
@@ -170,15 +238,15 @@ impl Pose {
     }
 
     /// How far it has left the edge: as [`Pose::pulled`], and free too
-    /// where no neck could reach it from the straight edge, which reaches
+    /// where no bridge could reach it from the straight edge, which reaches
     /// into a corner, where the edge across holds the card too.
     pub fn detached(&self, side: Side) -> f32 {
         let [f0, f1] = self.flush(side);
         // Anywhere it may dock, it is fully joined, however short it is:
-        // nearer the ends than `NECK_ROOM` and `OFF_BAR` would leave a
-        // small card docked by an end hanging by a thinning neck.
-        let lo = (self.straight.0 + NECK_ROOM + OFF_BAR).min(self.dock.0);
-        let hi = (self.straight.1 - NECK_ROOM - OFF_BAR).max(self.dock.1);
+        // nearer the ends than `BRIDGE_ROOM` and `OFF_BAR` would leave a
+        // small card docked by an end hanging by a thinning bridge.
+        let lo = (self.straight.0 + BRIDGE_ROOM + OFF_BAR).min(self.dock.0);
+        let hi = (self.straight.1 - BRIDGE_ROOM - OFF_BAR).max(self.dock.1);
         let (lo, hi) = (f0.map_or(lo, |f| f.min(lo)), f1.map_or(hi, |f| f.max(hi)));
         // A straight edge too short for that, as a short bar's is, holds it
         // from its middle.
@@ -228,8 +296,8 @@ mod tests {
     use crate::liquid::fixtures::{SIZE, bar, bottom, left};
 
     #[test]
-    fn a_neck_reaches_a_card_only_from_under_the_bar() {
-        // A bar from 100 to 800; the neck's foot reaches to 720 whole, and
+    fn a_bridge_reaches_a_card_only_from_under_the_bar() {
+        // A bar from 100 to 800; the bridge's foot reaches to 720 whole, and
         // thins away by 760.
         let mut card = Pose {
             dock: (254.0, 646.0),
@@ -247,7 +315,7 @@ mod tests {
     }
 
     /// A card 100 long, docked by the start of an edge from 100 to 800, its
-    /// middle 50 in, nearer than a neck's room.
+    /// middle 50 in, nearer than a bridge's room.
     #[test]
     fn docked_anywhere_it_may_a_small_card_is_fully_joined() {
         let card = Pose {
@@ -265,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn a_straight_edge_too_short_for_a_neck_s_room_holds_it_from_its_middle() {
+    fn a_straight_edge_too_short_for_a_bridge_s_room_holds_it_from_its_middle() {
         // Docked at its middle alone, as a short bar has it.
         let at = |along| {
             Pose {
@@ -280,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_corner_a_neck_still_reaches_it() {
+    fn in_a_corner_a_bridge_still_reaches_it() {
         // Hanging from the left side of a frame 8 wide, against its bottom
         // at 1072.
         let card = Pose {

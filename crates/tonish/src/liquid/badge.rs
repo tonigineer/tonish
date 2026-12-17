@@ -68,8 +68,9 @@ impl Badge {
             blend: self.blend + inset,
             wave: None,
             bulge: None,
-            neck: None,
+            meniscus: None,
             extent: [edge.straight.0 + inset, edge.straight.1 - inset],
+            give: None,
             bounds: edge.rect((lo, from), (hi, out)),
             color,
         }

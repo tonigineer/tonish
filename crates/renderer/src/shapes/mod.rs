@@ -38,7 +38,7 @@ pub use rect::Rect;
 pub use rim::{Joined, Rim};
 pub use rounded::RoundedRect;
 pub(crate) use sdf::coverage;
-pub use sdf::{Bulge, Melt, Neck, Sdf, Sweep, Wave};
+pub use sdf::{Bulge, Form, Give, Melt, Meniscus, Sdf, Sweep, Wave};
 pub use shadow::Shadow;
 pub use slice::Slice;
 pub use text::Text;
@@ -323,8 +323,8 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::fixtures::{
-        arc, bitmap, broken, circle, cutout, fillet, liquid, pulled, rim, rim_line, rim_part,
-        rounded, slice, square, text, uneven, waves, white, wide_slice,
+        arc, bitmap, broken, circle, cutout, fillet, giving, liquid, parted, pulled, rim, rim_line,
+        rim_part, rounded, slice, square, text, uneven, waves, white, wide_slice,
     };
     use super::*;
 
@@ -357,6 +357,8 @@ mod tests {
             ("rim line", Box::new(rim_line())),
             ("waves", Box::new(waves())),
             ("pulled", Box::new(pulled())),
+            ("parted", Box::new(parted())),
+            ("giving", Box::new(giving())),
             ("arc", Box::new(arc())),
             ("broken pill", Box::new(broken())),
             ("slice", Box::new(slice())),

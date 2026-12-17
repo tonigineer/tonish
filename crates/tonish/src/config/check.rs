@@ -103,6 +103,17 @@ pub(super) fn hover_form<'de, D: Deserializer<'de>>(d: D) -> Result<HoverForm, D
     })
 }
 
+/// As for `orientation`.
+pub(super) fn panel_shape<'de, D: Deserializer<'de>>(d: D) -> Result<PanelShape, D::Error> {
+    PanelShape::deserialize(d).map_err(|_| {
+        let known: Vec<_> = (PANEL_SHAPE.iter())
+            .map(|(c, _)| format!("PanelShape.{c}"))
+            .collect();
+        let (last, rest) = known.split_last().expect("there are shapes");
+        D::Error::custom(format!("shape takes {} or {last}", rest.join(", ")))
+    })
+}
+
 /// The settings that are one number, each with the check that its error
 /// names it by, as the script spells it, which is not always the field's
 /// name.
@@ -127,13 +138,23 @@ numbers! {
     fn stiffness = at_least("stiffness", 1.0);
     /// 0 would never come to rest, and draw for good.
     fn damping = at_least("damping", 0.05);
-    /// The neck starts 14 pixels out, where the card leaves the bar.
+    /// The liquid starts to narrow 14 pixels out, where the card leaves the
+    /// bar.
     fn distance = at_least("distance", 20.0);
     fn thickness_share = not_negative("thickness");
     fn kick = not_negative("kick");
     fn amount = not_negative("amount");
+    fn deform = within("deform", 0.0, 2.0);
+    /// 0 would divide by it, and past 4 the drops still hang there when the
+    /// next pull begins.
+    fn viscosity = within("viscosity", 0.2, 4.0);
+    fn spread = within("spread", 0.0, 2.0);
+    /// Below, the drops end in a spike, and above, they are a swell too wide
+    /// to have come from the bridge.
+    fn roundness = within("roundness", 0.4, 2.0);
     fn height = not_negative("height");
     fn duration = not_negative("duration");
+    fn reach = not_negative("reach");
     fn icon_size = within("size", 0.0, 48.0);
     fn badge_size = within("badge_size", 0.3, 0.7);
     fn badge_border = within("badge_border", 0.0, 3.0);
