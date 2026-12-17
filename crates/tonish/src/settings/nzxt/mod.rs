@@ -245,7 +245,8 @@ fn chips_start(x1: f32) -> f32 {
     x1 - CHIPS as f32 * SEGMENT
 }
 
-/// Where row `p`'s control starts, for the arrow before it.
+/// Where row `p`'s control starts, which the page's column of arrows
+/// keeps clear of.
 pub(super) fn control_start(p: &Placed, block: Block) -> f32 {
     match block {
         Block::Effect(_) | Block::Colours(_) => chips_start(inner(p).1),

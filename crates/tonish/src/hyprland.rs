@@ -1,8 +1,13 @@
 //! Hyprland's own view of the desktop: which monitor has the focus, the
-//! workspaces and special workspaces on each, and the windows on them.
-//! Read from its sockets rather than with hyprctl: the event socket tells
-//! at once when any of it changes, and a request on the other answers
-//! within a millisecond, without a process for each.
+//! workspaces and special workspaces on each, the windows on them, and the
+//! room the layer surfaces and Hyprland's gaps keep round the windows, by
+//! which [`Desktop::maximised`] tells a window that fills its monitor. Read
+//! from its sockets rather than with hyprctl: the event socket tells at
+//! once when most of it changes, and a request on the other answers within
+//! a millisecond, without a process for each. A window resized, or moved
+//! along a scrolling workspace, posts no event, so while the shell follows
+//! the windows' sizes ([`follow_sizes`]), the reader asks for the window
+//! with the focus between the events too.
 //!
 //! The game mode reads and sets Hyprland's looks here too ([`options`],
 //! [`configure`]), and hears through [`reloaded`] that Hyprland read its
@@ -238,7 +243,8 @@ impl Desktop {
     /// The outer gaps are Hyprland's options rather than a workspace
     /// rule's: a rule that sets wider ones round a lone window keeps it off
     /// the edges on purpose. A window may stop short of each side by the
-    /// inner gap, which the scrolling layout keeps there, and [`ROUNDING`].
+    /// inner gap, which the scrolling layout keeps there, and by a pixel or
+    /// two of Hyprland's rounding, `ROUNDING`.
     pub fn maximised(&self, name: &str, room: [f32; 4]) -> bool {
         let Some(m) = self.monitors.iter().find(|m| m.name == name) else {
             return false;
@@ -386,10 +392,10 @@ static SIZES: AtomicBool = AtomicBool::new(false);
 /// 0.1 ms a second.
 const SIZES_EVERY: Duration = Duration::from_millis(250);
 
-/// Has the windows' sizes followed too, or no longer, as [`SIZES`] says.
-/// The reader takes it up as it next wakes: at Hyprland's next event, or
-/// at its next ask while it asks. Its first wait ends after
-/// [`SIZES_EVERY`] either way, by when the shell has answered.
+/// Has the windows' sizes followed too, or no longer, as `on` says. The
+/// reader takes it up as it next wakes: at Hyprland's next event, or at its
+/// next ask while it asks. Its first wait ends after a quarter of a second
+/// either way, `SIZES_EVERY`, by when the shell has answered.
 pub fn follow_sizes(on: bool) {
     SIZES.store(on, Ordering::Relaxed);
 }

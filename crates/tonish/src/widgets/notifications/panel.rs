@@ -33,7 +33,7 @@ use crate::widgets::{Align, Pen, Pressed, grown};
 
 /// At the shipped size: the panel's width, as the other panels with a band
 /// have it; a tile's title row, and the room under its last row; the room
-/// under Do not disturb's buttons; an app's heading; and the room under the
+/// under Do not disturb's controls; an app's heading; and the room under the
 /// last tile.
 const WIDTH: f32 = sheet::PAIR_WIDTH;
 const TITLE: f32 = 30.0;

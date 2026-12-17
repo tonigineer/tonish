@@ -136,8 +136,8 @@ sizes! {
     inset = 14.0;
     /// The arrow that drops a row's change in its group's margin, beside
     /// the card. It grows with the font, as the margin it stands in does,
-    /// where the arrow before a control in a narrow window keeps the
-    /// controls' own size.
+    /// where the arrows of a narrow window's column keep the controls' own
+    /// size.
     margin_arrow = 11.0;
     /// How much further in the label of a row is that hangs on another.
     indent = 14.0;

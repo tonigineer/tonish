@@ -691,8 +691,8 @@ mod tests {
         assert_eq!(morning.label(), "Until 08:00");
     }
 
-    /// `notifications.dnd.morning` names the bell panel's middle button,
-    /// which then lasts until that time next comes.
+    /// `notifications.dnd.morning` names the middle of the lengths on the
+    /// bell's panel, which then lasts until that time next comes.
     #[test]
     fn the_morning_button_ends_at_the_hour_set() {
         let half_past_six = Time::constant(6, 30, 0, 0);

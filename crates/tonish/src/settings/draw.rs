@@ -267,7 +267,7 @@ impl Settings {
     /// set, its label, set in where it hangs on another row, and what it
     /// does. `beside` the column, the card says what a row with a label
     /// does, shows its path and has its Reset, and the arrow stands in the
-    /// group's margin rather than before the control.
+    /// group's margin rather than in the page's column of arrows.
     pub(super) fn draw_row(
         &self,
         card: &mut Card,
@@ -290,8 +290,8 @@ impl Settings {
         let block = p.row.label.is_empty();
         let carded = beside && !block;
         if p.row.set_here(changes) {
-            // The margin is narrower than the arrow before a control, which
-            // keeps the controls' size, so the two are drawn to their boxes.
+            // The margin is narrower than the column's arrow, which keeps
+            // the controls' size, so each is drawn to its own box.
             let ([a, b], side, disc) = if beside {
                 (
                     margin_arrow_rect(p),

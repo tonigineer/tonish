@@ -45,9 +45,9 @@ pub(super) enum Hit {
     Toggle(&'static str),
     Segment(&'static str, usize),
     Picker(Kind),
-    /// The arrow that drops what the window changed in a setting: before
-    /// its control, in its group's margin beside the card, or the card's
-    /// Reset.
+    /// The arrow that drops what the window changed in a setting: in the
+    /// page's column of arrows, in its group's margin beside the card, or
+    /// the card's Reset.
     Unset(&'static str),
     /// A row's label and the path after it, which shows the path while the
     /// pointer is on it, and does nothing at a press.

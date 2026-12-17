@@ -252,8 +252,8 @@ local settings: Settings = {
         gap = 0,
 
         -- Hide.Maximised thins the bar to a strip over a tiled window that
-        -- fills the screen on Hyprland, up to its gaps: a lone window, a
-        -- column as wide as the screen, or one you maximise. A floating
+        -- fills the monitor on Hyprland, up to its gaps: a lone window, a
+        -- column as wide as the monitor, or one you maximise. A floating
         -- window never does. The bar keeps only the strip's room, so the
         -- window takes the rest. Rest the pointer on the strip, or click it,
         -- and the bar comes out over the window; it thins again once the

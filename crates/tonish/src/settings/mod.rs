@@ -25,8 +25,9 @@
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
 //! are let go, so that the bar is not built again at every pixel of a drag.
-//! An arrow just before the control of a setting they changed, or the
-//! card's Reset where the card shows, drops that change again.
+//! An arrow on the row of a setting they changed drops that change again:
+//! in one column down the page, a gap before the page's leftmost control,
+//! or in the group's margin where the card shows, whose Reset drops it too.
 //!
 //! One layout, in `layout.rs`, the rows that show and the rectangles
 //! beside them, both draws the window, in `draw.rs`, and finds what the
@@ -95,7 +96,8 @@ impl Settings {
 
     /// As [`Settings::field_on`], the middle of the arrow that drops row
     /// `path`'s change, which the window shows once it set the row: in its
-    /// group's margin beside the card, or else before its control.
+    /// group's margin beside the card, or else in the page's column of
+    /// arrows.
     pub(crate) fn unset_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
         let p = tests::show_on(self, size, path);
@@ -193,8 +195,9 @@ const SWATCH: f32 = 26.0;
 const SWATCH_R: f32 = 8.0;
 /// Between an open picker and the button it hangs from.
 const SHEET_GAP: f32 = 6.0;
-/// The box of the arrow that drops a change, which keeps its own size as
-/// the controls it stands before do, and the room it keeps from them.
+/// The box of the arrow that drops a change where the window has no room
+/// for the card, which keeps its own size as the controls it stands before
+/// do, and the room it keeps from them.
 const ARROW: f32 = 22.0;
 const ARROW_GAP: f32 = 8.0;
 
