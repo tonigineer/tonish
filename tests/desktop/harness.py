@@ -248,10 +248,12 @@ class VirtualKeyboard(Client):
             "BackSpace": 14,
             "Tab": 15,
             "Return": 28,
+            "Home": 102,
             "Up": 103,
             "Left": 105,
             "End": 107,
             "Down": 108,
+            "Next": 109,
         }
     )
     # The characters a US layout types, by their key's code, and whether

@@ -526,6 +526,96 @@ fn a_preview_arriving_draws_the_window_again() {
     assert_eq!(shell.fonts.preview(&family, 400), Some(family.as_str()));
 }
 
+/// As the pointer's move in [`a_preview_arriving_draws_the_window_again`]:
+/// Down from the family before it, which the key sets too, as the shell's
+/// family, so that its face loads for the whole window rather than for the
+/// line alone.
+#[test]
+fn a_key_on_the_list_of_fonts_previews_the_family_it_moves_to() {
+    let Some([_, family]) = crate::fonts::families_apart() else {
+        return;
+    };
+    let families = crate::fonts::families();
+    let Some(i) = families.iter().position(|f| *f == family) else {
+        return;
+    };
+    let before = families[i - 1].clone();
+    let mut shell = settings_opened(800.0);
+    let size = window_size(&shell);
+    let window = window_box(size);
+    let at = shell.settings.font_button_on("font.family", window);
+    shell.pressed(WINDOW, at, Button::Left);
+    draw_window(&mut shell, size);
+    let at = shell.settings.font_item_on(i - 1, window);
+    shell.moved(WINDOW, at);
+    shell.to_redraw();
+    paint(&mut shell, WINDOW);
+    let shown = |shell: &mut Shell, f: &str| shell.fonts.preview(f, 400) == Some(f);
+    let arrived = crate::testing::until(|| {
+        shell.to_redraw();
+        shown(&mut shell, &before)
+    });
+    assert!(arrived, "{before} never shown");
+    shell.key(WINDOW, Key::Down);
+    assert_eq!(shell.monitors[&DP1].config.font.family, family);
+    assert!(
+        !matches!(shell.to_redraw(), Redraw::Nothing),
+        "not drawn again"
+    );
+    let previewed = until(|| {
+        paint(&mut shell, WINDOW);
+        shell.to_redraw();
+        shown(&mut shell, &family)
+    });
+    assert!(previewed, "{family} never shown");
+}
+
+/// Two keys at once on the list of fonts: the first sets its family, and
+/// the second's waits for the shell to wake once they rest, with the
+/// window open, and with it closed before then. The second key of each
+/// pair comes within the rest of the first, with one run of the settings
+/// between them: the whole test, its two rests included, takes 0.6 s on an
+/// i9-13900K.
+#[test]
+fn a_family_the_keys_put_off_is_set_once_they_rest() {
+    let families = crate::fonts::families();
+    let mut shell = settings_opened(800.0);
+    let size = window_size(&shell);
+    let at = shell
+        .settings
+        .font_button_on("font.family", window_box(size));
+    shell.pressed(WINDOW, at, Button::Left);
+    draw_window(&mut shell, size);
+    let family = |shell: &Shell| shell.monitors[&DP1].config.font.family.clone();
+    assert_eq!(family(&shell), families[0]);
+    let rests_on = |shell: &mut Shell, f: &str| {
+        until(|| {
+            shell.to_redraw();
+            family(shell) == f
+        })
+    };
+    shell.key(WINDOW, Key::Down);
+    assert_eq!(family(&shell), families[1]);
+    shell.key(WINDOW, Key::Down);
+    assert_eq!(family(&shell), families[1], "put off");
+    let due = shell.settings.font_due().expect("a family put off");
+    assert_eq!(shell.window_due(), Some(due));
+    assert!(shell.wake().is_some_and(|wake| wake <= due));
+    assert!(rests_on(&mut shell, &families[2]), "never set");
+    assert!(Instant::now() >= due, "set before the keys rested");
+    assert_eq!(shell.settings.font_due(), None);
+    // Back up, the window closed before the keys rest.
+    shell.key(WINDOW, Key::Up);
+    assert_eq!(family(&shell), families[1]);
+    shell.key(WINDOW, Key::Up);
+    shell.close_window();
+    assert!(shell.window().is_none());
+    let due = shell.settings.font_due();
+    assert!(due.is_some(), "a family put off");
+    assert_eq!(shell.window_due(), due);
+    assert!(rests_on(&mut shell, &families[0]), "never set once closed");
+}
+
 /// They show what a motion does in an animation, which keeps the window
 /// drawing while it is in sight, at 60 frames a second at the most, and
 /// at fewer where the settings allow fewer.

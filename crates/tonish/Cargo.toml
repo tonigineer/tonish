@@ -23,6 +23,7 @@ rustix.workspace = true
 serde_path_to_error.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+ttf-parser.workspace = true
 zbus.workspace = true
 zune-jpeg.workspace = true
 

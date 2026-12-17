@@ -9,10 +9,15 @@
 //! nothing asks for them. The face the list of fonts' line shows stays
 //! only while it shows it. What goes is trimmed as it is freed, since
 //! glibc keeps freed memory for itself until a trim.
+//!
+//! The list of fonts offers only the families for text, as [`families`]
+//! tells them from fontconfig's listing and the fonts' own class.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::io::Read;
+use std::os::unix::fs::FileExt;
 use std::process::Command;
 use std::sync::{Mutex, mpsc};
 use std::time::Instant;
@@ -608,38 +613,138 @@ pub fn shows(family: &str) -> Result<String, String> {
     answer
 }
 
-/// Every family fontconfig has a font of that tonish can draw, as
-/// `fc-list` names them, after the generic names, which are always some
-/// font. Asked once: fonts installed while tonish runs show after a restart.
+/// Every family fontconfig has a font for text of, as `fc-list` names
+/// them, after the generic names, which are always some font: a TrueType
+/// or CFF face with outlines that covers English and whose maker doesn't
+/// class it as symbolic. Asked once: fonts installed while tonish runs
+/// show after a restart.
 pub fn families() -> &'static [String] {
-    static FAMILIES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    &listed().text
+}
+
+/// The families fontconfig has a TrueType or CFF font of that aren't for
+/// text, such as icons, emoji and dingbats, sorted as [`families`] are.
+pub fn others() -> &'static [String] {
+    &listed().others
+}
+
+/// The families the list of fonts offers, and those it leaves out.
+struct Families {
+    /// For text, after the generic names.
+    text: Vec<String>,
+    others: Vec<String>,
+}
+
+/// What the list of fonts offers before the families, always some font.
+const GENERIC: [&str; 3] = ["sans-serif", "serif", "monospace"];
+
+fn listed() -> &'static Families {
+    static FAMILIES: std::sync::OnceLock<Families> = std::sync::OnceLock::new();
     FAMILIES.get_or_init(|| {
+        let started = Instant::now();
+        let format = "%{family[0]}\t%{fontformat}\t%{outline}\t%{lang}\t%{file}\t%{index}\n";
         let listing = Command::new("fc-list")
-            .args(["--format", "%{family[0]}\t%{fontformat}\n"])
+            .args(["--format", format])
             .output()
             .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
             .unwrap_or_default();
-        drawable(&listing)
+        let families = for_text(&listing, symbolic);
+        let text = families.text.len() - GENERIC.len();
+        let left_out = families.others.len();
+        debug!(text, left_out, took = ?started.elapsed(), "fonts listed");
+        families
     })
 }
 
-/// The families in `fc-list`'s `listing`, a family and its format on each
-/// line, of the formats the renderer reads: not bitmap fonts,
-/// such as PCF, whose text would not show.
-fn drawable(listing: &str) -> Vec<String> {
-    let mut names: Vec<String> = (listing.lines())
-        .filter_map(|line| line.split_once('\t'))
-        .filter(|(_, format)| matches!(format.trim(), "TrueType" | "CFF"))
-        .map(|(family, _)| family.trim().to_owned())
-        .filter(|family| !family.is_empty())
-        .collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    names.dedup();
-    ["sans-serif", "serif", "monospace"]
-        .into_iter()
-        .map(String::from)
-        .chain(names)
-        .collect()
+/// The families in `fc-list`'s `listing`, on each line a face's family,
+/// format, whether it has outlines, its languages split at `|`, its file
+/// and its index. A face counts for text where the renderer reads its
+/// format, not a bitmap font's such as PCF, it has outlines, not only
+/// bitmaps, which the renderer draws nothing of, and it covers English,
+/// in which tonish's own words are. fontconfig gives a font with a symbol
+/// encoding no languages at all. A family is for text where one of its
+/// faces counts and the first of them isn't `symbolic`: the faces of a
+/// family share their class, and reading every face's would read every
+/// file of the family at the first opening of the list.
+fn for_text(listing: &str, symbolic: impl Fn(&File) -> bool) -> Families {
+    // Each family's first face that counts, by its name, sorted for a
+    // list in the same order however fontconfig ordered its faces.
+    let mut faces: BTreeMap<&str, Option<File>> = BTreeMap::new();
+    for line in listing.lines() {
+        let mut fields = line.splitn(5, '\t').map(str::trim);
+        let mut field = || fields.next().unwrap_or_default();
+        let (family, format, outline, langs, file) = (field(), field(), field(), field(), field());
+        if family.is_empty() || !matches!(format, "TrueType" | "CFF") {
+            continue;
+        }
+        let face = faces.entry(family).or_default();
+        if face.is_none() && outline == "True" && langs.split('|').any(|lang| lang == "en") {
+            *face = file_of(file);
+        }
+    }
+    let (mut text, mut others) = (Vec::new(), Vec::new());
+    for (family, face) in faces {
+        match face {
+            Some(file) if !symbolic(&file) => text.push(family.to_owned()),
+            _ => others.push(family.to_owned()),
+        }
+    }
+    text.sort_by_key(|n| n.to_lowercase());
+    others.sort_by_key(|n| n.to_lowercase());
+    Families {
+        text: GENERIC.into_iter().map(String::from).chain(text).collect(),
+        others,
+    }
+}
+
+/// How much of a font's file [`symbolic`] reads for its table directory:
+/// the longest on the machine this was measured on, the second face's of
+/// `wqy-microhei.ttc`, ends 684 bytes in.
+const DIRECTORY: u64 = 4096;
+
+/// Whether the maker of the face in `file` classes it as symbolic: class
+/// 12 in the high byte of its OS/2 table's `sFamilyClass`, of IBM's
+/// classes. URW's Dingbats (D050000L) and Standard Symbols PS put their
+/// symbols on the Latin letters, with no symbol encoding, so that
+/// fontconfig gives them English, and say what they are only there. A file
+/// whose class doesn't read counts as text: fontconfig listed it, and
+/// loading it warns where it is broken.
+fn symbolic(file: &File) -> bool {
+    match family_class(file) {
+        Ok(class) => class == Some(12),
+        Err(e) => {
+            debug!(file = %file.path, "a font's class is unread: {e}");
+            false
+        }
+    }
+}
+
+/// The high byte of the face's `sFamilyClass`, at byte 30 of every
+/// version of the OS/2 table, or `None` without the table. Only the table
+/// directory and those two bytes are read, rather than the file, which
+/// ttf-parser's `Face` would need whole, and whose `os2::Table` leaves the
+/// field unread.
+fn family_class(file: &File) -> Result<Option<u8>, String> {
+    const OS2: ttf_parser::Tag = ttf_parser::Tag::from_bytes(b"OS/2");
+    const FAMILY_CLASS: u64 = 30;
+    let opened = fs::File::open(&file.path).map_err(|e| e.to_string())?;
+    let mut head = Vec::new();
+    (&opened)
+        .take(DIRECTORY)
+        .read_to_end(&mut head)
+        .map_err(|e| e.to_string())?;
+    let face = ttf_parser::RawFace::parse(&head, file.face()).map_err(|e| e.to_string())?;
+    let Some(os2) = face.table_records.into_iter().find(|r| r.tag == OS2) else {
+        return Ok(None);
+    };
+    if u64::from(os2.length) < FAMILY_CLASS + 2 {
+        return Err("its OS/2 table is too short".into());
+    }
+    let mut class = [0; 2];
+    opened
+        .read_exact_at(&mut class, u64::from(os2.offset) + FAMILY_CLASS)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(class[0]))
 }
 
 fn match_family(family: &str) -> Result<String, String> {
@@ -1265,13 +1370,186 @@ mod tests {
         );
     }
 
+    /// A line of `fc-list`'s listing in the format [`families`] asks for, of
+    /// a face of `family` in `format`, with outlines or not, covering
+    /// `langs`, in file `file`.
+    fn face(family: &str, format: &str, outline: bool, langs: &str, file: &str) -> String {
+        let outline = if outline { "True" } else { "False" };
+        format!("{family}\t{format}\t{outline}\t{langs}\t{file}\t0\n")
+    }
+
+    /// The families for text in `listing`, after the generic names, and
+    /// the others, where no face is symbolic.
+    fn sorted(listing: &str) -> (Vec<String>, Vec<String>) {
+        let Families { text, others } = for_text(listing, |_| false);
+        assert_eq!(text[..GENERIC.len()], GENERIC);
+        (text[GENERIC.len()..].to_vec(), others)
+    }
+
     #[test]
     fn the_list_of_families_leaves_out_bitmap_fonts_and_names_each_once() {
-        let listing = "Inter\tTrueType\nmtx\tPCF\nInter\tCFF\nadwaita Sans\tTrueType\n\tCFF\n";
-        assert_eq!(
-            drawable(listing),
-            ["sans-serif", "serif", "monospace", "adwaita Sans", "Inter"]
-        );
+        let listing = [
+            face("Inter", "TrueType", true, "de|en", "/f/Inter.ttf"),
+            face("mtx", "PCF", false, "en", "/f/mtx.pcf"),
+            face("Inter", "CFF", true, "en|fr", "/f/Inter.otf"),
+            face("adwaita Sans", "TrueType", true, "en", "/f/Adwaita.ttf"),
+            face("", "CFF", true, "en", "/f/blank.otf"),
+            face("Terminus", "TrueType", false, "en|ru", "/f/ter-u12n.otb"),
+        ]
+        .concat();
+        let (text, others) = sorted(&listing);
+        assert_eq!(text, ["adwaita Sans", "Inter"]);
+        // A bitmap font in a format the renderer reads, but no outlines.
+        assert_eq!(others, ["Terminus"]);
+    }
+
+    #[test]
+    fn a_family_none_of_whose_faces_covers_english_is_left_out() {
+        let listing = [
+            // Of a symbol encoding, to which fontconfig gives no languages.
+            face("Wingdings", "TrueType", true, "", "/f/wingding.ttf"),
+            face(
+                "Material Icons",
+                "TrueType",
+                true,
+                "fj|ho|ia",
+                "/f/Material.ttf",
+            ),
+            // Its first face covers no English, its second does.
+            face("Noto Sans", "TrueType", true, "ja", "/f/NotoSansJP.ttf"),
+            face("Noto Sans", "TrueType", true, "en|fr", "/f/NotoSans.ttf"),
+            // Not "en" alone.
+            face("Enish", "CFF", true, "eo|en-gb", "/f/Enish.otf"),
+        ]
+        .concat();
+        let (text, others) = sorted(&listing);
+        assert_eq!(text, ["Noto Sans"]);
+        assert_eq!(others, ["Enish", "Material Icons", "Wingdings"]);
+    }
+
+    #[test]
+    fn a_family_whose_first_face_for_english_is_symbolic_is_left_out() {
+        let listing = [
+            // The first face that counts is the symbolic one.
+            face("Dingbats", "TrueType", false, "en", "/f/dingbats.otb"),
+            face("Dingbats", "CFF", true, "en", "/f/D050000L.otf"),
+            face("Dingbats", "TrueType", true, "en", "/f/Dingbats-Text.ttf"),
+            // Its symbolic face comes after one that isn't.
+            face("Mixed", "TrueType", true, "en", "/f/Mixed-Regular.ttf"),
+            face("Mixed", "TrueType", true, "en", "/f/Mixed-Symbols.ttf"),
+            face("Nimbus Sans", "CFF", true, "en", "/f/NimbusSans.otf"),
+        ]
+        .concat();
+        let symbolic =
+            |file: &File| file.path.ends_with("D050000L.otf") || file.path.contains("Symbols");
+        let Families { text, others } = for_text(&listing, symbolic);
+        assert_eq!(text[GENERIC.len()..], ["Mixed", "Nimbus Sans"]);
+        assert_eq!(others, ["Dingbats"]);
+    }
+
+    /// The start of a font file as far as [`symbolic`] reads it: a face's
+    /// table directory at `at` in its file, with a `head` table and, where
+    /// it has a class, an OS/2 table of it right after, whose offsets count
+    /// from the file's start, as a collection's do.
+    fn table_directory(at: usize, class: Option<u16>) -> Vec<u8> {
+        let tables: u16 = 1 + u16::from(class.is_some());
+        let os2_at = at + 12 + 16 * usize::from(tables);
+        let mut bytes = Vec::new();
+        bytes.extend(0x0001_0000u32.to_be_bytes());
+        bytes.extend(tables.to_be_bytes());
+        bytes.extend([0; 6]);
+        let mut record = |tag: &[u8; 4], offset: usize, length: u32| {
+            bytes.extend(tag);
+            bytes.extend([0; 4]);
+            bytes.extend((offset as u32).to_be_bytes());
+            bytes.extend(length.to_be_bytes());
+        };
+        record(b"head", 0, 54);
+        if class.is_some() {
+            record(b"OS/2", os2_at, 96);
+        }
+        if let Some(class) = class {
+            let mut table = [0; 96];
+            table[30..32].copy_from_slice(&class.to_be_bytes());
+            bytes.extend(table);
+        }
+        bytes
+    }
+
+    #[test]
+    fn a_font_of_os2_class_12_is_symbolic() {
+        let folder = crate::testing::Folder::new("os2-class");
+        let file = |name: &str, bytes: &[u8], index: u32| {
+            let path = folder.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            File {
+                path: path.to_string_lossy().into_owned(),
+                index,
+            }
+        };
+        // IBM's class 12, Symbolic, subclass 3, as URW's Dingbats has it.
+        let dingbats = file("dingbats.otf", &table_directory(0, Some(0x0C03)), 0);
+        assert!(symbolic(&dingbats));
+        // Class 8, Sans Serif.
+        let sans = file("sans.otf", &table_directory(0, Some(0x0800)), 0);
+        assert!(!symbolic(&sans));
+        let bare = file("bare.ttf", &table_directory(0, None), 0);
+        assert!(!symbolic(&bare), "without an OS/2 table");
+        assert!(!symbolic(&file("notes.ttf", b"not a font at all", 0)));
+        let gone = File {
+            path: folder
+                .path()
+                .join("gone.ttf")
+                .to_string_lossy()
+                .into_owned(),
+            index: 0,
+        };
+        assert!(!symbolic(&gone));
+        // A collection of two faces, the second symbolic, by its index.
+        let first = table_directory(20, Some(0x0800));
+        let second = table_directory(20 + first.len(), Some(0x0C03));
+        let mut collection = b"ttcf".to_vec();
+        collection.extend(0x0001_0000u32.to_be_bytes());
+        collection.extend(2u32.to_be_bytes());
+        collection.extend(20u32.to_be_bytes());
+        collection.extend((20 + first.len() as u32).to_be_bytes());
+        collection.extend(first);
+        collection.extend(second);
+        let path = file("pair.ttc", &collection, 0).path;
+        // fontconfig's index carries a variable font's instance above the
+        // face, which the face's own place leaves out.
+        for (index, is) in [(0, false), (1, true), (0x0002_0001, true)] {
+            let face = File {
+                path: path.clone(),
+                index,
+            };
+            assert_eq!(symbolic(&face), is, "face {index:#x}");
+        }
+    }
+
+    /// As the list of fonts finds them: URW's Dingbats and Standard
+    /// Symbols PS left out, and Nimbus Sans, from the same foundry, listed.
+    #[test]
+    fn the_postscript_symbol_fonts_are_symbolic_where_fontconfig_has_them() {
+        if !fontconfig_runs() {
+            return;
+        }
+        for (family, file, is) in [
+            ("D050000L", "D050000L.otf", true),
+            ("Standard Symbols PS", "StandardSymbolsPS.otf", true),
+            ("Nimbus Sans", "NimbusSans-Regular.otf", false),
+        ] {
+            let Ok(named) = name(&pattern(family, 400)) else {
+                continue;
+            };
+            if !named.path.ends_with(file) {
+                eprintln!("skipped: fontconfig has no {file}");
+                continue;
+            }
+            assert_eq!(symbolic(&named), is, "{family}");
+            assert_eq!(families().iter().any(|f| f == family), !is, "{family}");
+            assert_eq!(others().iter().any(|f| f == family), is, "{family}");
+        }
     }
 
     #[test]

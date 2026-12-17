@@ -335,6 +335,10 @@ pub struct Settings {
     swatches: Option<mixer::Swatches>,
     /// How far down each memory part's list is scrolled, in pixels.
     mem_scroll: [f32; 3],
+    /// What the list of fonts keeps while it is open, from its opening, and
+    /// what its keys set last, which may wait for them to rest.
+    font_open: fontlist::Opened,
+    font_keyed: Option<fontlist::Keyed>,
     /// While the list of fonts is open, how far it is scrolled, and the
     /// family's row that opened it, by its path.
     font_list: Option<f32>,
@@ -482,6 +486,11 @@ impl Settings {
         let mut changed = std::mem::replace(&mut self.described, described) != described;
         let hit = at.and_then(|_| self.hit(local, size, changes));
         changed |= std::mem::replace(&mut self.hovered, hit) != hit;
+        // The pointer moves the list of fonts' highlight, which the keys
+        // move on from, and which stays where the pointer leaves the lines.
+        if let Some(Hit::FontItem(i)) = hit {
+            changed |= self.font_open.line.replace(i) != Some(i);
+        }
         // A graph lights the column under the pointer, another as it moves.
         changed |= matches!(hit, Some(Hit::Plot(_)));
         // A slider held keeps its own, wherever the drag goes.

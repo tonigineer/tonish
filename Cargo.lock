@@ -1948,6 +1948,7 @@ dependencies = [
  "serde_path_to_error",
  "tracing",
  "tracing-subscriber",
+ "ttf-parser",
  "zbus",
  "zune-jpeg",
 ]

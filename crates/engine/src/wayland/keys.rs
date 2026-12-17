@@ -29,6 +29,8 @@ const RIGHT: u32 = 106;
 const UP: u32 = 103;
 const DOWN: u32 = 108;
 const END: u32 = 107;
+const PAGE_UP: u32 = 104;
+const PAGE_DOWN: u32 = 109;
 const DELETE: u32 = 111;
 
 /// xkb's keycodes are the evdev codes plus 8, as X's were.
@@ -57,6 +59,10 @@ const KEYSYMS: &[(u32, Key)] = &[
     (0xff95, Key::Home),
     (0xff57, Key::End),
     (0xff9c, Key::End),
+    (0xff55, Key::PageUp),
+    (0xff9a, Key::PageUp),
+    (0xff56, Key::PageDown),
+    (0xff9b, Key::PageDown),
 ];
 
 /// The keysyms that move through a list with Control held, as Emacs and
@@ -89,6 +95,8 @@ pub(super) fn raw(code: u32) -> Option<Key> {
         UP => Key::Up,
         DOWN => Key::Down,
         END => Key::End,
+        PAGE_UP => Key::PageUp,
+        PAGE_DOWN => Key::PageDown,
         DELETE => Key::Delete,
         _ => return None,
     })
@@ -297,6 +305,8 @@ mod tests {
         assert_eq!(raw(UP), Some(Key::Up));
         assert_eq!(raw(DOWN), Some(Key::Down));
         assert_eq!(raw(TAB), Some(Key::Tab));
+        assert_eq!(raw(PAGE_UP), Some(Key::PageUp));
+        assert_eq!(raw(PAGE_DOWN), Some(Key::PageDown));
     }
 
     #[test]
@@ -336,11 +346,21 @@ mod tests {
         assert!(m.known());
     }
 
-    /// The keys f, n and p alone, in xkb's text form, which needs none of
-    /// xkeyboard-config's files. Each key's code is its evdev code plus 8.
+    /// The keys f, n and p, Page Up and Page Down, and the keypad's 9 and 3
+    /// as they are with Num Lock off, in xkb's text form, which needs none
+    /// of xkeyboard-config's files. Each key's code is its evdev code plus
+    /// 8.
     const LETTERS: &str = r#"xkb_keymap {
-        xkb_keycodes { minimum = 8; maximum = 255; <AD10> = 33; <AC04> = 41; <AB06> = 57; };
+        xkb_keycodes {
+            minimum = 8; maximum = 255;
+            <AD10> = 33; <AC04> = 41; <AB06> = 57;
+            <PGUP> = 112; <PGDN> = 117; <KP9> = 81; <KP3> = 89;
+        };
         xkb_types {
+            type "ONE_LEVEL" {
+                modifiers = none;
+                level_name[Level1] = "Any";
+            };
             type "ALPHABETIC" {
                 modifiers = Shift + Lock;
                 map[Shift] = Level2;
@@ -354,12 +374,20 @@ mod tests {
             key <AD10> { type = "ALPHABETIC", [ p, P ] };
             key <AC04> { type = "ALPHABETIC", [ f, F ] };
             key <AB06> { type = "ALPHABETIC", [ n, N ] };
+            key <PGUP> { [ Prior ] };
+            key <PGDN> { [ Next ] };
+            key <KP9> { [ KP_Prior ] };
+            key <KP3> { [ KP_Next ] };
         };
     };"#;
 
     const KEY_P: u32 = 25;
     const KEY_F: u32 = 33;
     const KEY_N: u32 = 49;
+    const KEY_KP9: u32 = 73;
+    const KEY_KP3: u32 = 81;
+    const KEY_PAGEUP: u32 = 104;
+    const KEY_PAGEDOWN: u32 = 109;
 
     /// The masks of xkb's real modifiers, whose places every keymap shares.
     const SHIFT: u32 = 1 << 0;
@@ -408,6 +436,22 @@ mod tests {
         keymap.modifiers(CONTROL | SHIFT, 0, 0, 0);
         assert_eq!(keymap.press(KEY_N), [Key::Down]);
         assert_eq!(keymap.press(KEY_P), [Key::Up]);
+    }
+
+    /// The keypad's too, its 9 and 3 as they are with Num Lock off, and
+    /// with Control held as without.
+    #[test]
+    fn page_up_and_page_down_are_keys_of_their_own() {
+        let Some(mut keymap) = letters("page-up-down") else {
+            return;
+        };
+        for modifiers in [0, CONTROL] {
+            keymap.modifiers(modifiers, 0, 0, 0);
+            assert_eq!(keymap.press(KEY_PAGEUP), [Key::PageUp]);
+            assert_eq!(keymap.press(KEY_PAGEDOWN), [Key::PageDown]);
+            assert_eq!(keymap.press(KEY_KP9), [Key::PageUp]);
+            assert_eq!(keymap.press(KEY_KP3), [Key::PageDown]);
+        }
     }
 
     /// With Shift or Caps Lock, so that neither changes what the app is
