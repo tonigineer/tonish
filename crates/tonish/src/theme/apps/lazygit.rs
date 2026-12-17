@@ -14,6 +14,7 @@ pub(super) const APP: Target = Target {
     put,
     take_back,
     reload: None,
+    reads_itself: None,
 };
 
 const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/lazygit/theme.yml");

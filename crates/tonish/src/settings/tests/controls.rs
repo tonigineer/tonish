@@ -1,5 +1,7 @@
 //! The controls on the rows, and what a press on each sets.
 
+use renderer::Rgba;
+
 use super::*;
 use crate::config::{BadgeCorner, BadgeStyle, HoverForm, HoverStyle, MeterStyle};
 use crate::icons::sets::IconSet;
@@ -543,6 +545,30 @@ fn a_corner_before_the_radius_rounds_or_squares_it_and_the_slider_sets_the_round
     config.bar.radius = [0.0; 4];
     press(&mut s, end, &config);
     assert_eq!(s.release(&config), corners([40.0; 4]));
+}
+
+/// Bar stands for the scheme's surface, as a frame or corners in its
+/// colour take it, though no scheme's surface is its colour; every other
+/// swatch shows its own.
+#[test]
+fn the_corners_bar_swatch_shows_the_scheme_s_surface() {
+    let mut config = Config::default();
+    config.corners.radius = 10.0;
+    let mut s = Settings::default();
+    let p = show_with(&mut s, size(), "corners.color", &config);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let Control::Colors(colors) = p.row.control else {
+        panic!("the corners' colour is no row of swatches");
+    };
+    let shows = |name: &str, color: Rgba| {
+        let i = (colors.iter().position(|(n, _)| *n == name)).unwrap_or_else(|| panic!("{name}"));
+        let (_, r) = swatch(&p, i, colors.len());
+        (scene.shapes.iter()).any(|s| s.color() == color && inside(s.bounds(), r))
+    };
+    let surface = Theme::builtin().surface;
+    assert_eq!(surface, Rgba::from_hex(0x1c1c21, 1.0), "Tonish's");
+    assert!(shows("Bar", surface), "Bar");
+    assert!(shows("Black", Rgba::from_hex(0x000000, 1.0)), "Black");
 }
 
 #[test]

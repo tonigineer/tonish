@@ -1115,6 +1115,20 @@ pub(crate) fn reload() -> Result<(), String> {
     }
 }
 
+/// Whether Hyprland reads its config again by itself where a file of it
+/// changed, as its config watcher does for every file it read unless
+/// `misc:disable_autoreload` is set (`CConfigWatcher` since 0.47, the same
+/// for a Lua config in 0.57). False where it can't be asked, or doesn't
+/// know the option: a reload asked then reads the config twice at worst,
+/// where none would leave the colours as they were. It waits for
+/// Hyprland's answer, so it is for a thread of its own.
+pub(crate) fn autoreloads() -> bool {
+    matches!(
+        options(&["misc:disable_autoreload"]).as_deref(),
+        Ok([Some(off)]) if off.same(Value::Bool(false))
+    )
+}
+
 /// On a thread, as Hyprland answers once it has switched, which a frame
 /// should not wait for. `what` names it for the log.
 fn dispatch(what: &'static str, lua: String, classic: String) {
@@ -1799,6 +1813,24 @@ mod tests {
         assert_eq!(hyprland.asked(), ["reload"]);
         hyprland.refuse("reload");
         assert_eq!(reload(), Err("error: reload can't be set".into()));
+    }
+
+    /// A classic config's bool comes as an int. Where Hyprland can't be
+    /// asked, or doesn't know the option, tonish asks for the reload.
+    #[test]
+    fn hyprland_reloads_by_itself_only_where_its_autoreload_is_on() {
+        assert!(!autoreloads(), "without Hyprland");
+        let hyprland = Answering::new(false, &[]);
+        assert!(!autoreloads(), "without the option");
+        for (disabled, on) in [
+            (Value::Bool(false), true),
+            (Value::Int(0), true),
+            (Value::Bool(true), false),
+            (Value::Int(1), false),
+        ] {
+            hyprland.set("misc:disable_autoreload", disabled);
+            assert_eq!(autoreloads(), on, "{disabled:?}");
+        }
     }
 
     /// In one request, its form the one found to work, which is asked first

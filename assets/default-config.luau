@@ -84,13 +84,14 @@ local settings: Settings = {
 
     -- The colours of the bar, the panels and the frame.
     theme = {
-        -- "Tonish", tonish's own, one it brings: "Ayu", "Catppuccin",
-        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Nord",
-        -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
-        -- by its file's name, from ~/.config/noctalia/palettes or
-        -- ~/.cache/noctalia/community-palettes. The settings' Appearance
-        -- area shows them all, under Colours & Text. A name there is none
-        -- of gives tonish's own.
+        -- "Tonish", tonish's own, which has GTA VI's colours, or one it
+        -- brings: "Ayu", "Catppuccin", "Dracula", "Eldritch", "Gruvbox",
+        -- "Kanagawa", "Nord", "Rosé Pine" or "Tokyo Night". Or a palette of
+        -- yours in Noctalia's format, by its file's name, from
+        -- ~/.config/tonish/palettes, or "skwd-wall", the colours skwd-wall
+        -- makes from your wallpaper. The settings' Appearance area shows
+        -- them all, under Colours & Text. A name there is none of gives
+        -- tonish's own.
         scheme = "Tonish",
 
         -- Mode.Light or Mode.Dark, or Mode.Auto, as your desktop prefers

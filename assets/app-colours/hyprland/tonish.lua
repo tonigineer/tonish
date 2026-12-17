@@ -1,5 +1,5 @@
 -- Hyprland's colours in tonish's colour scheme, which tonish writes at every
--- change of it and asks Hyprland to reload. For your own config:
+-- change of it, and which Hyprland reads again at once. For your own config:
 --   require("tonish").palette   every role of the scheme as bare hex, such
 --                               as "98a0b3", by its name below;
 --   require("tonish").mode      the side tonish shows, "light" or "dark";

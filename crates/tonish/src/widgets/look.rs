@@ -254,12 +254,26 @@ mod tests {
 
     /// As [`on_bar`], its panel, where it has one.
     fn on_card(name: &str, config: &Config) -> Option<(Scene, Vec<Drawn>)> {
+        on_card_in(name, config, &Theme::builtin())
+    }
+
+    /// As [`on_card`], in `theme`.
+    fn on_card_in(name: &str, config: &Config, theme: &Theme) -> Option<(Scene, Vec<Drawn>)> {
         let (c, own) = (made(name, config), Own::of(name, config));
         let w = c.widget()?;
         let (width, height) = w.panel_size();
         let rect = [Point::new(0.0, 0.0), Point::new(width, height)];
         Some(with_pen(|pen| {
             pen.fonts.choose(&config.font);
+            let pen = &mut Pen {
+                fonts: &mut *pen.fonts,
+                theme,
+                scale: pen.scale,
+                now: pen.now,
+                controls: pen.controls,
+                icons: pen.icons.clone(),
+                shadow: pen.shadow,
+            };
             let mut scene = Scene::new();
             let draw = |pen: &mut Pen| w.draw_panel(&mut scene, rect, 1.0, None, pen);
             let ((), icons) = drawn(|| own.on_card(pen, draw));
@@ -349,17 +363,22 @@ mod tests {
     /// Each accent on its panel in its colour, as faint as before; but the
     /// text in the text's colour, which tells the figures from their marks.
     /// The OS's marks take the distribution's colour in the accent's place.
+    /// Drawn in Nord, whose accent is none of its other colours: Tonish's
+    /// is its good colour too, which the power saver's mark takes.
     #[test]
     fn its_colour_stands_in_for_the_accent_on_its_panel() {
         let red = Rgba::from_hex(0xff0000, 1.0);
-        let t = Theme::builtin();
+        let t = crate::theme::schemes::named("Nord").dark.theme;
+        let others = [t.secondary, t.alert, t.good, t.bad, t.on_surface];
+        assert!(!others.contains(&t.primary), "{t:?}");
         let own = looking(r##"{ color = "#ff0000" }"##, "");
         let mut shown = 0;
         for name in widgets() {
-            let Some(before) = on_card(name, &shipped()) else {
+            let Some(before) = on_card_in(name, &shipped(), &t) else {
                 continue;
             };
-            let (before, after) = (colors(&before), colors(&on_card(name, &own).unwrap()));
+            let after = on_card_in(name, &own, &t).unwrap();
+            let (before, after) = (colors(&before), colors(&after));
             assert_eq!(before.len(), after.len(), "{name}");
             for (b, a) in before.iter().zip(&after) {
                 if rgb(*b) == rgb(t.primary) || (name == "os" && rgb(*a) == rgb(red)) {

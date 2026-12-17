@@ -712,7 +712,7 @@ mod tests {
                 (format!("{} light", s.name), expand(&s.light, false)),
             ]
         };
-        schemes::read_in(&[]).iter().flat_map(sides).collect()
+        schemes::read_in(&[], None).iter().flat_map(sides).collect()
     }
 
     fn get(r: &Roles, name: &str) -> Rgba {
@@ -767,7 +767,10 @@ mod tests {
         let scheme = schemes::named(TONISH);
         let mut side = if dark { scheme.dark } else { scheme.light };
         let rgb = |h: u32| Rgba::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8, 1.0);
-        side.terminal.normal = normal.map(|h| Some(rgb(h)));
+        side.terminal = schemes::Terminal {
+            normal: normal.map(|h| Some(rgb(h))),
+            ..schemes::Terminal::default()
+        };
         side
     }
 
@@ -792,19 +795,15 @@ mod tests {
         }
     }
 
-    /// Its six colours at their hues, each readable against the
-    /// terminal's background, with black and white its dimmer surface and
-    /// text.
+    /// Tonish's sides with their terminal colours left out: its six
+    /// colours at their hues, each readable against the terminal's
+    /// background, with black and white its dimmer surface and text.
     #[test]
-    fn the_own_scheme_gets_eight_readable_terminal_colours() {
+    fn a_side_without_terminal_colours_gets_eight_readable_ones() {
         let scheme = schemes::named(TONISH);
-        for (dark, side) in [(true, &scheme.dark), (false, &scheme.light)] {
-            assert_eq!(
-                side.terminal,
-                schemes::Terminal::default(),
-                "none of its own"
-            );
-            let r = expand(side, dark);
+        for (dark, mut side) in [(true, scheme.dark), (false, scheme.light)] {
+            side.terminal = schemes::Terminal::default();
+            let r = expand(&side, dark);
             let behind = get(&r, "terminal_background");
             assert_eq!(behind, side.keys.surface);
             assert_eq!(get(&r, "terminal_foreground"), side.keys.on_surface);
@@ -825,8 +824,8 @@ mod tests {
         }
     }
 
-    /// gta-vi's dark side, the user's palette: every terminal colour it
-    /// names comes out as it is.
+    /// Part of Tonish's dark side, GTA VI's, as a palette file: every
+    /// terminal colour it names comes out as it is.
     #[test]
     fn a_file_s_own_terminal_colours_are_kept() {
         let file = json!({
@@ -989,7 +988,7 @@ mod tests {
     /// the same meaning takes as it is.
     #[test]
     fn the_palette_s_own_colours_pass_through_unchanged() {
-        let mut sides: Vec<_> = (schemes::read_in(&[]).into_iter())
+        let mut sides: Vec<_> = (schemes::read_in(&[], None).into_iter())
             .flat_map(|s| [(s.dark, false), (s.light, true)])
             .collect();
         sides.push((faint_terminal(), true));
