@@ -20,6 +20,9 @@ pub struct Screen {
     pub corners: config::Corners,
 }
 
+/// A monitor's edges, in CSS's order, which Hyprland's gaps come in too.
+const EDGES: [Anchor; 4] = [Anchor::Top, Anchor::Right, Anchor::Bottom, Anchor::Left];
+
 /// What one of a monitor's surfaces shows.
 #[derive(Clone, Copy)]
 pub enum Piece<'a> {
@@ -74,6 +77,22 @@ impl Screen {
         }
     }
 
+    /// The bar: the first panel along an edge, as the frame takes it, and
+    /// the one panel that thins.
+    pub fn bar(&self) -> Option<&Panel> {
+        self.panels.iter().find(|p| p.along_edge())
+    }
+
+    pub fn bar_mut(&mut self) -> Option<&mut Panel> {
+        self.panels.iter_mut().find(|p| p.along_edge())
+    }
+
+    /// The surface of [`Screen::bar`].
+    pub fn bar_surface(&self, screen: (f32, f32)) -> Option<SurfaceId> {
+        let index = self.panels.iter().position(Panel::along_edge)?;
+        self.panel_surface(screen, index)
+    }
+
     /// The panel that is surface `surface`, if it is one.
     pub fn panel(&self, screen: (f32, f32), surface: SurfaceId) -> Option<&Panel> {
         match self.pieces(screen).get(surface.0).copied() {
@@ -103,6 +122,30 @@ impl Screen {
         Some(frame::Layout::new(screen, f, &self.panels))
     }
 
+    /// The room kept for windows along each edge, in tonish's pixels, in
+    /// CSS's order (top, right, bottom, left), with the bar at its own
+    /// depth, as it keeps it unless it has thinned to its strip.
+    pub fn room(&self) -> [f32; 4] {
+        EDGES.map(|edge| self.kept(edge, true))
+    }
+
+    /// The room the panels along `edge` keep for windows there, and the
+    /// frame, in tonish's pixels: with the bar `shown`, as at its own depth
+    /// rather than the room it keeps now. Without a frame, each panel keeps
+    /// its own, which the compositor stacks.
+    fn kept(&self, edge: Anchor, shown: bool) -> f32 {
+        let inside: f32 = (self.panels.iter())
+            .filter(|p| p.anchor == edge && p.along_edge())
+            .map(|p| {
+                let depth = if shown { p.own_depth() } else { p.room_depth() };
+                p.inset() + p.gap + depth
+            })
+            .sum();
+        // At least the frame and its line, which a panel without a gap
+        // covers.
+        (self.frame.as_ref()).map_or(inside, |f| f.inner_edge().max(inside))
+    }
+
     /// In the order the engine makes their surfaces, which is also the
     /// order they stack in: the frame first, under the panels. The shell's
     /// own surfaces, such as the figures in the corner, come after these.
@@ -111,15 +154,9 @@ impl Screen {
             .map(|l| l.tiles.into_iter().map(Piece::Tile).collect())
             .unwrap_or_default();
         pieces.extend(self.panels.iter().map(Piece::Panel));
-        if let Some(f) = &self.frame {
-            for edge in [Anchor::Top, Anchor::Right, Anchor::Bottom, Anchor::Left] {
-                let inside: f32 = (self.panels.iter())
-                    .filter(|p| p.anchor == edge && p.along_edge())
-                    .map(|p| p.inset() + p.gap + p.depth())
-                    .sum();
-                // At least the frame and its line, which a panel without a
-                // gap covers.
-                let room = f.inner_edge().max(inside);
+        if self.frame.is_some() {
+            for edge in EDGES {
+                let room = self.kept(edge, false);
                 if room > 0.0 {
                     pieces.push(Piece::Room(edge, room));
                 }

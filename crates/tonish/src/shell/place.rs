@@ -506,7 +506,7 @@ impl Shell {
     /// the widget is on the bar, in place of any card open now. Where it
     /// cannot hang, or the widget has no panel, the card open now stays.
     pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
-        if self.without_panel(at.output, at.surface, name) {
+        if self.without_panel(at.output, at.surface, name) || self.wait_for_bar(name, size, at) {
             return;
         }
         if name == power::NAME {

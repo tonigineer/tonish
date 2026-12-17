@@ -79,6 +79,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             gap: 0.0,
             radius: [0.0; 4],
             inverse_radius: 0.0,
+            hide: Hide::Never,
         },
         panel: Panels {
             radius: [14.0; 4],
@@ -1022,6 +1023,7 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("hud").unwrap()), ["show"]);
     let bar = [
         "gap",
+        "hide",
         "inverse_radius",
         "length",
         "orientation",
@@ -1054,6 +1056,10 @@ fn the_types_name_every_setting_and_constant() {
     named(&shipped);
     for (constant, value) in ORIENTATION {
         assert!(TYPES.contains(&format!("{constant}: Orientation")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in HIDE {
+        assert!(TYPES.contains(&format!("{constant}: Hide")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in LOOK {
@@ -1202,6 +1208,18 @@ fn every_look_has_a_constant() {
         let look = settings(&text).unwrap().controls.slider;
         assert_eq!(look.value(), value);
     }
+}
+
+#[test]
+fn every_hide_has_a_constant() {
+    let hides = [Hide::Never, Hide::Maximised];
+    assert_eq!(HIDE.len(), hides.len());
+    for ((constant, _), hide) in HIDE.into_iter().zip(hides) {
+        let text = format!("return {{ bar = {{ hide = Hide.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().bar.hide, hide);
+    }
+    let err = settings("return { bar = { hide = \"always\" } }").unwrap_err();
+    assert!(err.contains("bar.hide"), "{err}");
 }
 
 #[test]

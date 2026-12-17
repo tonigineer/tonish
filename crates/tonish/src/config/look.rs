@@ -530,6 +530,21 @@ pub struct Bar {
     /// 0 leaves out the concave corners.
     #[serde(deserialize_with = "inverse_radius")]
     pub inverse_radius: f32,
+    pub hide: Hide,
+}
+
+/// When the bar thins to its strip by itself, keeping only the strip's
+/// room for windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hide {
+    /// It stays as it is, until `tonish msg bar hide` asks.
+    #[default]
+    Never,
+    /// While its monitor shows a tiled window that fills it on Hyprland,
+    /// as [`Desktop::maximised`](crate::hyprland::Desktop::maximised)
+    /// tells it.
+    Maximised,
 }
 
 /// What every panel that opens from the bar has in common. A panel always

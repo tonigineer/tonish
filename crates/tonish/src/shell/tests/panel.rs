@@ -3,7 +3,7 @@ use engine::Layer;
 use super::*;
 use crate::config::Paint;
 use crate::hang::Edges;
-use crate::panel::{Anchor, Component, Orientation, Panel};
+use crate::panel::{Anchor, Component, Orientation, Panel, Thinning};
 use crate::testing::with_pen;
 
 /// The bar the settings `bar = { ... }` give a monitor 1920 wide.
@@ -317,6 +317,7 @@ fn a_panel_in_the_middle_fits_its_components() {
         capsuled: vec![false, false],
         looks: Vec::new(),
         frame: None,
+        thinning: Thinning::default(),
     };
     let spec = panel.surface((1920.0, 1080.0));
     // 84 is 8 + 32 + 4 + 32 + 8: both ends, two spacers and the gap between them.

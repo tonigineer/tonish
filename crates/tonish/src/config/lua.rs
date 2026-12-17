@@ -128,6 +128,9 @@ pub(super) const TURN: [(&str, &str); 4] = [
     ("Left", "left"),
 ];
 
+/// The global `Hide`, as [`ORIENTATION`] is `Orientation`, for [`Hide`].
+pub(super) const HIDE: [(&str, &str); 2] = [("Never", "never"), ("Maximised", "maximised")];
+
 /// The global `Quality`, as [`ORIENTATION`] is `Orientation`, for
 /// [`Quality`].
 pub(super) const QUALITY: [(&str, &str); 6] = [
@@ -419,6 +422,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     lua.globals().set("monitor", m)?;
     lua.globals().set("profile", profile)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
+    constants(&lua, "Hide", &HIDE)?;
     constants(&lua, "Look", &LOOK)?;
     // `Shell` among them for a widget's look, which takes the shell's set,
     // style or form for it, and which `icons.set`, `icons.style` and

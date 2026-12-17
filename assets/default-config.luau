@@ -250,6 +250,17 @@ local settings: Settings = {
         -- pixels.
         gap = 0,
 
+        -- Hide.Maximised thins the bar to a strip over a tiled window that
+        -- fills the screen on Hyprland, up to its gaps: a lone window, a
+        -- column as wide as the screen, or one you maximise. A floating
+        -- window never does. The bar keeps only the strip's room, so the
+        -- window takes the rest. Rest the pointer on the strip, or click it,
+        -- and the bar comes out over the window; it thins again once the
+        -- pointer has left it. Hide.Never keeps the bar as it is. Only
+        -- Hyprland says where windows are; `tonish msg bar hide`, `reveal`
+        -- and `toggle` thin it and bring it back on any compositor.
+        hide = Hide.Never,
+
         -- How round the bar's corners are inside its line, in pixels, up to
         -- half its thickness; the line round them is rounder by the border.
         -- One number, such as radius = 12, rounds every corner alike. A

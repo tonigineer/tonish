@@ -8,6 +8,7 @@ mod cards;
 mod colours;
 mod draw;
 mod gamemode;
+mod hide;
 mod hold;
 mod hover;
 mod indicator;
@@ -140,6 +141,9 @@ pub struct Shell {
     /// The layout widget's tab on each monitor, from when columns go out of
     /// view there until it has gone back into the bar.
     tabs: HashMap<OutputId, Tab>,
+    /// The bar's hiding on each monitor, from when it is first asked to
+    /// hide until it is shown and still again.
+    hiding: HashMap<OutputId, hide::Hiding>,
     /// The output's and the input's volumes as last seen, which tell a
     /// change of either apart.
     levels: Levels,
@@ -366,6 +370,7 @@ impl Shell {
             announced: None,
             layouts: HashMap::new(),
             tabs: HashMap::new(),
+            hiding: HashMap::new(),
             levels: Levels::default(),
             indicator: None,
             edge: None,

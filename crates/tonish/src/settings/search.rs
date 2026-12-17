@@ -39,10 +39,17 @@ pub(super) fn place(area: &Area, part: &Part) -> String {
 }
 
 /// Whether `row`, in `group` at `place`, is found by `words`, in lower
-/// case: by where it is, by its group, by its label, or by its name in the
-/// settings file.
+/// case with hyphens as spaces: by where it is, by its group, by its label,
+/// or by its name in the settings file. A hyphen in them reads as a space
+/// and as nothing, since a word such as Auto-hide is written open and
+/// closed too, so that "auto hide", "autohide" and "auto-hide" all find it.
 fn matches(words: &str, place: &str, group: &Group, row: &Row) -> bool {
-    let has = |text: &str| text.to_lowercase().contains(words);
+    let has = |text: &str| {
+        let text = text.to_lowercase();
+        let open = || text.replace('-', " ").contains(words);
+        let closed = || text.replace('-', "").contains(words);
+        text.contains(words) || (text.contains('-') && (open() || closed()))
+    };
     row.found() && (has(place) || has(group.title) || has(row.label) || has(row.path))
 }
 
@@ -55,7 +62,7 @@ impl Settings {
     /// The groups with a row the search finds, each titled by where it is,
     /// with those of its rows that match and apply.
     pub(super) fn found(&self) -> Vec<Shown> {
-        let words = self.query.trim().to_lowercase();
+        let words = self.query.trim().to_lowercase().replace('-', " ");
         let mut found = Vec::new();
         for area in &AREAS {
             for part in area.parts {

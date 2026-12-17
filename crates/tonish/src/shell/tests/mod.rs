@@ -7,6 +7,7 @@ mod cards;
 mod carrying;
 mod frame;
 mod gamemode;
+mod hide;
 mod indicator;
 mod launcher;
 mod layout;
@@ -513,6 +514,7 @@ fn hyprland(focused: &str, fullscreen: &[&str]) {
         special: None,
         fullscreen: fullscreen.contains(&name),
         app_fullscreen: fullscreen.contains(&name),
+        reserved: [0.0; 4],
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,

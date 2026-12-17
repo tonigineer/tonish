@@ -12,7 +12,7 @@ use super::panel::Target;
 use super::*;
 use crate::config::{Config, WorkspacesSettings};
 use crate::hyprland::{Answering, Client, Monitor, Workspace};
-use crate::testing::until;
+use crate::testing::{until, with_pen};
 
 /// DP-1, which has the focus, showing workspace `shown` of its 4, 7 and 9,
 /// and DP-3 showing 2 of its 1 and 2, all listed by id rather than by
@@ -28,6 +28,7 @@ fn desktop(shown: i64, over: Option<&str>) -> Desktop {
         special: (over == Some(name)).then(|| "special:scratchpad".into()),
         fullscreen: false,
         app_fullscreen: false,
+        reserved: [0.0; 4],
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,
@@ -69,6 +70,7 @@ fn desktop(shown: i64, over: Option<&str>) -> Desktop {
             focus: 0,
         }],
         specials: vec!["special:notes".into()],
+        ..Desktop::default()
     }
 }
 
@@ -144,6 +146,55 @@ fn a_bar_shows_its_monitor_s_workspaces_or_every_monitor_s_in_their_order() {
     assert_eq!(shown(&widget("HDMI-A-1", own)), "4 [7] 9 scratchpad");
     let all = |s: &mut WorkspacesSettings| s.monitors = "all".into();
     assert_eq!(shown(&widget("DP-3", all)), "4 [7] 9 1 2 scratchpad");
+}
+
+/// On DP-1 showing 7 of its 4, 7 and 9, with a window on 9 asking for
+/// attention, and on DP-3's bar, where none of DP-1's is in view and each
+/// is fainter: a dot where each workspace's mark lies, the one in view in
+/// the accent and larger, and none for the special workspace.
+#[test]
+fn the_strip_has_a_dot_for_each_workspace_in_the_accent_for_the_one_in_view() {
+    let mut d = desktop(7, None);
+    let urgent = Client {
+        address: "9".into(),
+        workspace: 9,
+        urgent: true,
+        ..d.clients[0].clone()
+    };
+    d.clients.push(urgent);
+    hyprland::stand_in(d);
+    let dots = |monitor: &str| {
+        let w = widget(monitor, |s| s.monitors = "all".into());
+        let mut scene = Scene::new();
+        let theme = with_pen(|pen| {
+            w.draw_strip(&mut scene, Point::new(500.0, 4.0), 1.0, pen);
+            pen.theme.clone()
+        });
+        let dots: Vec<(f32, f32, Rgba)> = (scene.shapes.iter())
+            .map(|s| {
+                let [p0, p1] = s.bounds();
+                assert_eq!((p0.y + p1.y) / 2.0, 4.0);
+                ((p0.x + p1.x) / 2.0 - 500.0, (p1.x - p0.x) / 2.0, s.color())
+            })
+            .collect();
+        let at: Vec<f32> = [4, 7, 9, 1, 2].map(|id| on_workspace(&w, id)).to_vec();
+        (dots, at, theme)
+    };
+    let (on_dp1, at, theme) = dots("DP-1");
+    let faint = theme.on_surface.alpha(0.42);
+    let orange = Rgba::from_hex(ORANGE, 1.0);
+    let want = [
+        (at[0], 1.5, faint),
+        (at[1], 2.0, theme.primary),
+        (at[2], 1.5, orange),
+        (at[3], 1.5, theme.on_surface.alpha(0.42 * 0.4)),
+        (at[4], 1.5, theme.on_surface.alpha(0.42 * 0.4)),
+    ];
+    assert_eq!(on_dp1, want);
+    let (on_dp3, at, theme) = dots("DP-3");
+    assert_eq!(on_dp3.len(), 5);
+    assert_eq!(on_dp3[1], (at[1], 1.5, theme.on_surface.alpha(0.42 * 0.4)));
+    assert_eq!(on_dp3[4], (at[4], 2.0, theme.primary));
 }
 
 /// One with a window or that shows is on the bar, in brackets while it
