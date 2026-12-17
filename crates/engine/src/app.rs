@@ -152,6 +152,9 @@ pub enum Key {
     Down,
     Home,
     End,
+    /// What moves a list by the rows it shows at once.
+    PageUp,
+    PageDown,
     Char(char),
     /// Control held with a letter, in lower case whatever Shift says, which
     /// types no character. Only with a keymap, and never with n or p, which
