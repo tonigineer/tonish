@@ -118,12 +118,27 @@ impl Changes {
         self.0.retain(|k, _| !inside(k, path));
     }
 
-    /// Its settings set by their old names under their new ones, so that
-    /// the row of each finds it, and the next write leaves the old name
-    /// out. A value the old name can't have stays as it is, for the
+    /// Its settings set by their old names under their new ones, and those
+    /// of the [`RENAMED_SECTIONS`](crate::config::RENAMED_SECTIONS) under
+    /// their sections' new names, so that the row of each finds it, and the
+    /// next write leaves the old name out. Where it sets both, the new name
+    /// wins. A value the old name can't have stays as it is, for the
     /// settings to name as wrong.
     fn rename(&mut self) {
         use crate::config::Moved;
+        for &(old, new) in crate::config::RENAMED_SECTIONS {
+            let moved: Vec<String> = (self.0.keys())
+                .filter(|k| inside(k, old))
+                .cloned()
+                .collect();
+            for path in moved {
+                let Some(value) = self.0.remove(&path) else {
+                    continue;
+                };
+                let to = format!("{new}{}", &path[old.len()..]);
+                self.0.entry(to).or_insert(value);
+            }
+        }
         for r in crate::config::RENAMED {
             let Some(value) = self.0.get(r.old) else {
                 continue;
@@ -485,6 +500,43 @@ mod tests {
         assert!(wrong.sets("hover.layout") && !wrong.sets("hover.form"));
     }
 
+    /// The NZXT modes' presets by the power modes' names, and the game
+    /// mode's NZXT mode by a power mode's, as the user's own file has them:
+    /// the next write holds the new names alone, and of two settings that
+    /// land on one path, the one set by the new name wins.
+    #[test]
+    fn old_preset_sections_are_written_under_the_new_names() {
+        let text = r#"return {
+            nzxt = {
+                power_saver = { fan = { source = "cpu" } },
+                balanced = { pump = { source = "cpu" }, fan = { source = "cpu" } },
+                normal = { fan = { source = "liquid" } },
+                performance = { screen = { brightness = 90 } },
+            },
+            gamemode = { nzxt = "performance" },
+        }"#;
+        let c = Changes::parse(text).unwrap();
+        let text = |t: &str| Some(Value::Text(t.into()));
+        for (path, value) in [
+            ("nzxt.quiet.fan.source", text("cpu")),
+            ("nzxt.normal.pump.source", text("cpu")),
+            ("nzxt.normal.fan.source", text("liquid")),
+            ("nzxt.full.screen.brightness", Some(Value::Number(90.0))),
+            ("gamemode.nzxt", text("full")),
+        ] {
+            assert_eq!(c.0.get(path).cloned(), value, "{path}");
+        }
+        for old in ["nzxt.power_saver", "nzxt.balanced", "nzxt.performance"] {
+            assert!(!c.sets(old), "{old}");
+        }
+        let written = c.luau();
+        for old in ["power_saver", "balanced", "performance"] {
+            assert!(!written.contains(old), "{written}");
+        }
+        let kept = Changes::parse(r#"return { gamemode = { nzxt = "quiet" } }"#).unwrap();
+        assert_eq!(kept.0.get("gamemode.nzxt").cloned(), text("quiet"));
+    }
+
     /// Into a widget's look, under another section too, as the tray's old
     /// `look` goes to its `app_icons`; or kept under its old name for a
     /// value it still takes, as the OS's colour keeps the distribution's.
@@ -618,7 +670,7 @@ mod tests {
     fn points_are_written_as_a_luau_table_of_pairs() {
         let mut c = Changes::default();
         let curve = vec![(20.0, 40.0), (35.0, 62.5), (59.0, 100.0)];
-        c.set("nzxt.balanced.pump.liquid", Value::Points(curve));
+        c.set("nzxt.normal.pump.liquid", Value::Points(curve));
         let text = c.luau();
         let table = "liquid = { { 20, 40 }, { 35, 62.5 }, { 59, 100 } },";
         assert!(text.contains(table), "{text}");

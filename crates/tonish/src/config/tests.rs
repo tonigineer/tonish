@@ -461,6 +461,11 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         powermode: PowerModeSettings {
             capsule: false,
             look: look.clone(),
+            nzxt: PowerModeNzxt {
+                power_saver: NzxtMode::Quiet,
+                balanced: NzxtMode::Normal,
+                performance: NzxtMode::Full,
+            },
         },
         nzxt: NzxtSettings {
             capsule: false,
@@ -469,7 +474,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             pictures: Vec::new(),
             orientation: NzxtTurn::None,
             control: true,
-            power_saver: nzxt_preset(
+            quiet: nzxt_preset(
                 [
                     [(20.0, 30.0), (40.0, 45.0), (50.0, 70.0), (55.0, 100.0)],
                     [(40.0, 30.0), (70.0, 50.0), (85.0, 80.0), (95.0, 100.0)],
@@ -481,7 +486,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 50.0,
                 (NzxtEffect::Breathing, &[0x3f8f5f], NzxtSpeed::Slower),
             ),
-            balanced: nzxt_preset(
+            normal: nzxt_preset(
                 [
                     [(20.0, 40.0), (35.0, 60.0), (45.0, 80.0), (55.0, 100.0)],
                     [(30.0, 40.0), (60.0, 60.0), (75.0, 80.0), (90.0, 100.0)],
@@ -493,7 +498,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 80.0,
                 (NzxtEffect::Fixed, &[0xffc40b], NzxtSpeed::Normal),
             ),
-            performance: nzxt_preset(
+            full: nzxt_preset(
                 [
                     [(20.0, 60.0), (30.0, 75.0), (40.0, 90.0), (50.0, 100.0)],
                     [(30.0, 60.0), (50.0, 75.0), (70.0, 90.0), (85.0, 100.0)],
@@ -510,7 +515,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             power: Some(PowerMode::Performance),
-            nzxt: PowerMode::Performance,
+            nzxt: NzxtMode::Full,
             dnd: true,
             awake: true,
             animations: Animations::Off,
@@ -713,14 +718,14 @@ fn the_shipped_file_sets_every_setting() {
     ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
     let nzxt = [
-        "balanced",
         "capsule",
         "control",
+        "full",
         "look",
+        "normal",
         "orientation",
-        "performance",
         "pictures",
-        "power_saver",
+        "quiet",
         "sample",
     ];
     assert_eq!(keys(&shipped.get("nzxt").unwrap()), nzxt);
@@ -1096,6 +1101,10 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in HOLD {
         assert!(TYPES.contains(&format!("{constant}: Hold")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in NZXT_MODE {
+        assert!(TYPES.contains(&format!("{constant}: NzxtMode")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in PRESET {
@@ -1671,12 +1680,13 @@ fn the_update_s_run_and_end_and_the_terminal_s_size_take_their_constants() {
     }
 }
 
-/// Setting `rest` of the balanced NZXT preset, as Luau, and the error it
-/// is, which names the setting.
+/// Setting `rest` of the normal NZXT mode's preset by its old name,
+/// `balanced`, as Luau, and the error it is, which names the setting by
+/// its new one.
 fn nzxt_error(rest: &str, setting: &str) -> String {
     let text = format!("return {{ nzxt = {{ balanced = {{ {rest} }} }} }}");
     let err = settings(&text).unwrap_err();
-    let named = format!("config.luau: nzxt.balanced.{setting}: ");
+    let named = format!("config.luau: nzxt.normal.{setting}: ");
     assert!(err.starts_with(&named), "{err}");
     err
 }
@@ -1685,7 +1695,7 @@ fn nzxt_error(rest: &str, setting: &str) -> String {
 fn a_curve_with_falling_temperatures_is_an_error() {
     let rising = "pump = { source = Source.Cpu, liquid = { {20, 40}, {40, 60} }, cpu = { {30, 40}, {90, 100} } }";
     let text = format!("return {{ nzxt = {{ balanced = {{ {rising} }} }} }}");
-    let pump = settings(&text).unwrap().nzxt.balanced.pump;
+    let pump = settings(&text).unwrap().nzxt.normal.pump;
     assert_eq!(pump.source, NzxtSource::Cpu);
     assert_eq!(pump.running(), [(30.0, 40.0), (90.0, 100.0)]);
     let falling = "fan = { source = Source.Liquid, liquid = { {20, 40}, {40, 60}, {35, 80} }, cpu = { {30, 40}, {90, 100} } }";
@@ -1764,14 +1774,14 @@ fn an_effect_given_too_many_colours_is_an_error() {
         lighting("Wave", two)
     );
     assert_eq!(
-        settings(&text).unwrap().nzxt.balanced.lighting.colors.len(),
+        settings(&text).unwrap().nzxt.normal.lighting.colors.len(),
         2
     );
     let text = format!(
         "return {{ nzxt = {{ balanced = {{ {} }} }} }}",
         lighting("Rainbow", two)
     );
-    let rainbow = settings(&text).unwrap().nzxt.balanced.lighting;
+    let rainbow = settings(&text).unwrap().nzxt.normal.lighting;
     assert_eq!(
         (rainbow.effect, rainbow.colors.len()),
         (NzxtEffect::Rainbow, 2)
@@ -1792,7 +1802,7 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         let text = format!(
             "return {{ nzxt = {{ performance = {{ fan = {{ source = Source.{constant} }} }} }} }}"
         );
-        assert_eq!(settings(&text).unwrap().nzxt.performance.fan.source, source);
+        assert_eq!(settings(&text).unwrap().nzxt.full.fan.source, source);
     }
     assert_eq!(TURN.len(), NzxtTurn::ALL.len());
     for ((constant, value), turn) in TURN.into_iter().zip(NzxtTurn::ALL) {
@@ -1808,7 +1818,7 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         let text = format!(
             "return {{ nzxt = {{ performance = {{ screen = {{ show = Screen.{constant} }} }} }} }}"
         );
-        assert_eq!(settings(&text).unwrap().nzxt.performance.screen.show, show);
+        assert_eq!(settings(&text).unwrap().nzxt.full.screen.show, show);
     }
     assert_eq!(LIGHTING.len(), NzxtEffect::ALL.len());
     for ((constant, value), effect) in LIGHTING.into_iter().zip(NzxtEffect::ALL) {
@@ -1816,10 +1826,7 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         let text = format!(
             "return {{ nzxt = {{ performance = {{ lighting = {{ effect = Lighting.{constant}, colors = {{ \"#ffffff\" }} }} }} }} }}"
         );
-        assert_eq!(
-            settings(&text).unwrap().nzxt.performance.lighting.effect,
-            effect
-        );
+        assert_eq!(settings(&text).unwrap().nzxt.full.lighting.effect, effect);
     }
     assert_eq!(SPEED.len(), NzxtSpeed::ALL.len());
     for ((constant, value), speed) in SPEED.into_iter().zip(NzxtSpeed::ALL) {
@@ -1827,10 +1834,7 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         let text = format!(
             "return {{ nzxt = {{ performance = {{ lighting = {{ speed = Speed.{constant} }} }} }} }}"
         );
-        assert_eq!(
-            settings(&text).unwrap().nzxt.performance.lighting.speed,
-            speed
-        );
+        assert_eq!(settings(&text).unwrap().nzxt.full.lighting.speed, speed);
     }
     for (text, setting) in [
         ("return { nzxt = { sample = 0.2 } }", "nzxt.sample"),
@@ -1840,7 +1844,7 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         ),
         (
             "return { nzxt = { power_saver = { screen = { brightness = 120 } } } }",
-            "nzxt.power_saver.screen.brightness",
+            "nzxt.quiet.screen.brightness",
         ),
     ] {
         let err = settings(text).unwrap_err();
@@ -1861,7 +1865,7 @@ fn nzxt_pictures_is_a_list_of_files() {
     } }"#;
     let nzxt = settings(text).unwrap().nzxt;
     assert_eq!(nzxt.pictures, ["~/Pictures/b.gif", "walls/a.png"]);
-    assert_eq!(nzxt.balanced.screen.picture, nzxt.pictures[1]);
+    assert_eq!(nzxt.normal.screen.picture, nzxt.pictures[1]);
     let err = settings(r#"return { nzxt = { pictures = "~/Pictures" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: nzxt.pictures: "), "{err}");
 }
@@ -1922,7 +1926,7 @@ fn the_room_is_one_of_its_constants() {
 }
 
 #[test]
-fn the_game_mode_s_hold_and_preset_are_each_one_of_their_constants() {
+fn the_game_mode_s_hold_is_one_of_its_constants() {
     let holds = [
         None,
         Some(PowerMode::PowerSaver),
@@ -1933,23 +1937,144 @@ fn the_game_mode_s_hold_and_preset_are_each_one_of_their_constants() {
         let text = format!("return {{ gamemode = {{ power = Hold.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().gamemode.power, hold);
     }
-    let presets = [
-        PowerMode::PowerSaver,
-        PowerMode::Balanced,
-        PowerMode::Performance,
-    ];
-    assert_eq!(PRESET.len(), presets.len());
-    for ((constant, _), preset) in PRESET.into_iter().zip(presets) {
-        let text = format!("return {{ gamemode = {{ nzxt = Preset.{constant} }} }}");
-        assert_eq!(settings(&text).unwrap().gamemode.nzxt, preset);
-    }
     // power-profiles-daemon holds no balanced, which reads as a preset's.
     let err = settings(r#"return { gamemode = { power = "balanced" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: gamemode.power: "), "{err}");
     assert!(err.contains("holds no balanced"), "{err}");
-    let err = settings(r#"return { gamemode = { nzxt = "off" } }"#).unwrap_err();
-    assert!(err.starts_with("config.luau: gamemode.nzxt: "), "{err}");
-    assert!(err.contains("\"off\" is no preset"), "{err}");
+}
+
+/// In the game mode's choice and in each power mode's alike, by the name
+/// the settings window writes and the title the panel shows.
+#[test]
+fn every_nzxt_mode_has_a_constant() {
+    assert_eq!(NZXT_MODE.len(), NzxtMode::ALL.len());
+    for ((constant, value), mode) in NZXT_MODE.into_iter().zip(NzxtMode::ALL) {
+        assert_eq!((mode.title(), mode.name()), (constant, value));
+        assert_eq!(NzxtMode::from_name(value), Some(mode));
+        let text = format!(
+            "return {{ gamemode = {{ nzxt = NzxtMode.{constant} }}, \
+             powermode = {{ nzxt = {{ performance = NzxtMode.{constant} }} }} }}"
+        );
+        let config = settings(&text).unwrap();
+        assert_eq!(config.gamemode.nzxt, mode, "{constant}");
+        assert_eq!(config.powermode.nzxt.performance, mode, "{constant}");
+    }
+}
+
+/// `Preset`'s constants and their words, which a file written before the
+/// NZXT modes had names of their own gives `gamemode.nzxt`, from the
+/// user's file and from the settings window's alike, read as the NZXT mode
+/// in their power mode's place.
+#[test]
+fn gamemode_nzxt_reads_the_old_preset_names() {
+    let modes = [NzxtMode::Quiet, NzxtMode::Normal, NzxtMode::Full];
+    assert_eq!(PRESET.len(), modes.len());
+    for ((constant, value), mode) in PRESET.into_iter().zip(modes) {
+        let text = format!("return {{ gamemode = {{ nzxt = Preset.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.nzxt, mode, "{constant}");
+        let words = format!(r#"return {{ gamemode = {{ nzxt = "{value}" }} }}"#);
+        assert_eq!(over("return {}", Some(&words)).gamemode.nzxt, mode);
+    }
+}
+
+/// In each power mode's choice and in the game mode's, by its constants,
+/// so that the old words, which still read, aren't taught anew.
+#[test]
+fn a_wrong_nzxt_mode_is_named_with_the_three() {
+    let three = "\"loud\" is no NZXT mode: use NzxtMode.Quiet, NzxtMode.Normal or NzxtMode.Full";
+    for (text, setting) in [
+        (
+            r#"return { powermode = { nzxt = { balanced = "loud" } } }"#,
+            "powermode.nzxt.balanced",
+        ),
+        (
+            r#"return { gamemode = { nzxt = "loud" } }"#,
+            "gamemode.nzxt",
+        ),
+    ] {
+        let err = settings(text).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: {setting}: ")),
+            "{err}"
+        );
+        assert!(err.contains(three), "{err}");
+    }
+}
+
+/// Each power mode runs the NZXT mode in its own place, so that a file
+/// written for an older tonish runs as it did, unless a file names
+/// another; one named leaves the others as shipped. The thread starts
+/// with the same, before the shell gives it the settings.
+#[test]
+fn powermode_nzxt_defaults_to_each_modes_own() {
+    assert_eq!(Config::default().powermode.nzxt, PowerModeNzxt::OWN);
+    let own = PowerMode::ALL.map(|m| PowerModeNzxt::OWN.of(m));
+    assert_eq!(own, NzxtMode::ALL);
+    let text = "return { powermode = { nzxt = { balanced = NzxtMode.Quiet } } }";
+    let nzxt = settings(text).unwrap().powermode.nzxt;
+    assert_eq!(
+        nzxt,
+        PowerModeNzxt {
+            balanced: NzxtMode::Quiet,
+            ..PowerModeNzxt::OWN
+        }
+    );
+}
+
+/// Under the power modes' names, which the presets had before the NZXT
+/// modes had names of their own, from the user's file and from the
+/// settings window's alike: what they set reaches the NZXT mode in their
+/// place, and the rest of it stays as shipped.
+#[test]
+fn old_preset_sections_are_read_as_the_nzxt_modes() {
+    let shipped = Config::default().nzxt;
+    for (old, mode) in [
+        ("power_saver", NzxtMode::Quiet),
+        ("balanced", NzxtMode::Normal),
+        ("performance", NzxtMode::Full),
+    ] {
+        let text =
+            format!("return {{ nzxt = {{ {old} = {{ fan = {{ source = Source.Cpu }} }} }} }}");
+        let words =
+            format!(r#"return {{ nzxt = {{ {old} = {{ fan = {{ source = "cpu" }} }} }} }}"#);
+        for nzxt in [
+            settings(&text).unwrap().nzxt,
+            over("return {}", Some(&words)).nzxt,
+        ] {
+            let mut want = shipped.preset(mode).clone();
+            want.fan.source = NzxtSource::Cpu;
+            assert_eq!(nzxt.preset(mode), &want, "{old}");
+            for other in NzxtMode::ALL.into_iter().filter(|&m| m != mode) {
+                assert_eq!(nzxt.preset(other), shipped.preset(other), "{old}");
+            }
+        }
+    }
+}
+
+/// The new section's own settings win, and the old one fills in only what
+/// the new one leaves out, at every depth; a curve is one setting, which
+/// the new section's keeps whole.
+#[test]
+fn a_file_with_both_names_has_the_new_one_win() {
+    let text = "return { nzxt = {
+        balanced = {
+            fan = { source = Source.Liquid, cpu = { {30, 40}, {90, 100} } },
+            pump = { liquid = { {20, 40}, {40, 60} } },
+            screen = { brightness = 30 },
+        },
+        normal = {
+            fan = { source = Source.Cpu },
+            pump = { liquid = { {20, 50}, {30, 60}, {55, 100} } },
+        },
+    } }";
+    let normal = settings(text).unwrap().nzxt.normal;
+    assert_eq!(normal.fan.source, NzxtSource::Cpu, "the new name's");
+    assert_eq!(normal.fan.cpu, [(30.0, 40.0), (90.0, 100.0)], "the old's");
+    assert_eq!(
+        normal.pump.liquid,
+        [(20.0, 50.0), (30.0, 60.0), (55.0, 100.0)]
+    );
+    assert_eq!(normal.screen.brightness, 30.0);
 }
 
 #[test]

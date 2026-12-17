@@ -1,17 +1,30 @@
 //! The NZXT widget's part of the System area: what it shows on the bar,
 //! how the Kraken's screen is turned, whether tonish runs the presets and
-//! each power mode's preset, and how often the cooler is read. The
-//! screen's pictures have no row of their own: they are added and taken
-//! off among the cells of each preset's Screen group. A preset's rows come
-//! once for each mode, of which the window shows the mode's that its
-//! switch picks: [`crate::settings::nzxt`] has their blocks.
+//! each NZXT mode's preset, and how often the cooler is read. The screen's
+//! pictures have no row of their own: they are added and taken off among
+//! the cells of each preset's Screen group. A preset's rows come once for
+//! each mode, of which the window shows the mode's that its switch picks:
+//! [`crate::settings::nzxt`] has their blocks. Which mode each power mode
+//! runs is the power mode's part's.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::super::nzxt::{Block, Channel};
 use super::look::look_group;
 use crate::changes::Value;
-use crate::config::{NzxtEffect, NzxtShows, NzxtSource, NzxtSpeed, NzxtTurn, parse_color};
-use crate::widgets::powermode::Mode;
+use crate::config::{
+    NzxtEffect, NzxtMode, NzxtShows, NzxtSource, NzxtSpeed, NzxtTurn, parse_color,
+};
+
+/// The NZXT modes, by the words the chips show and the names the settings
+/// write, which the game mode's part and the power mode's choose from.
+pub(in crate::settings) const NZXT_MODES: &[(&str, &str)] =
+    &[("Quiet", "quiet"), ("Normal", "normal"), ("Full", "full")];
+
+/// Whether an NZXT mode would do nothing: with `nzxt.control` off, or no
+/// Kraken found. The rows that pick one are left out then.
+pub(in crate::settings) fn no_modes(config: &crate::config::Config) -> bool {
+    !config.nzxt.control || !crate::widgets::nzxt::kraken()
+}
 
 const SOURCES: &[(&str, &str)] = &[("Liquid", "liquid"), ("CPU", "cpu")];
 const TURNS: &[(&str, &str)] = &[
@@ -265,7 +278,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
         title: "Kraken",
         rows: &[Row {
             path: "nzxt.orientation",
-            about: "As the Kraken is mounted, for every power mode.",
+            about: "As the Kraken is mounted, the same in every mode.",
             when: None,
             set: |c, v| c.nzxt.orientation = turn(v, c.nzxt.orientation),
             label: "Screen Turned",
@@ -287,7 +300,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
             Row {
                 path: "nzxt.~preset",
-                about: "Each power mode has a preset, which the devices follow while the mode runs: a change to the running one shows at once.",
+                about: "Each power mode names the one the devices run, under Power, Power Mode: a change to the running one shows at once.",
                 when: None,
                 set: |_, _| {},
                 label: "",
@@ -299,25 +312,25 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     Group {
         title: "Cooling",
         rows: cooling!(
-            power_saver: Mode::PowerSaver,
-            balanced: Mode::Balanced,
-            performance: Mode::Performance
+            quiet: NzxtMode::Quiet,
+            normal: NzxtMode::Normal,
+            full: NzxtMode::Full
         ),
     },
     Group {
         title: "Screen",
         rows: screen!(
-            power_saver: Mode::PowerSaver,
-            balanced: Mode::Balanced,
-            performance: Mode::Performance
+            quiet: NzxtMode::Quiet,
+            normal: NzxtMode::Normal,
+            full: NzxtMode::Full
         ),
     },
     Group {
         title: "Lighting",
         rows: lighting!(
-            power_saver: Mode::PowerSaver,
-            balanced: Mode::Balanced,
-            performance: Mode::Performance
+            quiet: NzxtMode::Quiet,
+            normal: NzxtMode::Normal,
+            full: NzxtMode::Full
         ),
     },
     Group {

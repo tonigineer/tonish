@@ -542,8 +542,8 @@ pub(crate) fn unswitched(mode: Option<Mode>) -> Option<String> {
     })
 }
 
-/// The active mode, as the daemon last said, which the NZXT presets follow;
-/// none where it hasn't, or names a mode tonish doesn't know.
+/// The active mode, as the daemon last said, whose NZXT mode the cooler
+/// runs; none where it hasn't, or names a mode tonish doesn't know.
 pub(crate) fn active() -> Option<Mode> {
     ppd::service()?.ok()?.active
 }
@@ -554,65 +554,14 @@ pub(crate) fn known() -> bool {
     ppd::service().is_some()
 }
 
-/// The modes as the NZXT panel's chips offer them, which switch the mode as
-/// the slider does: which can't be set now, and what the slider's header
-/// says in the alert's colour, such as why it is locked.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Offered {
-    /// In the order of [`Mode::ALL`].
-    barred: [bool; 3],
-    pub alert: Option<String>,
-}
-
-impl Offered {
-    /// Whether `mode` can't be set now.
-    pub fn barred(&self, mode: Mode) -> bool {
-        self.barred[mode.stop()]
-    }
-}
-
-/// What the NZXT panel's chips and the command line's rows say without the
-/// daemon.
+/// What the command line's rows say without the daemon.
 const NO_DAEMON: &str = "Locked: power-profiles-daemon isn't running";
 
-/// What the NZXT panel's chips offer now. Without the daemon, every mode
-/// but balanced, which the presets follow then, is barred; before it is
-/// first read, none is, so that the chips don't flash crossed out.
-pub(crate) fn offered() -> Offered {
-    let s = match ppd::service() {
-        Some(Ok(s)) => s,
-        Some(Err(_)) => {
-            return Offered {
-                barred: Mode::ALL.map(|m| m != Mode::Balanced),
-                alert: Some(NO_DAEMON.into()),
-            };
-        }
-        None => {
-            return Offered {
-                barred: [false; 3],
-                alert: None,
-            };
-        }
-    };
-    let stops = Stops::now(&s);
-    let locked = stops.locked();
-    let (line, alert) = header_line(&s, s.active, locked, ppd::refused().as_ref());
-    let alert = match (alert, locked) {
-        (true, _) => Some(line),
-        // Where the daemon offers no mode, the header says so plainly.
-        (false, Some(why)) => Some(format!("Locked: {}", why.words())),
-        (false, None) => None,
-    };
-    Offered {
-        barred: stops.barred.each_ref().map(Option::is_some),
-        alert,
-    }
-}
-
-/// Switches to `mode` from the NZXT panel's chips, as a release on the
-/// slider does: the daemon's refusal stays for the header to say. Returns
-/// whether it asked, which it doesn't for one that can't be set, nor for
-/// the active mode.
+/// Switches to `mode` as a release on the slider does, for the tests that
+/// switch the daemon from outside the widget: the daemon's refusal stays
+/// for the header to say. Returns whether it asked, which it doesn't for
+/// one that can't be set, nor for the active mode.
+#[cfg(test)]
 pub(crate) fn ask(mode: Mode) -> bool {
     let Some(Ok(s)) = ppd::service() else {
         return false;
@@ -710,35 +659,32 @@ pub(crate) fn governor_pins() -> bool {
 }
 
 /// How many switches the daemon took from tonish, from a message, the
-/// slider, the wheel or the NZXT panel's chips, but not the game mode's
-/// holds, which switch nothing by hand.
+/// slider or the wheel, but not the game mode's holds, which switch
+/// nothing by hand.
 pub(crate) fn switches() -> u32 {
     ppd::switches()
 }
 
-/// What a message to the NZXT devices comes to while the CPU's governor
-/// keeps the power mode from a mode, as GameMode's does during a game on
-/// some drivers.
+/// What one of the power modes' words to the NZXT cooler comes to while
+/// the CPU's governor keeps the power mode from a mode, as GameMode's does
+/// during a game on some drivers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Pinned {
-    /// The governor keeps the power mode from it: the devices run its
-    /// preset alone, the CPU staying at performance while the holder named
-    /// holds it.
+    /// The governor keeps the power mode from it: the devices run the NZXT
+    /// mode it names alone, the CPU staying at performance while the holder
+    /// named holds it.
     Alone(Mode, &'static str),
     /// The power mode switches to it, or answers why not, as to
     /// performance, which the governor leaves open.
     Switch(Mode),
 }
 
-/// What a message to the NZXT devices that switches to `mode`, or else to
-/// the next mode after `from`, the one whose preset they run, comes to now;
-/// none where the governor keeps the power mode from no mode, or the daemon
-/// wasn't read, and the message switches the power mode as any does. The
-/// next is round from performance to the power saver, past the modes the
-/// daemon doesn't offer, but not past those the governor keeps it from,
-/// whose presets the devices run alone. It takes the daemon as last read
-/// rather than asking it, since the devices found have it followed.
-pub(crate) fn pinned(mode: Option<Mode>, from: Mode) -> Option<Pinned> {
+/// What one of the power modes' words to the NZXT cooler, which switches
+/// to `mode`, comes to now; none where the governor keeps the power mode
+/// from no mode, or the daemon wasn't read, and the word switches the
+/// power mode as any message does. It takes the daemon as last read rather
+/// than asking it, since the devices found have it followed.
+pub(crate) fn pinned(mode: Mode) -> Option<Pinned> {
     let s = ppd::service()?.ok()?;
     let g = governor::now();
     let stops = Stops::of(&s, &g, &ppd::refusals());
@@ -746,13 +692,6 @@ pub(crate) fn pinned(mode: Option<Mode>, from: Mode) -> Option<Pinned> {
     if !Mode::ALL.into_iter().any(pinned) {
         return None;
     }
-    let mode = mode.unwrap_or_else(|| {
-        let n = Mode::ALL.len();
-        (1..=n)
-            .map(|k| Mode::ALL[(from.stop() + k) % n])
-            .find(|m| stops.barred[m.stop()] != Some(Barred::Missing))
-            .unwrap_or(from)
-    });
     Some(if pinned(mode) {
         Pinned::Alone(mode, g.holder())
     } else {

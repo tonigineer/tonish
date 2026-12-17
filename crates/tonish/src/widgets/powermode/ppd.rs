@@ -167,9 +167,9 @@ static REFUSED: Mutex<Refused> = Mutex::new(Refused {
 /// which the panel's knob waits at the mode asked for while it does.
 static ASKING: AtomicBool = AtomicBool::new(false);
 /// How many switches the daemon took from tonish, whatever asked for them.
-/// Two things last until the next: a preset the NZXT devices run alone,
-/// and the mode they follow while the game mode's hold parts
-/// ([`gamemode::returning`](crate::gamemode::returning)).
+/// Two things last until the next: an NZXT mode picked by hand, and the
+/// power mode whose NZXT mode the devices run while the game mode's hold
+/// parts ([`gamemode::returning`](crate::gamemode::returning)).
 static SWITCHES: AtomicU32 = AtomicU32::new(0);
 
 struct Refused {
@@ -262,8 +262,8 @@ pub(crate) fn followed() -> bool {
 
 /// Follows the daemon while `wanted`, as [`Follower::follow`] does: while
 /// a bar holds the power mode's widget or the NZXT widget, or a card shows
-/// the panel of either, or while NZXT devices found follow its mode's
-/// preset.
+/// the panel of either, or while NZXT devices found run the NZXT mode its
+/// mode names.
 pub(crate) fn follow(wanted: bool) {
     FOLLOWER.follow(wanted);
 }

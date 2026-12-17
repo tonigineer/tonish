@@ -1,7 +1,7 @@
 //! The game mode's side of the shell: its message, and what the game mode
 //! does that is the shell's, which follows its settings: Do not disturb
 //! and staying awake, as their own messages set them, the NZXT devices'
-//! preset, and tonish's own motion.
+//! mode, and tonish's own motion.
 
 use std::sync::mpsc;
 
@@ -107,7 +107,7 @@ impl Shell {
     /// Asked after every batch of events: what GameMode and Hyprland said,
     /// as [`gamemoded`] and [`hyprland::reloaded`] keep it for the shell,
     /// goes to the power mode's governor, the game mode and the NZXT
-    /// devices, whose parted hold and preset run alone end once GameMode
+    /// devices, whose parted hold and mode picked by hand end once GameMode
     /// signals with the governor back, and GameMode's games turn the game
     /// mode on or off, as they asked, without waiting for
     /// power-profiles-daemon, which a frame shouldn't.
@@ -175,7 +175,7 @@ impl Shell {
     }
 
     /// What shows the game mode shows a change at once: the NZXT devices
-    /// follow its preset, and the settings' NZXT switch reads it as it
+    /// run its NZXT mode, and the settings' NZXT switch reads it as it
     /// draws, rather than once the NZXT thread has had the devices follow
     /// it, which a picture being sent to the Kraken's screen holds up for
     /// seconds.

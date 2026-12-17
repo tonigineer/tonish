@@ -1123,19 +1123,35 @@ local settings: Settings = {
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
             hover = HoverForm.Shell,
         },
+
+        -- The NZXT mode the cooler runs in each power mode, NzxtMode.Quiet,
+        -- NzxtMode.Normal or NzxtMode.Full, as `nzxt` describes them: the
+        -- cooler switches as the power mode does. The game mode's
+        -- `gamemode.nzxt` goes over it while it is on, and so does a mode
+        -- picked on the NZXT panel or with `tonish msg nzxt`, until the
+        -- power mode switches or the game mode turns on or off.
+        nzxt = {
+            power_saver = NzxtMode.Quiet,
+            balanced = NzxtMode.Normal,
+            performance = NzxtMode.Full,
+        },
     },
 
     -- The NZXT cooler, "nzxt" in `widgets`: on the bar, a drop in the
-    -- colour of the mode whose preset runs (the theme's good, accent or bad,
-    -- from the power saver up) and the Kraken's liquid temperature, warmer
-    -- as it nears 59 °C, where the Kraken runs at full; on its panel, the
-    -- pump's and the fan's speeds, chips that switch the power mode, and
-    -- what the running preset does. Each power mode has a preset of the
-    -- pump's and the fan's curves, what the Kraken's screen shows and the
-    -- lighting on an NZXT RGB Controller, which applies as
-    -- power-profiles-daemon switches to the mode, the one `gamemode.nzxt`
-    -- names while the game mode is on, and `balanced` without the daemon.
-    -- The settings' window edits every mode's, under System, NZXT, which
+    -- colour of the NZXT mode that runs (the theme's good, accent or bad,
+    -- from quiet up) and the Kraken's liquid temperature, warmer as it
+    -- nears 59 °C, where the Kraken runs at full; on its panel, the pump's
+    -- and the fan's speeds, a chip for each NZXT mode, which runs it until
+    -- the power mode switches or the game mode turns on or off, and what
+    -- the running mode does. The cooler has three modes of its own, quiet,
+    -- normal and full, each a preset of the pump's and the fan's curves,
+    -- what the Kraken's screen shows and the lighting on an NZXT RGB
+    -- Controller. Each power mode names the one it runs, in
+    -- `powermode.nzxt`, which applies as power-profiles-daemon switches to
+    -- it; the game mode names one in `gamemode.nzxt`, and without the
+    -- daemon, the one balanced names runs. `tonish msg nzxt quiet`, normal
+    -- or full runs one from a key, and `tonish msg nzxt next` the one after
+    -- it. The settings' window edits every mode's, under System, NZXT, which
     -- the panel's Settings… button opens, and writes what it sets beside
     -- this file. tonish speaks to the devices itself, which needs write
     -- access to their nodes, as liquidctl's udev rules give.
@@ -1171,29 +1187,31 @@ local settings: Settings = {
         orientation = Turn.None,
 
         -- Whether tonish sets the Kraken and the RGB Controller by the
-        -- presets below, whether or not a bar holds the widget. false leaves
+        -- modes below, whether or not a bar holds the widget. false leaves
         -- them to another program, such as CoolerControl or liquidctl: the
         -- widget only reads them, and the Kraken gets its liquid curves back.
         control = true,
 
-        -- A preset for each power mode. `pump` and `fan` each have a curve
-        -- of (°C, %) points, 2 to 8 with the temperatures rising, for the
+        -- The NZXT modes: quiet, normal and full, which a file written for an
+        -- older tonish names power_saver, balanced and performance, and which
+        -- still read by those names. `pump` and `fan` each have a curve of
+        -- (°C, %) points, 2 to 8 with the temperatures rising, for the
         -- liquid, from 20 to 59 °C, and for the CPU, from 20 to 100 °C;
-        -- `source` picks the one that runs. The Kraken follows a liquid
-        -- curve by itself; a CPU curve, tonish sets the speed from at every
-        -- reading while it runs, and hands the Kraken the liquid curve as
-        -- it quits. The pump never runs under 20 %. `screen` shows the
-        -- liquid's temperature, Screen.Liquid, nothing, Screen.Black, or
-        -- one of `pictures`, Screen.Picture, as it is written there, at a
-        -- brightness in per cent: Black turns the backlight off, whatever
-        -- the brightness. `lighting` sets every channel of an RGB
-        -- Controller to an effect, Lighting.Off, Fixed, Breathing, Fading,
-        -- Pulse, Wave, Rainbow, Candle or Stars, in up to as many colours
-        -- as it takes (Breathing, Fading and Wave 8, the others 1, and Off
-        -- and Rainbow none, which make their own), at a Speed from Slowest
-        -- to Fastest. Wave moves its colours along the strips, each
-        -- covering the one before.
-        power_saver = {
+        -- `source` picks the one that runs. The Kraken follows a liquid curve
+        -- by itself; a CPU curve, tonish sets the speed from at every reading
+        -- while it runs, and hands the Kraken the liquid curve as it quits.
+        -- The pump never runs under 20 %. `screen` shows the liquid's
+        -- temperature, Screen.Liquid, nothing, Screen.Black, or one of
+        -- `pictures`, Screen.Picture, as it is written there, at a brightness
+        -- in per cent: Black turns the backlight off, whatever the
+        -- brightness. `lighting` sets every channel of an RGB Controller to
+        -- an effect, Lighting.Off, Fixed, Breathing, Fading, Pulse, Wave,
+        -- Rainbow, Candle or Stars, in up to as many colours as it takes
+        -- (Breathing, Fading and Wave 8, the others 1, and Off and Rainbow
+        -- none, which make their own), at a Speed from Slowest to Fastest.
+        -- Wave moves its colours along the strips, each covering the one
+        -- before.
+        quiet = {
             pump = {
                 source = Source.Liquid,
                 liquid = { { 20, 30 }, { 40, 45 }, { 50, 70 }, { 55, 100 } },
@@ -1207,7 +1225,7 @@ local settings: Settings = {
             screen = { show = Screen.Liquid, picture = "", brightness = 50 },
             lighting = { effect = Lighting.Breathing, colors = { "#3f8f5f" }, speed = Speed.Slower },
         },
-        balanced = {
+        normal = {
             pump = {
                 source = Source.Liquid,
                 liquid = { { 20, 40 }, { 35, 60 }, { 45, 80 }, { 55, 100 } },
@@ -1221,7 +1239,7 @@ local settings: Settings = {
             screen = { show = Screen.Liquid, picture = "", brightness = 80 },
             lighting = { effect = Lighting.Fixed, colors = { "#ffc40b" }, speed = Speed.Normal },
         },
-        performance = {
+        full = {
             pump = {
                 source = Source.Liquid,
                 liquid = { { 20, 60 }, { 30, 75 }, { 40, 90 }, { 50, 100 } },
@@ -1265,10 +1283,11 @@ local settings: Settings = {
         -- hold, and the game mode stays on.
         power = Hold.Performance,
 
-        -- Whose NZXT preset the devices follow while it is on, by the power
-        -- mode it belongs to: Preset.PowerSaver, Preset.Balanced or
-        -- Preset.Performance.
-        nzxt = Preset.Performance,
+        -- The NZXT mode the cooler runs while it is on, whatever the power
+        -- mode names: NzxtMode.Quiet, NzxtMode.Normal or NzxtMode.Full. The
+        -- Preset.PowerSaver, Preset.Balanced and Preset.Performance an older
+        -- tonish took read as these.
+        nzxt = NzxtMode.Full,
 
         -- Do not disturb while it is on, turned off again as it ends.
         dnd = true,

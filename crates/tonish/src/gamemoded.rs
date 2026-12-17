@@ -1,11 +1,11 @@
 //! Feral's GameMode, on the session bus: how many games it runs, and in
 //! which programs. A thread of its own follows it while the game mode's
-//! games turn it on (`gamemode.games`), while a panel that switches the
-//! power mode shows, and while the NZXT devices run a preset alone or the
-//! game mode's hold parts, which both end as GameMode puts the governor
-//! back: GameMode sets the CPU's governor to performance while a game runs
-//! and back once the last one quits. GameMode never touches
-//! power-profiles-daemon itself (gamemoded 1.8 has no call to it).
+//! games turn it on (`gamemode.games`), while the power mode's panel shows,
+//! and while the NZXT devices run a mode picked by hand or the game mode's
+//! hold parts, which both end as GameMode puts the governor back: GameMode
+//! sets the CPU's governor to performance while a game runs and back once
+//! the last one quits. GameMode never touches power-profiles-daemon itself
+//! (gamemoded 1.8 has no call to it).
 //!
 //! What it hears is kept for the shell, which hands it on after the nudge
 //! in [`Shell::step_gamemode`](crate::shell::Shell::step_gamemode), to the
