@@ -23,6 +23,11 @@ pub enum Message {
     Redraw,
     /// Show or hide the figures in the top left corner: frames a second, CPU, memory and the GPU
     Hud,
+    /// The bar on the focused monitor: print whether it is shown, hidden or revealed, or reveal it, thin it to its strip or toggle between the two
+    Bar {
+        #[arg(value_enum, default_value_t)]
+        action: BarAction,
+    },
     /// The clock on the bar: print the time it shows, or open, close or toggle its panel
     Clock {
         #[arg(value_enum, default_value_t)]
@@ -139,6 +144,20 @@ pub enum Action {
     /// Close its panel
     Close,
     /// Open its panel, or close it if it is open
+    Toggle,
+}
+
+/// What the bar answers to, as in `tonish msg bar toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum BarAction {
+    /// Print whether the bar is shown, hidden or revealed on the focused monitor
+    #[default]
+    Show,
+    /// Bring the bar out: over a maximised window, until hide or toggle or the window is no longer maximised; elsewhere with its room back
+    Reveal,
+    /// Thin the bar to its strip, keeping only the strip's room, until reveal or toggle, or until a window is maximised or no longer
+    Hide,
+    /// Do whichever of reveal and hide the bar isn't, and print which
     Toggle,
 }
 
@@ -536,6 +555,15 @@ impl Switch {
     }
 }
 
+impl BarAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
 impl Action {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -559,6 +587,7 @@ impl Message {
             Message::Quit => "quit".into(),
             Message::Redraw => "redraw".into(),
             Message::Hud => "hud".into(),
+            Message::Bar { action } => format!("bar {}", action.name()),
             Message::Clock { action } => format!("clock {}", action.name()),
             Message::Net { action } => format!("net {}", action.name()),
             Message::System { action } => format!("system {}", action.name()),
@@ -758,6 +787,9 @@ mod tests {
         for &action in Switch::value_variants() {
             messages.push(Message::Awake { action });
         }
+        for &action in BarAction::value_variants() {
+            messages.push(Message::Bar { action });
+        }
         for &action in GamemodeAction::value_variants() {
             messages.push(Message::Gamemode { action });
         }
@@ -891,6 +923,24 @@ mod tests {
             assert_eq!(Message::parse(&sent), settings(action), "{sent}");
         }
         assert_eq!(Message::parse("settings float"), None);
+    }
+
+    /// Alone, it prints whether the bar is shown, hidden or revealed.
+    #[test]
+    fn bar_parses_its_actions() {
+        let bar = |action| Some(Message::Bar { action });
+        assert_eq!(Message::parse("bar"), bar(BarAction::Show));
+        for (text, action) in [
+            ("bar show", BarAction::Show),
+            ("bar reveal", BarAction::Reveal),
+            ("bar hide", BarAction::Hide),
+            ("bar toggle", BarAction::Toggle),
+        ] {
+            assert_eq!(Message::parse(text), bar(action), "{text}");
+            let sent = Message::Bar { action }.line();
+            assert_eq!(Message::parse(&sent), bar(action), "{sent}");
+        }
+        assert_eq!(Message::parse("bar open"), None);
     }
 
     #[test]

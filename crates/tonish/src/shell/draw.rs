@@ -51,6 +51,7 @@ impl Shell {
     }
 
     pub(super) fn draw_surface(&mut self, out: OutputId, surface: SurfaceId, paint: &mut Paint) {
+        self.step_bar(out, surface, paint.time);
         let Some(monitor) = self.monitors.get(&out) else {
             return;
         };

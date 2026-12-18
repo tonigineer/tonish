@@ -37,7 +37,7 @@ pub struct Own {
 
 impl Own {
     /// Widget `name`'s, as `config` has it: the shell's for a name with no
-    /// look, as the spacer's.
+    /// look, as a spacer's.
     pub fn of(name: &str, config: &Config) -> Self {
         let mut own = Self {
             symbols: Symbols::from_config(config),
@@ -174,19 +174,19 @@ mod tests {
     use crate::icons::symbols::{Drawn, IconStyle, drawn};
     use crate::panel::{self, Component, Orientation};
     use crate::testing::{stand_in_readings, with_pen};
-    use crate::widgets::{KINDS, SPACER};
+    use crate::widgets::{KINDS, is_spacer};
 
     /// Where a widget is drawn round on the bar.
     fn middle() -> Point {
         Point::new(400.0, 22.0)
     }
 
-    /// Every widget but the spacer, which has no look, with readings to
+    /// Every widget but the spacers, which have no look, with readings to
     /// show: those the tests stand in, and two apps in the tray.
     fn widgets() -> impl Iterator<Item = &'static str> {
         stand_in_readings();
         crate::widgets::tray::stand_in(&["Steam", "Nextcloud"]);
-        KINDS.iter().map(|k| k.name).filter(|&n| n != SPACER)
+        KINDS.iter().map(|k| k.name).filter(|&n| !is_spacer(n))
     }
 
     /// The shipped settings but for `more`, a Luau table's fields, and
@@ -195,7 +195,7 @@ mod tests {
     /// draws its rune in the accent while a device is connected.
     fn looking(look: &str, more: &str) -> Config {
         let sections: Vec<String> = (KINDS.iter().map(|k| k.name))
-            .filter(|&n| n != SPACER)
+            .filter(|&n| !is_spacer(n))
             .map(|name| {
                 let own = match name {
                     "bluetooth" => "label = true,",

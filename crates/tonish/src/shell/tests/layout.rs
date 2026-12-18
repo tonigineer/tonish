@@ -45,6 +45,7 @@ fn hyprland(shown: i64, layouts: [&str; 5], columns: &[f32]) {
         special: None,
         fullscreen: false,
         app_fullscreen: false,
+        reserved: [0.0; 4],
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,
@@ -80,7 +81,7 @@ fn hyprland(shown: i64, layouts: [&str; 5], columns: &[f32]) {
         monitors: vec![monitor(0, "DP-1", shown), monitor(1, "DP-3", 9)],
         workspaces,
         clients,
-        specials: Vec::new(),
+        ..Desktop::default()
     });
 }
 

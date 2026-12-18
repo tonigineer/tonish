@@ -54,6 +54,10 @@ impl Shell {
             screen,
         };
         self.monitors.insert(out.id, monitor);
+        // A monitor's bar made again keeps how far it has thinned, and a
+        // new one's hides at once where its window is maximised already.
+        self.thin(out.id);
+        self.maximised_changed();
         self.monitors_changed();
         self.retheme(self.monitors.len() > 1);
         // Its widgets' changes, from now on.
@@ -79,6 +83,7 @@ impl Shell {
             self.edge = None;
         }
         self.tabs.remove(&id);
+        self.hiding.remove(&id);
         if let Some(c) = self.column.take_if(|c| c.output == id) {
             c.ids()
                 .into_iter()
@@ -369,7 +374,10 @@ impl Shell {
                     .on_monitor(m.output.name.as_deref().unwrap_or_default());
                 self.tick = None;
             }
+            self.thin(id);
         }
+        // `bar.hide` may have changed.
+        self.maximised_changed();
         self.follow_widgets();
         self.retune_indicator();
         self.relook_column();

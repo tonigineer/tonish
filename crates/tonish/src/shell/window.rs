@@ -184,8 +184,12 @@ impl Shell {
     /// Ends the wait for the special workspace once [`Shown::ready`] says
     /// the window may be made, and logs why where the settings open without
     /// it. [`Shell::window_spec`] asks `ready` itself, so the window doesn't
-    /// wait for this.
+    /// wait for this. Sets the family the list of fonts' keys put off once
+    /// they rest, even where the window closed before they did.
     pub(super) fn step_window(&mut self) {
+        if let Some(change) = self.settings.font_rested(Instant::now()) {
+            self.respond(change);
+        }
         let Some(w) = &mut self.window else {
             return;
         };
@@ -199,12 +203,13 @@ impl Shell {
     }
 
     /// When the settings stop waiting for their special workspace without
-    /// an answer.
+    /// an answer, or set the family the list of fonts' keys put off.
     pub(super) fn window_due(&self) -> Option<Instant> {
-        match &self.window.as_ref()?.shown {
+        let waiting = self.window.as_ref().and_then(|w| match &w.shown {
             Shown::Waiting(since, _) => Some(*since + WAIT),
             Shown::Ready => None,
-        }
+        });
+        waiting.into_iter().chain(self.settings.font_due()).min()
     }
 
     /// Opens the settings on monitor `output` at widget `name`'s part, or
@@ -404,13 +409,15 @@ impl Shell {
     }
 
     /// A key typed on the window goes to what is open in the settings: the
-    /// field typed into, or with Escape a list or a sheet, which it closes;
-    /// with no field typed into, `:` opens the command line, whose `:q`
-    /// closes the window. With nothing open, Escape closes the settings
-    /// while `settings.window` has them fill the monitor, as an overlay
-    /// closes. Maximized or as a normal window, it does nothing: the window
-    /// is no dialog, and closes as the compositor's other windows do, or at
-    /// its ✕.
+    /// field typed into; the list of fonts, through which Up, Down, Page Up,
+    /// Page Down, Home and End move, setting the family they move to, and
+    /// which Enter closes; or with Escape a list or a sheet, which it
+    /// closes; with no field typed into, `:` opens the command line, whose
+    /// `:q` closes the window. With nothing open, Escape closes the
+    /// settings while `settings.window` has them fill the monitor, as an
+    /// overlay closes. Maximized or as a normal window, it does nothing: the
+    /// window is no dialog, and closes as the compositor's other windows do,
+    /// or at its ✕.
     pub(super) fn window_key(&mut self, key: Key) {
         match self.settings.key(key) {
             Some(response) => self.respond(response),

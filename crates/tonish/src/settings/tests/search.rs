@@ -260,7 +260,7 @@ fn what_the_search_found_shows_every_row_s_path() {
         (s.rows(FLOATING).into_iter())
             .filter(|p| p.top() >= v0.y && p.middle <= v1.y)
             .filter(|p| shows_path(p.row))
-            .filter(|p| label_x(p) + s.names[p.row.path] <= dot_rect(p)[0].x)
+            .filter(|p| label_x(p) + s.names[p.row.path] <= arrow_rect(p)[0].x)
             .map(|p| {
                 let name = s.label_rect(&p).unwrap();
                 let at = written(&scene, p.row.path, size);
@@ -286,26 +286,53 @@ fn what_the_search_found_shows_every_row_s_path() {
     }
 }
 
-/// Spacer Width shows in a spacer's sheet rather than in its part, but it
-/// is a setting all the same: the search finds it in its group, and the
-/// command line offers it, by the same place.
+/// Auto-hide, as people write it open, closed and hyphenated, in any case,
+/// and by a word of it.
 #[test]
-fn spacer_width_is_found_and_offered_but_not_in_the_part() {
-    let s = searched("spacer width");
+fn a_hyphenated_name_is_found_written_open_closed_or_hyphenated() {
+    let place = "Bar › Size and position".to_owned();
+    for words in ["auto hide", "autohide", "auto-hide", "Auto-Hide"] {
+        let s = searched(words);
+        assert_eq!(found(&s), [(place.clone(), vec!["bar.hide"])], "{words}");
+    }
+    let s = searched("hide");
+    let paths: Vec<_> = found(&s).into_iter().flat_map(|(_, rows)| rows).collect();
+    assert!(paths.contains(&"bar.hide") && paths.len() > 1, "{paths:?}");
+}
+
+/// The spacers' widths show on the ruler over the bar's parts rather than
+/// in their part, but they are settings all the same: the search finds
+/// each in its group, as a slider, and the command line offers it, by the
+/// same place.
+#[test]
+fn the_spacers_widths_are_found_and_offered_but_not_in_the_part() {
+    let paths = ["spacer.width", "spacer2.width", "spacer3.width"];
     let place = "Bar › Widgets".to_owned();
-    assert_eq!(found(&s), [(place.clone(), vec!["spacer.width"])]);
-    assert!(s.placed(FLOATING, "spacer.width").is_some());
+    assert_eq!(
+        found(&searched("spacer")),
+        [(place.clone(), paths.to_vec())]
+    );
+    let s = searched("spacer 2 width");
+    assert_eq!(found(&s), [(place.clone(), vec!["spacer2.width"])]);
+    let slider = s.placed(FLOATING, "spacer2.width").expect("found");
+    assert!(matches!(slider.row.control, Control::Slider(_)));
     let offers = offer(&Config::default(), &none());
-    let width = offers.iter().find(|o| o.path == "spacer.width");
-    assert_eq!(width.map(|o| o.place.clone()), Some(place));
-    let mut config = Config::default();
-    config.widgets.left.push(crate::widgets::SPACER.into());
-    let s = showing(area("Bar"), 0, &config);
+    for path in paths {
+        let width = offers.iter().find(|o| o.path == path);
+        assert_eq!(
+            width.map(|o| o.place.clone()),
+            Some(place.clone()),
+            "{path}"
+        );
+    }
+    let s = showing(area("Bar"), 0, &Config::default());
     let widgets = &s.part().groups[0];
-    assert!(widgets.rows.iter().any(|r| r.path == "spacer.width"));
-    assert!(s.shown_rows().into_iter().all(|r| r.path != "spacer.width"));
-    for size in [SCREEN, FLOATING] {
-        assert!(s.placed(size, "spacer.width").is_none());
+    for path in paths {
+        assert!(widgets.rows.iter().any(|r| r.path == path), "{path}");
+        assert!(s.shown_rows().into_iter().all(|r| r.path != path), "{path}");
+        for size in [SCREEN, FLOATING] {
+            assert!(s.placed(size, path).is_none(), "{path}");
+        }
     }
 }
 

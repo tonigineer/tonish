@@ -9,6 +9,8 @@ use std::path::Path;
 
 use mlua::{Lua, Table, Value as LuaValue};
 
+use crate::config::Spacer;
+
 /// A setting's value, as the window sets it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -287,10 +289,33 @@ impl Changes {
         Ok(changes)
     }
 
-    /// Empty where there is no file yet.
+    /// Its spacers' widths past [`Spacer::MOST`], which the window of an
+    /// older tonish wrote, at the most, as the settings read them, so that
+    /// the next write holds them there. Returns those it cut, each with the
+    /// width it had.
+    fn narrow(&mut self) -> Vec<(String, f32)> {
+        let wide = Spacer::too_wide(|path| match self.0.get(path) {
+            Some(Value::Number(n)) => Some(*n),
+            _ => None,
+        });
+        for (path, _) in &wide {
+            self.0.insert(path.clone(), Value::Number(Spacer::MOST));
+        }
+        wide
+    }
+
+    /// Empty where there is no file yet. `narrow` runs here rather than in
+    /// [`Changes::parse`], which has no file for its warning to name.
     pub fn read(path: &Path) -> Result<Self, String> {
         match fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Ok(text) => {
+                let mut changes =
+                    Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+                for (setting, width) in changes.narrow() {
+                    crate::config::warn_too_wide(&setting, width, path);
+                }
+                Ok(changes)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
@@ -427,6 +452,24 @@ mod tests {
         let ends = "return { panel = { close_after = 10 }, hover = { delay = 3 },
             notifications = { timeout = 30 } }";
         assert_eq!(times(&Changes::parse(ends).unwrap()), [10.0, 3.0, 30.0]);
+    }
+
+    /// As the window of tonish 0.10.0 wrote it, which took spacers up to
+    /// 400 wide.
+    #[test]
+    fn a_spacer_wider_than_40_in_the_changes_is_cut_to_40() {
+        let folder = crate::testing::Folder::new("changes-wide-spacer");
+        let path = folder.path().join("changes.luau");
+        let text = "return { spacer = { width = 20 }, spacer2 = { width = 400 } }";
+        fs::write(&path, text).unwrap();
+        let c = Changes::read(&path).unwrap();
+        assert_eq!(c.0.get("spacer2.width"), Some(&Value::Number(Spacer::MOST)));
+        assert_eq!(c.0.get("spacer.width"), Some(&Value::Number(20.0)));
+        assert!(
+            c.luau().contains("spacer2 = {\n        width = 40,"),
+            "{}",
+            c.luau()
+        );
     }
 
     fn some() -> Changes {

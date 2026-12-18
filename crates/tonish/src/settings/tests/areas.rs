@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::search::search;
 use super::*;
 use crate::icons::symbols::Symbol;
-use crate::widgets::{KINDS, SPACER};
+use crate::widgets::{KINDS, SPACERS, is_spacer};
 
 const APPS: &str = "Apps";
 
@@ -130,14 +130,14 @@ fn every_setting_is_in_one_part_of_one_area() {
     }
     assert_eq!(seen.len(), rows().count());
     // Every widget the bar holds has its part, which a click on its name
-    // among the bar's opens, but the spacer, whose one setting is under
-    // the lists.
+    // among the bar's opens, but the spacers, whose widths the ruler over
+    // the lists sets.
     for kind in KINDS {
         let part = part_of(kind.name);
-        assert_eq!(part.is_none(), kind.name == SPACER, "{}", kind.name);
+        assert_eq!(part.is_none(), is_spacer(kind.name), "{}", kind.name);
     }
     let widgets = (AREAS.iter().flat_map(|a| a.parts)).filter_map(|p| p.widget);
-    assert_eq!(widgets.count(), KINDS.len() - 1);
+    assert_eq!(widgets.count(), KINDS.len() - SPACERS.len());
 }
 
 #[test]
@@ -169,9 +169,9 @@ fn every_widget_s_groups_come_in_one_order() {
             "{widget} has a group twice: {shared:?}"
         );
     }
-    // All but the spacer, which has no part, and the brightness, which
+    // All but the spacers, which have no part, and the brightness, which
     // shares the scale's.
-    assert_eq!(widgets, KINDS.len() - 2);
+    assert_eq!(widgets, KINDS.len() - SPACERS.len() - 1);
 }
 
 /// Its colour, its scale, its font, its icons and its hover's form, alike
@@ -181,7 +181,7 @@ fn every_widget_s_groups_come_in_one_order() {
 #[test]
 fn every_widget_s_part_has_the_look_group_second() {
     const WITHOUT_HOVER: [&str; 3] = ["tray", "power", "workspaces"];
-    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+    for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
         let w = kind.name;
         let (a, p) = part_of(w).unwrap();
         let groups = AREAS[a].parts[p].groups;
@@ -237,7 +237,7 @@ fn on_the_bar_starts_with_the_widget_s_part_of_the_bar_and_its_capsule() {
         }
     }
     let kinds: Vec<_> = (KINDS.iter().map(|k| k.name))
-        .filter(|n| *n != SPACER)
+        .filter(|n| !is_spacer(n))
         .collect();
     placed.sort_unstable();
     let mut want = kinds.clone();
@@ -465,8 +465,8 @@ fn a_widget_s_heading_says_where_the_bar_holds_it() {
             ),
         }
     }
-    // All but the spacer, which has no part, and the brightness.
-    assert_eq!(wholes, KINDS.len() - 2);
+    // All but the spacers, which have no part, and the brightness.
+    assert_eq!(wholes, KINDS.len() - SPACERS.len() - 1);
     let screens = &AREAS[area("Screens")].parts[0];
     assert_eq!(
         (screens.widget, whole_widget(screens)),
@@ -961,32 +961,28 @@ fn the_page_stops_at_its_width_in_a_wide_window() {
     assert!(seen > 0);
 }
 
-/// A row its part leaves to a sheet of its own, through that sheet, which a
-/// click opens where it shows: Spacer Width, through a spacer's.
+/// A spacer's width, which its part leaves to the ruler over the bar's
+/// parts, through its kind's flag there, where the editor shows.
 #[test]
 fn every_row_that_applies_scrolls_into_sight() {
-    let mut config = Config::default();
-    config.widgets.left.push(SPACER.into());
+    let config = Config::default();
     for window in [size(), FLOATING, NARROW] {
         let mut s = Settings::default();
         s.take(&config);
         let applying: Vec<_> = rows().filter(|r| !s.left_out.contains(r.path)).collect();
         assert!(applying.len() > 150);
         for row in applying {
-            if !crate::settings::arrange::IN_SHEETS.contains(&row.path) {
+            let ruled = crate::settings::arrange::ROWS
+                .iter()
+                .position(|&p| p == row.path);
+            let Some(kind) = ruled else {
                 show_with(&mut s, window, row.path, &config);
                 continue;
-            }
+            };
             let editor = show_with(&mut s, window, "widgets", &config);
-            let [a, b] = *s.editor(&editor).parts[0].entries.last().unwrap();
-            let spacer = (a.x + 40.0, (a.y + b.y) / 2.0);
-            let card = super::window(window);
-            s.press(spacer, card, &config, SCREEN, &none());
-            assert_eq!(s.release(&config), Response::Redraw);
-            let p = (s.placed(window, row.path)).unwrap_or_else(|| panic!("{}", row.path));
+            let [f0, f1] = s.editor(&editor).ruler.flags[kind];
             let [v0, v1] = s.view(window);
-            assert!(p.top() >= v0.y && p.top() + p.height <= v1.y, "{window:?}");
-            assert_eq!(s.key(Key::Escape), Some(Response::Redraw));
+            assert!(f0.y >= v0.y && f1.y <= v1.y, "{window:?}: {}", row.path);
         }
     }
 }

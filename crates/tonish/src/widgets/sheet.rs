@@ -43,6 +43,9 @@ const BUTTON_ROOM: f32 = 18.0;
 /// At the shipped size: the room inside a tile, and between two tiles.
 pub(crate) const PAD: f32 = 14.0;
 pub(crate) const SPACE: f32 = 10.0;
+/// At the shipped size, the middle of a tile's title line down from its
+/// top, which a word at the line's end lines up with.
+pub(crate) const TITLE_LINE: f32 = 17.0;
 
 // ── Panels of two figures ────────────────────────────────────────────────────
 
@@ -493,11 +496,12 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     /// is `y`, and `note` at its top right, faint, cut short of the title.
     pub fn tile_title(&mut self, x0: f32, x1: f32, y: f32, title: &str, note: &str) {
         let (pad, size) = (self.g(PAD), self.g(10.0));
-        let (at, ink) = (self.at(x0 + pad, y + 17.0), self.ink(0.6));
+        let (at, ink) = (self.at(x0 + pad, y + TITLE_LINE), self.ink(0.6));
         self.pen
             .write(self.scene, title, at, Align::Start, size, ink);
         let room = x1 - x0 - 3.0 * pad - self.pen.width(title, size);
-        let (at, size, ink) = (self.at(x1 - pad, y + 17.0), self.g(9.0), self.ink(0.35));
+        let at = self.at(x1 - pad, y + TITLE_LINE);
+        let (size, ink) = (self.g(9.0), self.ink(0.35));
         let note = self.pen.fit_in(Family::Sans, note, room, size);
         self.pen.write(self.scene, &note, at, Align::End, size, ink);
     }

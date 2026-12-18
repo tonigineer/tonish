@@ -87,8 +87,8 @@ impl Quiet {
         [Quiet::Hour, Quiet::Morning(morning), Quiet::Stopped]
     }
 
-    /// As its button on the panel says it, short enough for a third of the
-    /// tile.
+    /// As its segment of the lengths' choice on the panel says it, short
+    /// enough for three of them to fit across the tile.
     fn label(self) -> String {
         match self {
             Quiet::Hour => "For 1 hour".into(),
@@ -691,8 +691,8 @@ mod tests {
         assert_eq!(morning.label(), "Until 08:00");
     }
 
-    /// `notifications.dnd.morning` names the bell panel's middle button,
-    /// which then lasts until that time next comes.
+    /// `notifications.dnd.morning` names the middle of the lengths on the
+    /// bell's panel, which then lasts until that time next comes.
     #[test]
     fn the_morning_button_ends_at_the_hour_set() {
         let half_past_six = Time::constant(6, 30, 0, 0);

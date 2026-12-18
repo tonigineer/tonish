@@ -1,19 +1,24 @@
 //! Hyprland's own view of the desktop: which monitor has the focus, the
-//! workspaces and special workspaces on each, and the windows on them.
-//! Read from its sockets rather than with hyprctl: the event socket tells
-//! at once when any of it changes, and a request on the other answers
-//! within a millisecond, without a process for each.
+//! workspaces and special workspaces on each, the windows on them, and the
+//! room the layer surfaces and Hyprland's gaps keep round the windows, by
+//! which [`Desktop::maximised`] tells a window that fills its monitor. Read
+//! from its sockets rather than with hyprctl: the event socket tells at
+//! once when most of it changes, and a request on the other answers within
+//! a millisecond, without a process for each. A window resized, or moved
+//! along a scrolling workspace, posts no event, so while the shell follows
+//! the windows' sizes ([`follow_sizes`]), the reader asks for the window
+//! with the focus between the events too.
 //!
 //! The game mode reads and sets Hyprland's looks here too ([`options`],
 //! [`configure`]), and hears through [`reloaded`] that Hyprland read its
 //! settings again, which sets its looks back to what its config says.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tracing::{debug, info, warn};
@@ -29,7 +34,31 @@ pub struct Desktop {
     /// The special workspaces Hyprland's rules name, by their full names,
     /// which exist only while they hold a window or show.
     pub specials: Vec<String>,
+    pub gaps: Gaps,
 }
+
+/// What Hyprland's options keep round a tiled window, in logical pixels,
+/// each side in CSS's order: top, right, bottom, left. A workspace's own
+/// rule is left out on purpose, as [`Desktop::maximised`] says.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gaps {
+    /// `general:gaps_out`, between the windows and the room the layer
+    /// surfaces keep.
+    pub outer: [f32; 4],
+    /// `general:gaps_in`, between two windows, which the scrolling layout
+    /// keeps between a column and the sides of the room too
+    /// (`targetBoxWithGaps` in `ScrollingAlgorithm.cpp`, v0.57.2).
+    pub inner: [f32; 4],
+    /// `general:border_size`: the border lies outside the box `j/clients`
+    /// gives a window.
+    pub border: f32,
+}
+
+/// How far short of a side of the room a window that fills it may stop
+/// besides the gaps, in logical pixels: Hyprland rounds a window's box to
+/// whole pixels (`CWindowTarget::updatePos`, v0.57.2), and `j/clients`
+/// cuts its place and size to whole pixels again.
+const ROUNDING: f32 = 2.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Monitor {
@@ -49,6 +78,10 @@ pub struct Monitor {
     /// The settings filling the monitor still cover the bar, but they are
     /// what the user looks at, so they hold no notification back.
     pub app_fullscreen: bool,
+    /// The room the layer surfaces keep for windows along each of its
+    /// edges, tonish's own included, in logical pixels, in CSS's order:
+    /// top, right, bottom, left.
+    pub reserved: [f32; 4],
     /// Where it is in the layout, and how large, in logical pixels.
     pub x: f32,
     pub y: f32,
@@ -189,6 +222,53 @@ impl Desktop {
         })
     }
 
+    /// Whether monitor `name` shows a window maximised, as `bar.hide`
+    /// takes it: an app's tiled window, on its workspace or the special
+    /// workspace shown over it, that fills the room the layout has for
+    /// windows there, as a lone window, a column as wide as the monitor or
+    /// Hyprland's own maximise makes it. A floating window never counts,
+    /// however large, and neither do tonish's own settings, which show
+    /// their changes to the bar on it.
+    ///
+    /// The room is the monitor less what the layer surfaces keep along
+    /// each edge, less the outer gaps, with `room` in place of what tonish
+    /// keeps there now where it is more: tonish's room with its bar shown,
+    /// in logical pixels, in CSS's order. Judged against the room tonish
+    /// keeps now, the answer could undo itself: as the bar thins to its
+    /// strip, Hyprland keeps less room and lays the window out again, and a
+    /// read of the desktop between the two would find the window short of
+    /// the larger room. A window that fills the room the bar shown leaves
+    /// fills it laid out in either.
+    ///
+    /// The outer gaps are Hyprland's options rather than a workspace
+    /// rule's: a rule that sets wider ones round a lone window keeps it off
+    /// the edges on purpose. A window may stop short of each side by the
+    /// inner gap, which the scrolling layout keeps there, and by a pixel or
+    /// two of Hyprland's rounding, `ROUNDING`.
+    pub fn maximised(&self, name: &str, room: [f32; 4]) -> bool {
+        let Some(m) = self.monitors.iter().find(|m| m.name == name) else {
+            return false;
+        };
+        let (g, b) = (self.gaps, self.gaps.border);
+        // How far in from each of the monitor's edges the window's border
+        // may start.
+        let side = |i: usize| m.reserved[i].max(room[i]) + g.outer[i] + g.inner[i] + ROUNDING;
+        let [top, right, bottom, left] = [0, 1, 2, 3].map(side);
+        let special = (m.special.as_ref())
+            .and_then(|s| self.workspaces.iter().find(|w| &w.name == s))
+            .map(|w| w.id);
+        let own = i64::from(std::process::id());
+        (self.clients.iter())
+            .filter(|c| c.workspace == m.workspace || Some(c.workspace) == special)
+            .filter(|c| !c.floating && c.pid != own)
+            .any(|c| {
+                c.at.0 - b <= m.x + left
+                    && c.at.1 - b <= m.y + top
+                    && c.at.0 + c.size.0 + b >= m.x + m.width - right
+                    && c.at.1 + c.size.1 + b >= m.y + m.height - bottom
+            })
+    }
+
     /// For the tests, which follow no Hyprland of the machine's: four
     /// workspaces on one monitor, the second in use, and two special ones.
     #[cfg(test)]
@@ -201,6 +281,7 @@ impl Desktop {
             special: None,
             fullscreen: false,
             app_fullscreen: false,
+            reserved: [0.0; 4],
             x: 0.0,
             y: 0.0,
             width: 1920.0,
@@ -247,6 +328,7 @@ impl Desktop {
                 client("kitty", -97, 0.0, 1920.0),
             ],
             specials: Vec::new(),
+            gaps: Gaps::default(),
         }
     }
 }
@@ -284,6 +366,44 @@ pub fn app_fullscreen(name: &str) -> bool {
     let desktop = lock(&DESKTOP);
     (desktop.as_ref())
         .is_some_and(|d| (d.monitors.iter()).any(|m| m.name == name && m.app_fullscreen))
+}
+
+/// Whether monitor `name` shows a window maximised, as
+/// [`Desktop::maximised`] has it with tonish's `room`; never outside
+/// Hyprland.
+pub fn maximised(name: &str, room: [f32; 4]) -> bool {
+    let desktop = lock(&DESKTOP);
+    (desktop.as_ref()).is_some_and(|d| d.maximised(name, room))
+}
+
+/// Whether the shell needs the windows' sizes followed: while any
+/// monitor's `bar.hide` is `Hide.Maximised`.
+static SIZES: AtomicBool = AtomicBool::new(false);
+
+/// How often the window with the focus is asked for while [`SIZES`] holds.
+/// Hyprland posts no event as a window or a scrolling layout's column is
+/// resized, by a key or the pointer, or as a window moves along its
+/// workspace, and the window resized or moved is almost always the one
+/// with the focus. Each ask is one request, answered in 14 µs on the
+/// user's machine (`j/activewindow`, against 135 µs for the seven requests
+/// of a whole read; measured from Python on 17 December 2026), and the
+/// desktop is read again only where the window has moved or changed its
+/// size. Four asks a second follow a resize as it is made, for under
+/// 0.1 ms a second.
+const SIZES_EVERY: Duration = Duration::from_millis(250);
+
+/// Has the windows' sizes followed too, or no longer, as `on` says. The
+/// reader takes it up as it next wakes: at Hyprland's next event, or at its
+/// next ask while it asks. Its first wait ends after a quarter of a second
+/// either way, `SIZES_EVERY`, by when the shell has answered.
+pub fn follow_sizes(on: bool) {
+    SIZES.store(on, Ordering::Relaxed);
+}
+
+/// Whether the windows' sizes are followed, for the tests.
+#[cfg(test)]
+pub fn sizes_followed() -> bool {
+    SIZES.load(Ordering::Relaxed)
 }
 
 /// tonish's own window among Hyprland's, the settings: the one window of
@@ -437,32 +557,89 @@ fn folder() -> Option<PathBuf> {
 
 fn follow(dir: &Path, events: UnixStream) {
     let mut events = BufReader::new(events);
-    let mut line = String::new();
+    let mut line = Vec::new();
+    // The wait for an event ends after each ask's time while the shell
+    // follows the sizes, and is set again only as that changes. A line cut
+    // off by the end of a wait stays in `line`, for the rest to join it: as
+    // bytes, since `read_line` drops what it read of a line cut inside a
+    // character, and the rest then reads as no text, which ends the reader.
+    let mut waiting = Some(SIZES_EVERY);
+    set_wait(&events, waiting);
+    // When the desktop was last read or the window with the focus asked
+    // for: events the reader takes no notice of, which come more often
+    // than the wait ends, still leave time to ask.
+    let mut asked = Instant::now();
     loop {
-        line.clear();
-        match events.read_line(&mut line) {
+        let waited = match events.read_until(b'\n', &mut line) {
             Ok(0) => break,
-            Ok(_) => {}
+            Ok(_) => {
+                let mut wanted = take(&String::from_utf8_lossy(&line));
+                line.clear();
+                // A switch comes as a burst, of a workspace's event, a
+                // monitor's and more: one read for all that arrived
+                // together.
+                while events.buffer().contains(&b'\n') {
+                    if events.read_until(b'\n', &mut line).is_err() {
+                        break;
+                    }
+                    wanted |= take(&String::from_utf8_lossy(&line));
+                    line.clear();
+                }
+                if wanted {
+                    refresh_in(dir);
+                    asked = Instant::now();
+                }
+                false
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => true,
             Err(e) => {
                 warn!("cannot read Hyprland's events: {e}");
                 break;
             }
-        }
-        let mut wanted = take(&line);
-        // A switch comes as a burst, of a workspace's event, a monitor's
-        // and more: one read for all that arrived together.
-        while events.buffer().contains(&b'\n') {
-            line.clear();
-            if events.read_line(&mut line).is_err() {
-                break;
+        };
+        let sizes = SIZES.load(Ordering::Relaxed);
+        if sizes && (waited || asked.elapsed() >= SIZES_EVERY) {
+            asked = Instant::now();
+            if resized(dir) {
+                refresh_in(dir);
             }
-            wanted |= take(&line);
         }
-        if wanted {
-            refresh_in(dir);
+        let every = sizes.then_some(SIZES_EVERY);
+        if every != waiting {
+            waiting = every;
+            set_wait(&events, waiting);
         }
     }
     warn!("Hyprland's event socket closed, so the workspaces stay as they were");
+}
+
+/// Has the wait for Hyprland's next event end after `every`, or never.
+fn set_wait(events: &BufReader<UnixStream>, every: Option<Duration>) {
+    if let Err(e) = events.get_ref().set_read_timeout(every) {
+        warn!("cannot follow the windows' sizes: {e}");
+    }
+}
+
+/// Whether the window with the focus is no longer where the desktop has it,
+/// or as large. Not where there is no such window, Hyprland answers
+/// nothing, or the desktop doesn't list the window, which is on its way in
+/// or out, as an event says: the next ask asks again.
+fn resized(dir: &Path) -> bool {
+    #[derive(Deserialize)]
+    struct Active {
+        address: String,
+        at: (f32, f32),
+        size: (f32, f32),
+    }
+    // With no window focused, Hyprland answers `{}`.
+    let Some(active) = (ask(dir, "j/activewindow").ok()).and_then(|t| parse::<Active>(&t).ok())
+    else {
+        return false;
+    };
+    let address = active.address.trim_start_matches("0x");
+    let desktop = lock(&DESKTOP);
+    let kept = (desktop.as_ref()).and_then(|d| d.clients.iter().find(|c| c.address == address));
+    kept.is_some_and(|c| (c.at, c.size) != (active.at, active.size))
 }
 
 /// Whether event `line` asks for a read, after noting a window's call for
@@ -544,6 +721,9 @@ struct RawMonitor {
     scale: f32,
     #[serde(default)]
     transform: i64,
+    /// In Hyprland's order: left, top, right, bottom.
+    #[serde(default)]
+    reserved: [f32; 4],
 }
 
 /// A monitor's workspace, or a window's. With none, as a monitor's special
@@ -650,7 +830,25 @@ fn read(dir: &Path) -> Result<Desktop, String> {
     // Older Hyprlands may lack the request; the rules only add the empty
     // special workspaces.
     let rules = ask(dir, "j/workspacerules").ok();
-    desktop_of(&monitors, &workspaces, &clients, rules.as_deref())
+    let mut desktop = desktop_of(&monitors, &workspaces, &clients, rules.as_deref())?;
+    desktop.gaps = gaps(dir);
+    Ok(desktop)
+}
+
+/// Hyprland's gaps and border, read with the desktop each time, since the
+/// game mode and `hyprctl keyword` change them without an event. Each is 0
+/// where Hyprland gives none of a kind [`Value`] has, which leaves a window
+/// short of the room, and the bar as it is.
+fn gaps(dir: &Path) -> Gaps {
+    let option = |name: &str| {
+        let answer = ask(dir, &format!("j/getoption {name}")).ok()?;
+        value_of(&answer).map(Value::sides)
+    };
+    Gaps {
+        outer: option("general:gaps_out").unwrap_or_default(),
+        inner: option("general:gaps_in").unwrap_or_default(),
+        border: option("general:border_size").map_or(0.0, |[all, ..]| all),
+    }
 }
 
 /// The desktop Hyprland's answers to `j/monitors`, `j/workspaces`,
@@ -701,6 +899,7 @@ fn desktop_of(
             let scale = if m.scale > 0.0 { m.scale } else { 1.0 };
             let fullscreen = full(&m.workspace.name) || full(&m.special.name);
             let app_fullscreen = app_full(&m.workspace.name) || app_full(&m.special.name);
+            let [left, top, right, bottom] = m.reserved;
             Monitor {
                 id: m.id,
                 name: m.name,
@@ -709,6 +908,7 @@ fn desktop_of(
                 special: Some(m.special.name).filter(|n| !n.is_empty()),
                 fullscreen,
                 app_fullscreen,
+                reserved: [top, right, bottom, left],
                 x: m.x,
                 y: m.y,
                 width: w / scale,
@@ -774,6 +974,7 @@ fn desktop_of(
         workspaces,
         clients,
         specials,
+        gaps: Gaps::default(),
     })
 }
 
@@ -1821,5 +2022,194 @@ mod tests {
         let windows = [-950.0, 10.0, 960.0].map(column);
         assert!(columns_of(&windows, "scrolling", false).is_some());
         assert_eq!(columns_of(&windows, "scrolling", true), None);
+    }
+
+    // ── Maximised ────────────────────────────────────────────────────────────
+
+    /// Hyprland's gaps and border on the user's machine, read on 17
+    /// December 2026.
+    const GAPS: Gaps = Gaps {
+        outer: [10.0; 4],
+        inner: [4.0; 4],
+        border: 2.0,
+    };
+
+    /// tonish's room with the user's bar shown: 28 logical pixels at the
+    /// top.
+    const ROOM: [f32; 4] = [28.0, 0.0, 0.0, 0.0];
+
+    /// Whether DP-1 shows a window maximised, with special workspace
+    /// `special` over it where it isn't empty, the layer surfaces keeping
+    /// `top` along its top, the user's gaps, and `windows` as `j/clients`
+    /// gives them.
+    fn maximised_on(special: &str, top: f32, windows: &[String]) -> bool {
+        let scale = r#""scale": 1"#;
+        let reserving = format!(r#"{scale}, "reserved": [0, {top}, 0, 0]"#);
+        let monitors = monitors(special).replace(scale, &reserving);
+        let clients = format!("[{}]", windows.join(", "));
+        let mut d = desktop_of(&monitors, &workspaces(&[]), &clients, None).unwrap();
+        d.gaps = GAPS;
+        d.maximised("DP-1", ROOM)
+    }
+
+    /// As [`window`], on workspace `name` of id `id` rather than on 1.
+    fn window_on(id: i64, name: &str, at: (f32, f32), size: (f32, f32)) -> String {
+        let one = r#""workspace": { "id": 1, "name": "1" }"#;
+        let other = format!(r#""workspace": {{ "id": {id}, "name": "{name}" }}"#);
+        window(at, size).replace(one, &other)
+    }
+
+    /// As zen lay alone on the user's workspace 一, tiled as master.
+    #[test]
+    fn a_lone_tiled_window_fills_its_monitor() {
+        assert!(maximised_on(
+            "",
+            28.0,
+            &[window((12.0, 40.0), (1896.0, 1028.0))]
+        ));
+        assert!(!maximised_on("", 28.0, &[]));
+    }
+
+    /// The scrolling layout keeps the inner gap at a column's sides even at
+    /// the monitor's full width, as Spotify's on the user's special
+    /// workspace.
+    #[test]
+    fn a_column_as_wide_as_the_monitor_fills_it_and_two_half_columns_don_t() {
+        assert!(maximised_on(
+            "",
+            28.0,
+            &[window((16.0, 40.0), (1888.0, 1028.0))]
+        ));
+        let halves = [
+            window((16.0, 40.0), (938.0, 1028.0)),
+            window((966.0, 40.0), (938.0, 1028.0)),
+        ];
+        assert!(!maximised_on("", 28.0, &halves));
+    }
+
+    #[test]
+    fn a_floating_window_never_fills_a_monitor_however_large() {
+        for (at, size) in [
+            ((12.0, 40.0), (1896.0, 1028.0)),
+            ((0.0, 0.0), (1920.0, 1080.0)),
+        ] {
+            assert!(!maximised_on("", 28.0, &[floating(at, size)]), "{at:?}");
+        }
+    }
+
+    /// As thunar lay alone on the user's workspace 三, whose rule
+    /// `r[3-5] w[t1]` sets gaps of 150 round a lone window.
+    #[test]
+    fn a_window_kept_off_the_edges_by_a_rule_s_wider_gaps_doesn_t_fill_it() {
+        let thunar = window((156.0, 180.0), (1608.0, 748.0));
+        assert!(!maximised_on("", 28.0, &[thunar]));
+    }
+
+    /// The scrolling layout places a column out of view past the monitor's
+    /// edge, on the same workspace.
+    #[test]
+    fn a_column_scrolled_out_of_view_doesn_t_fill_the_monitor() {
+        for x in [16.0 + 1920.0, 16.0 - 1920.0] {
+            let column = window((x, 40.0), (1888.0, 1028.0));
+            assert!(!maximised_on("", 28.0, &[column]), "{x}");
+        }
+    }
+
+    /// And one on a workspace the monitor doesn't show, its own special
+    /// one hidden or another, fills none.
+    #[test]
+    fn a_window_on_the_special_workspace_shown_fills_its_monitor() {
+        let music = window_on(-98, "special:music", (16.0, 40.0), (1888.0, 1028.0));
+        assert!(maximised_on(
+            "special:music",
+            28.0,
+            std::slice::from_ref(&music)
+        ));
+        assert!(!maximised_on("", 28.0, &[music]));
+        let third = window_on(3, "3", (12.0, 40.0), (1896.0, 1028.0));
+        assert!(!maximised_on("", 28.0, &[third]));
+    }
+
+    /// Hyprland keeps the strip's 8 and lays zen out 20 taller, which the
+    /// room the bar shown keeps still counts as filling, so that the bar
+    /// thinning doesn't undo itself.
+    #[test]
+    fn a_window_laid_out_in_the_strip_s_room_still_fills_the_monitor() {
+        assert!(maximised_on(
+            "",
+            8.0,
+            &[window((12.0, 20.0), (1896.0, 1048.0))]
+        ));
+    }
+
+    /// As a read of the desktop between tonish giving the room and
+    /// Hyprland laying the window out in it finds it.
+    #[test]
+    fn a_window_laid_out_before_the_room_was_given_still_fills_the_monitor() {
+        assert!(maximised_on(
+            "",
+            8.0,
+            &[window((12.0, 40.0), (1896.0, 1028.0))]
+        ));
+    }
+
+    /// Another program's bar, 32 above tonish's 28, keeps 60, and Hyprland
+    /// lays the window out below it, which tonish's own room alone would
+    /// leave short of the room.
+    #[test]
+    fn another_surface_s_room_on_the_bar_s_edge_leaves_less_room() {
+        let below = window((12.0, 72.0), (1896.0, 996.0));
+        assert!(maximised_on("", 60.0, std::slice::from_ref(&below)));
+        assert!(!maximised_on("", 28.0, &[below]));
+    }
+
+    /// They open maximised as they ship, and show their changes to the bar
+    /// on it.
+    #[test]
+    fn tonish_s_own_settings_fill_no_monitor() {
+        let of = |pid: u32| {
+            let pid = format!(r#"{{ "pid": {pid}, "#);
+            window((12.0, 40.0), (1896.0, 1028.0)).replacen('{', &pid, 1)
+        };
+        let own = std::process::id();
+        assert!(!maximised_on("", 28.0, &[of(own)]));
+        assert!(maximised_on("", 28.0, &[of(own + 1)]));
+    }
+
+    /// Hyprland gives it as left, top, right, bottom, and older ones none.
+    #[test]
+    fn the_reserved_room_is_read_in_css_order() {
+        let scale = r#""scale": 1"#;
+        let monitors = monitors("").replacen(scale, r#""scale": 1, "reserved": [1, 2, 3, 4]"#, 1);
+        let d = desktop_of(&monitors, &workspaces(&[]), "[]", None).unwrap();
+        assert_eq!(d.monitors[0].reserved, [2.0, 3.0, 4.0, 1.0]);
+        assert_eq!(d.monitors[1].reserved, [0.0; 4]);
+    }
+
+    /// One request each; an option Hyprland doesn't have reads as 0.
+    #[test]
+    fn gaps_are_read_from_hyprland_s_options() {
+        let options = [
+            ("general:gaps_out", Value::Gap([10, 20, 30, 40])),
+            ("general:gaps_in", Value::Int(4)),
+            ("general:border_size", Value::Int(2)),
+        ];
+        let hyprland = Answering::new(true, &options);
+        let dir = folder().unwrap();
+        let want = Gaps {
+            outer: [10.0, 20.0, 30.0, 40.0],
+            inner: [4.0; 4],
+            border: 2.0,
+        };
+        assert_eq!(gaps(&dir), want);
+        assert_eq!(hyprland.asked().len(), 3);
+        drop(hyprland);
+        let _none = Answering::new(true, &[]);
+        assert_eq!(gaps(&folder().unwrap()), Gaps::default());
+    }
+
+    #[test]
+    fn without_hyprland_no_monitor_is_maximised() {
+        assert!(!maximised("DP-1", ROOM));
     }
 }

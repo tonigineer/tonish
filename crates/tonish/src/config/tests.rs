@@ -16,7 +16,7 @@ use crate::panel::Orientation;
 use crate::testing::{Folder, output};
 use crate::widgets::power::Entry;
 use crate::widgets::powermode::Mode as PowerMode;
-use crate::widgets::{KINDS, SPACER};
+use crate::widgets::{KINDS, SPACER, SPACERS, is_spacer};
 
 fn settings(text: &str) -> Result<Config, String> {
     evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, None)
@@ -79,6 +79,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             gap: 0.0,
             radius: [0.0; 4],
             inverse_radius: 0.0,
+            hide: Hide::Never,
         },
         panel: Panels {
             radius: [14.0; 4],
@@ -391,6 +392,8 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             step: 5.0,
         },
         spacer: Spacer { width: 16.0 },
+        spacer2: Spacer { width: 24.0 },
+        spacer3: Spacer { width: 32.0 },
         widgets: Widgets {
             left: vec!["os".into()],
             center: vec![],
@@ -659,6 +662,8 @@ fn the_shipped_file_sets_every_setting() {
             "shadow",
             "sound",
             "spacer",
+            "spacer2",
+            "spacer3",
             "system",
             "theme",
             "tray",
@@ -707,8 +712,9 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
     let network = ["capsule", "label", "look", "signal"];
     assert_eq!(keys(&shipped.get("network").unwrap()), network);
-    let spacer = ["width"];
-    assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
+    for spacer in SPACERS {
+        assert_eq!(keys(&shipped.get(spacer).unwrap()), ["width"], "{spacer}");
+    }
     let shadow = ["direction", "distance", "softness", "strength"];
     assert_eq!(keys(&shipped.get("shadow").unwrap()), shadow);
     let hover = [
@@ -945,7 +951,7 @@ fn the_shipped_file_sets_every_setting() {
     let dnd: Table = notifications.get("dnd").unwrap();
     assert_eq!(keys(&dnd), ["critical", "fullscreen", "hours", "morning"]);
     assert_eq!(keys(&dnd.get("hours").unwrap()), ["from", "on", "to"]);
-    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+    for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
         let section: Table = shipped.get(kind.name).unwrap();
         let look: Table = section.get("look").unwrap();
         let parts = ["color", "font", "hover", "icons", "scale"];
@@ -1022,6 +1028,7 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("hud").unwrap()), ["show"]);
     let bar = [
         "gap",
+        "hide",
         "inverse_radius",
         "length",
         "orientation",
@@ -1054,6 +1061,10 @@ fn the_types_name_every_setting_and_constant() {
     named(&shipped);
     for (constant, value) in ORIENTATION {
         assert!(TYPES.contains(&format!("{constant}: Orientation")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in HIDE {
+        assert!(TYPES.contains(&format!("{constant}: Hide")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in LOOK {
@@ -1202,6 +1213,18 @@ fn every_look_has_a_constant() {
         let look = settings(&text).unwrap().controls.slider;
         assert_eq!(look.value(), value);
     }
+}
+
+#[test]
+fn every_hide_has_a_constant() {
+    let hides = [Hide::Never, Hide::Maximised];
+    assert_eq!(HIDE.len(), hides.len());
+    for ((constant, _), hide) in HIDE.into_iter().zip(hides) {
+        let text = format!("return {{ bar = {{ hide = Hide.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().bar.hide, hide);
+    }
+    let err = settings("return { bar = { hide = \"always\" } }").unwrap_err();
+    assert!(err.contains("bar.hide"), "{err}");
 }
 
 #[test]
@@ -2318,6 +2341,54 @@ fn the_spacer_may_be_in_a_part_as_often_as_it_likes_and_nothing_else_twice() {
 }
 
 #[test]
+fn every_spacer_may_be_in_a_part_as_often_as_it_likes() {
+    let list = SPACERS.repeat(3);
+    let quoted: Vec<_> = list.iter().map(|n| format!("{n:?}")).collect();
+    let text = format!(
+        "return {{ widgets = {{ left = {{ {}, \"clock\" }} }} }}",
+        quoted.join(", ")
+    );
+    let left = settings(&text).unwrap().widgets.left;
+    assert_eq!(left.len(), 10);
+    assert!(left[..9].iter().eq(&list), "{left:?}");
+}
+
+#[test]
+fn each_spacer_has_its_own_width_from_1_to_40() {
+    let widths = |c: &Config| c.spacers().map(|s| s.width);
+    assert_eq!(widths(&Config::default()), [16.0, 24.0, 32.0]);
+    let text =
+        "return { spacer = { width = 1 }, spacer2 = { width = 7 }, spacer3 = { width = 40 } }";
+    assert_eq!(widths(&settings(text).unwrap()), [1.0, 7.0, 40.0]);
+    let err = settings("return { spacer2 = { width = 0 } }").unwrap_err();
+    assert!(err.starts_with("config.luau: spacer2.width: "), "{err}");
+    assert!(err.contains("width 0 is outside 1 to 40"), "{err}");
+    let wide = settings("return { spacer3 = { width = 41 } }").unwrap();
+    assert_eq!(widths(&wide), [16.0, 24.0, 40.0]);
+}
+
+/// tonish 0.10.0 took a spacer up to 400 wide, and its files keep working:
+/// read as the widest, with a warning that names the setting, from where a
+/// file is read once.
+#[test]
+fn a_spacer_wider_than_40_is_read_as_40_and_named() {
+    let text = "return { spacer = { width = 120 } }";
+    assert_eq!(settings(text).unwrap().spacer.width, Spacer::MOST);
+    let mut set = BTreeMap::new();
+    set.insert("spacer.width", 120.0);
+    set.insert("spacer2.width", 40.0);
+    set.insert("spacer3.width", 12.0);
+    let wide = Spacer::too_wide(|path| set.get(path).copied());
+    assert_eq!(wide, [("spacer.width".to_owned(), 120.0)]);
+    set.insert("spacer.width", 40.0);
+    assert!(Spacer::too_wide(|path| set.get(path).copied()).is_empty());
+    let folder = Folder::new("config-wide-spacer");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, text).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(text));
+}
+
+#[test]
 fn a_setting_left_out_takes_the_shipped_value() {
     let config = settings("return { border = 2.5, bar = { thickness = 30 } }").unwrap();
     let shipped = Config::default();
@@ -2402,7 +2473,7 @@ fn the_shell_s_form_is_refused_for_hover_form() {
     assert!(err.contains("form takes HoverForm.Line"), "{err}");
     let text = every_look("{ hover = HoverForm.Shell }");
     let config = settings(&text).unwrap();
-    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+    for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
         assert_eq!(config.look(kind.name).unwrap().hover, None, "{}", kind.name);
     }
     let err = settings(r#"return { os = { look = { hover = "grid" } } }"#).unwrap_err();
@@ -3051,7 +3122,7 @@ fn quiet_hours_read_each_end_as_hh_mm() {
 /// Every widget's settings with `look` set to `look`, a Luau table.
 fn every_look(look: &str) -> String {
     let sections: Vec<String> = (KINDS.iter())
-        .filter(|k| k.name != SPACER)
+        .filter(|k| !is_spacer(k.name))
         .map(|k| format!("{} = {{ look = {look} }}", k.name))
         .collect();
     format!("return {{ {} }}", sections.join(", "))
@@ -3061,7 +3132,7 @@ fn every_look(look: &str) -> String {
 fn a_scale_runs_from_a_half_to_two() {
     for scale in [0.5, 2.0] {
         let config = settings(&every_look(&format!("{{ scale = {scale} }}"))).unwrap();
-        for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
             assert_eq!(
                 config.look(kind.name).unwrap().scale,
                 scale,
@@ -3070,7 +3141,7 @@ fn a_scale_runs_from_a_half_to_two() {
             );
         }
     }
-    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+    for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
         for scale in ["0.45", "2.1"] {
             let text = format!(
                 "return {{ {} = {{ look = {{ scale = {scale} }} }} }}",
@@ -3113,7 +3184,7 @@ fn a_look_s_weight_is_the_shell_s_or_from_100_to_900() {
 fn the_shell_s_set_and_style_are_a_look_s_alone() {
     let text = every_look("{ icons = { set = IconSet.Solar, style = IconStyle.Glow } }");
     let config = settings(&text).unwrap();
-    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+    for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
         let icons = config.look(kind.name).unwrap().icons;
         assert_eq!(icons.set, Some(IconSet::Solar), "{}", kind.name);
         assert_eq!(icons.style, Some(IconStyle::Glow), "{}", kind.name);

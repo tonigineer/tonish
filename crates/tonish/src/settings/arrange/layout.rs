@@ -1,14 +1,26 @@
-//! The editor laid out: where the parts and the palette stand, by the
-//! room the row has, and each part's heading and entries. Both drawing and
-//! finding what a press is on read it.
+//! The editor laid out: where the ruler, the parts and the palette stand,
+//! by the room the row has, and each part's heading and entries, a widget
+//! a row and spacers side by side a row of lines. Both drawing and finding
+//! what a press is on read it.
 
 use super::palette::Palette;
+use super::ruler::Ruler;
 use super::*;
 
+/// In a row of spacers: the room between two lines; the least a spacer's
+/// stretch of the row is across, which a narrow spacer's line keeps beside
+/// it, so that a press finds it between its neighbours; and the room
+/// between a line's end and the cross.
+const LINE_GAP: f32 = 2.0;
+const LEAST_STRETCH: f32 = 8.0;
+const CROSS_GAP: f32 = 4.0;
+
 /// The editor of a row as laid out: its corner, which the marker is placed
-/// from, the bar's three parts, the palette, and how high it is in all.
+/// from, the ruler over the parts, the bar's three parts, the palette, and
+/// how high it is in all.
 pub(in crate::settings) struct Editor {
     pub(in crate::settings) origin: Point,
+    pub(in crate::settings) ruler: Ruler,
     pub(in crate::settings) parts: [Part; 3],
     pub(in crate::settings) palette: Palette,
     pub(in crate::settings) height: f32,
@@ -17,8 +29,10 @@ pub(in crate::settings) struct Editor {
 /// A part as laid out: its box, as high as what it holds, and the box a
 /// drop lands in, down to the foot of the tallest part beside it, so that
 /// dropping at the end of a short part needs no aim; in its heading, the
-/// middle of its line, the small bar that lights the part, and the +; and
-/// each entry's box, or the slot an empty part takes a widget in.
+/// middle of its line, the small bar that lights the part, and the +; each
+/// entry's box, which a press finds it by, a spacer's its stretch of its
+/// row; each spacer's line, by its entry's place; and the slot an empty
+/// part takes a widget in.
 pub(in crate::settings) struct Part {
     pub(in crate::settings) r: [Point; 2],
     pub(in crate::settings) zone: [Point; 2],
@@ -26,7 +40,21 @@ pub(in crate::settings) struct Part {
     pub(in crate::settings) glyph: [Point; 2],
     pub(in crate::settings) add: [Point; 2],
     pub(in crate::settings) entries: Vec<[Point; 2]>,
+    pub(in crate::settings) spacers: Vec<Option<Laid>>,
     pub(in crate::settings) empty: Option<[Point; 2]>,
+}
+
+/// A spacer on a part as laid out: its line's start and end across, at its
+/// row's middle, as long as its width drawn to scale; the middle of its
+/// number, across, in the column of a widget's tile; and the first and the
+/// last entry of its row, by their places, the last of which has the
+/// cross.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::settings) struct Laid {
+    pub(in crate::settings) line: (f32, f32),
+    pub(in crate::settings) middle: f32,
+    pub(in crate::settings) number: f32,
+    pub(in crate::settings) row: (usize, usize),
 }
 
 /// Where the parts and the palette stand across a row: each part's start
@@ -96,17 +124,27 @@ impl Settings {
         self.editor_in(across, 0.0).height
     }
 
-    /// The editor in a row that runs `across`, from `top` down.
+    /// The editor in a row that runs `across`, from `top` down: the ruler
+    /// across the parts' room, from the first part's start to the last
+    /// part's end where they stand side by side, the parts under it, and a
+    /// palette beside them level with the ruler.
     fn editor_in(&self, across: (f32, f32), top: f32) -> Editor {
         let a = self.arrangement(across);
         let gap = self.m.gap();
-        let mut y = top;
+        let room = if a.beside {
+            (a.parts[0].0, a.parts[2].1)
+        } else {
+            a.parts[0]
+        };
+        let ruler = self.ruler_in(room, top);
+        let parts_top = ruler.r[1].y;
+        let mut y = parts_top;
         let mut parts: [Part; 3] = std::array::from_fn(|k| {
-            let part = self.part_in(k, a.parts[k], if a.beside { top } else { y });
+            let part = self.part_in(k, a.parts[k], if a.beside { parts_top } else { y });
             y = part.r[1].y + gap;
             part
         });
-        let foot = (parts.iter()).fold(top, |foot, p| foot.max(p.r[1].y));
+        let foot = (parts.iter()).fold(parts_top, |foot, p| foot.max(p.r[1].y));
         if a.beside {
             for part in &mut parts {
                 part.zone[1].y = foot;
@@ -117,30 +155,65 @@ impl Settings {
         Editor {
             origin: Point::new(across.0, top),
             height: palette.r[1].y.max(foot) - top,
+            ruler,
             parts,
             palette,
         }
     }
 
+    /// Across an entry that starts at `a`: the middle of a widget's tile,
+    /// where a spacer's number stands, and where a widget's title starts,
+    /// where a spacer's line does.
+    pub(in crate::settings) fn columns(&self, a: f32) -> (f32, f32) {
+        let tile = a + 3.0 + self.m.handle() + 9.0;
+        (tile + self.m.tile() / 2.0, tile + self.m.tile() + 9.0)
+    }
+
     /// Part `k` from `x0` to `x1`, from `top` down: its heading, then its
-    /// entries one under the other, a widget's taller than a spacer's.
+    /// entries one under the other, a widget a row, and spacers side by
+    /// side in the list a row of their lines, as many as the row holds
+    /// before the cross, each as long as its width as the window shows it.
     fn part_in(&self, k: usize, (x0, x1): (f32, f32), top: f32) -> Part {
         let m = self.m;
         let pad = m.entry_pad();
+        let (a, b) = (x0 + pad, x1 - pad);
         let head = top + m.part_head() / 2.0;
+        let widths = self.spacer_widths();
+        let (number, start) = self.columns(a);
+        let end = Self::cross(rect(a, top, b, top))[0].x - CROSS_GAP;
         let mut y = top + m.part_head();
-        let entries: Vec<_> = (self.lists[k].iter())
-            .map(|name| {
-                let h = if is_spacer(name) {
-                    m.spacer()
-                } else {
-                    m.entry()
-                };
-                let r = rect(x0 + pad, y, x1 - pad, y + h);
-                y += h + m.entry_gap();
-                r
-            })
-            .collect();
+        let n = self.lists[k].len();
+        let mut entries = vec![rect(a, y, b, y); n];
+        let mut spacers: Vec<Option<Laid>> = vec![None; n];
+        // The places of the spacers in the row being laid out, and where its
+        // last line's stretch ends.
+        let mut row: Vec<usize> = Vec::new();
+        let mut x = start;
+        for (i, name) in self.lists[k].iter().enumerate() {
+            let Some(kind) = spacer_kind(name) else {
+                y = self.end_row(&mut row, (a, b), number, y, (&mut entries, &mut spacers));
+                entries[i] = rect(a, y, b, y + m.entry());
+                y += m.entry() + m.entry_gap();
+                continue;
+            };
+            // Short of the cross, which the widest spacer's line would reach
+            // in a part at its narrowest at the smallest font.
+            let length = m.to_scale(widths[kind]).min((end - start).max(1.0));
+            let mut from = if row.is_empty() { start } else { x + LINE_GAP };
+            if !row.is_empty() && from + length > end {
+                y = self.end_row(&mut row, (a, b), number, y, (&mut entries, &mut spacers));
+                from = start;
+            }
+            spacers[i] = Some(Laid {
+                line: (from, from + length),
+                middle: y + m.spacer() / 2.0,
+                number,
+                row: (i, i),
+            });
+            row.push(i);
+            x = from + length.max(LEAST_STRETCH);
+        }
+        y = self.end_row(&mut row, (a, b), number, y, (&mut entries, &mut spacers));
         let empty = entries.is_empty().then(|| {
             let r = rect(x0 + pad, y, x1 - pad, y + m.entry());
             y += m.entry() + m.entry_gap();
@@ -168,8 +241,50 @@ impl Settings {
             glyph,
             add,
             entries,
+            spacers,
             empty,
         }
+    }
+
+    /// The row of spacers at places `row` ended, from `y` down, between `a`
+    /// and `b`: each spacer's box its stretch of the row, from the row's
+    /// start or halfway from the line before, to halfway to the next line
+    /// or the row's end, and the spacers' numbers side by side, centred on
+    /// `number`. Returns where the next entry starts, and leaves `row`
+    /// empty for the next.
+    fn end_row(
+        &self,
+        row: &mut Vec<usize>,
+        (a, b): (f32, f32),
+        number: f32,
+        y: f32,
+        (entries, spacers): (&mut [[Point; 2]], &mut [Option<Laid>]),
+    ) -> f32 {
+        let (Some(&first), Some(&last)) = (row.first(), row.last()) else {
+            return y;
+        };
+        let m = self.m;
+        let lines: Vec<(f32, f32)> = (row.iter())
+            .filter_map(|&i| spacers[i].map(|s| s.line))
+            .collect();
+        // A digit's width and a little, at the numbers' size.
+        let apart = m.small() * 2.0 / 3.0;
+        let numbers = number - (row.len() - 1) as f32 * apart / 2.0;
+        for (j, &i) in row.iter().enumerate() {
+            let from = j
+                .checked_sub(1)
+                .map_or(a, |p| (lines[p].1 + lines[j].0) / 2.0);
+            let to = lines
+                .get(j + 1)
+                .map_or(b, |next| (lines[j].1 + next.0) / 2.0);
+            entries[i] = rect(from, y, to, y + m.spacer());
+            if let Some(laid) = &mut spacers[i] {
+                laid.number = numbers + j as f32 * apart;
+                laid.row = (first, last);
+            }
+        }
+        row.clear();
+        y + m.spacer() + m.entry_gap()
     }
 
     /// The cross at the end of a spacer's entry `[a, b]`, which removes it.
@@ -184,6 +299,9 @@ impl Settings {
             return None;
         }
         let editor = self.editor(p);
+        if let Some(kind) = editor.ruler.at(local) {
+            return Some(Hit::Ruler(kind));
+        }
         for (k, part) in editor.parts.iter().enumerate() {
             if contains(part.add, local) {
                 return Some(Hit::Add(k));
@@ -191,14 +309,17 @@ impl Settings {
             let Some(i) = part.entries.iter().position(|r| contains(*r, local)) else {
                 continue;
             };
-            if is_spacer(&self.lists[k][i]) && contains(Self::cross(part.entries[i]), local) {
+            // A row's cross is its last spacer's, whose stretch holds the
+            // row's end, so that it removes the spacer lit under it.
+            let last = part.spacers[i].is_some_and(|s| s.row.1 == i);
+            if last && contains(Self::cross(part.entries[i]), local) {
                 return Some(Hit::RemoveSpacer(k, i));
             }
             return Some(Hit::Entry(k, i));
         }
         let palette = &editor.palette;
-        if contains(palette.spacer, local) {
-            return Some(Hit::PaletteSpacer);
+        if let Some(kind) = (palette.spacers.chips.iter()).position(|&r| contains(r, local)) {
+            return Some(Hit::PaletteSpacer(kind));
         }
         (palette.lines.iter())
             .flat_map(|line| &line.chips)

@@ -28,6 +28,25 @@ const CAPSULE_EDGE: f32 = 2.0;
 /// Logical pixels along the panel between two components.
 pub const GAP: f32 = 4.0;
 
+/// How thick the bar's strip is inside its line, in tonish's pixels: room
+/// for the workspaces' dots, and an edge the pointer finds at the
+/// monitor's edge, which takes little from a window.
+pub const STRIP: f32 = 6.0;
+
+/// How far the bar has thinned to its strip, which `Shell::thin` writes
+/// from what the bar's hiding asks. Its default is the bar as the layout
+/// makes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Thinning {
+    /// It keeps only the strip's room for windows.
+    pub room: bool,
+    /// Its surface is only as deep as the strip.
+    pub surface: bool,
+    /// How far it is drawn toward the strip, from 0, its own thickness, to
+    /// 1, the strip's, on a surface of either depth.
+    pub drawn: f32,
+}
+
 pub struct Panel {
     pub anchor: Anchor,
     pub orientation: Orientation,
@@ -56,6 +75,10 @@ pub struct Panel {
     /// The frame it sits inside, which draws its body and keeps its room,
     /// so that the two curve into each other.
     pub frame: Option<Frame>,
+    /// Only the bar's ever thins. The room it keeps changes apart from its
+    /// surface, so that a peek over a window, which keeps the strip's room,
+    /// lays no window out again.
+    pub thinning: Thinning,
 }
 
 /// Where along the panel a component goes: in from its start, round its
@@ -210,6 +233,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         capsuled: Vec::new(),
         looks: Vec::new(),
         frame,
+        thinning: Thinning::default(),
     };
     let widgets = &config.widgets;
     // A widget has the bar's room in a capsule as without one: the capsule
@@ -222,7 +246,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
     ] {
         for name in names {
             // Room needs no box round it, which would show it as a widget.
-            let capsuled = name != crate::widgets::SPACER
+            let capsuled = !crate::widgets::is_spacer(name)
                 && (widgets.capsule.show || own_capsule(name, config));
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
@@ -277,10 +301,12 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
 
 /// As [`component`], once its look's font is chosen and its fit scaled.
 fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> Option<Component> {
+    if let Some(k) = crate::widgets::spacer_kind(name) {
+        return Some(Component::Spacer(config.spacers()[k].width * fit.zoom));
+    }
     let size = config.font.size;
     let symbols = &own.symbols;
     match name {
-        crate::widgets::SPACER => Some(Component::Spacer(config.spacer.width * fit.zoom)),
         "os" => Some(Component::Os(Os::new(&config.os, symbols, size, fit))),
         "tray" => Some(Component::Tray(crate::widgets::tray::Tray::new(
             &config.tray,
@@ -505,25 +531,106 @@ impl Panel {
         }
     }
 
-    /// Across, its thickness and its line on either side where it shows
-    /// one: the surface's, and the room it keeps for windows. On whole
-    /// pixels, as the surface's size is, so that what hangs from it hangs
-    /// from where the surface ends: past a 22 px bar's line of 1.5, from
-    /// 23.5, a card's concave corners left a row bare beside the bar's
-    /// line, which the surface cut off at 23.
+    /// Across, its surface's depth: its own, or the strip's while its
+    /// surface is thinned. Cards, the notifications' column and the frame
+    /// hang from where it ends.
     pub fn depth(&self) -> f32 {
+        if self.thinning.surface {
+            self.strip_depth()
+        } else {
+            self.own_depth()
+        }
+    }
+
+    /// Across, the room it keeps for windows: its own depth, or the
+    /// strip's while it keeps only that.
+    pub fn room_depth(&self) -> f32 {
+        if self.thinning.room {
+            self.strip_depth()
+        } else {
+            self.own_depth()
+        }
+    }
+
+    /// Across, its thickness and its line on either side where it shows
+    /// one. On whole pixels, as the surface's size is, so that what hangs
+    /// from it hangs from where the surface ends: past a 22 px bar's line
+    /// of 1.5, from 23.5, a card's concave corners left a row bare beside
+    /// the bar's line, which the surface cut off at 23.
+    pub fn own_depth(&self) -> f32 {
         (self.thickness + self.edges.border + self.back_line()).floor()
     }
 
-    /// Where its fill starts across its surface, from the surface's top or
-    /// left, whichever side of it is on. What [`Panel::depth`] leaves off
-    /// goes from its back, where a touching bar shows no line, so that its
-    /// line on its inner side keeps its width and ends at the surface's
-    /// edge.
-    fn fill_start(&self) -> f32 {
+    /// Across, its strip's [`STRIP`] and its line, on whole pixels as
+    /// [`Panel::own_depth`] is. Against a frame, at least the frame's edge,
+    /// which a thinner strip would leave a step in; never deeper than the
+    /// panel itself.
+    pub fn strip_depth(&self) -> f32 {
+        let frame = (self.frame)
+            .filter(|_| self.gap == 0.0)
+            .map_or(0.0, |f| f.inner_edge());
+        let strip = (STRIP + self.edges.border + self.back_line()).max(frame);
+        strip.floor().min(self.own_depth())
+    }
+
+    /// Across, how deep it is drawn now, its line included, on its way
+    /// between its own depth and the strip's.
+    fn drawn_depth(&self) -> f32 {
+        let own = self.own_depth();
+        own + (self.strip_depth() - own) * self.thinning.drawn
+    }
+
+    /// Its thickness inside its line as it is drawn now: thinner by as much
+    /// as it is drawn less deep.
+    fn drawn_thickness(&self) -> f32 {
+        self.thickness - (self.own_depth() - self.drawn_depth())
+    }
+
+    /// What it draws of its components: every one, but drawn all the way
+    /// to its strip, the workspaces alone, as dots.
+    pub fn shown_components(&self) -> impl Iterator<Item = &Component> {
+        let thinned = self.thinning.drawn >= 1.0;
+        (self.components.iter()).filter(move |c| !thinned || matches!(c, Component::Workspaces(_)))
+    }
+
+    /// Whether `at` on its surface is on it as it is drawn now: while it
+    /// thins or grows, its surface reaches past it, and takes the pointer
+    /// there all the same.
+    pub fn on_drawn(&self, at: (f32, f32)) -> bool {
+        let across = self.orientation.across(at);
         match self.side() {
-            Side::Below | Side::Right => self.depth() - self.thickness - self.edges.border,
-            Side::Above | Side::Left => self.edges.border,
+            Side::Below | Side::Right => across < self.drawn_depth(),
+            Side::Above | Side::Left => across >= self.depth() - self.drawn_depth(),
+        }
+    }
+
+    /// The depth of its surface `size` large, which it is drawn on: the
+    /// strip's where the surface is nearer that than its own. The first
+    /// frame after [`Thinning::surface`] has changed comes at the size from
+    /// before, until the compositor has the surface's new one, and a frame
+    /// drawn for the size the panel asks for would show the whole bar for
+    /// it, or the strip at the wrong end.
+    fn surface_depth(&self, size: (f32, f32)) -> f32 {
+        let (own, strip) = (self.own_depth(), self.strip_depth());
+        if self.orientation.across(size) < (own + strip) / 2.0 {
+            strip
+        } else {
+            own
+        }
+    }
+
+    /// Where its fill starts across its surface, `size` large, from the
+    /// surface's top or left, whichever side of it is on. What
+    /// [`Panel::own_depth`] leaves off goes from its back, where a touching
+    /// bar shows no line, so that its line on its inner side keeps its
+    /// width and ends at the surface's edge. Its back stays where it is as
+    /// it thins, and its inner side moves.
+    fn fill_start(&self, size: (f32, f32)) -> f32 {
+        match self.side() {
+            Side::Below | Side::Right => self.own_depth() - self.thickness - self.edges.border,
+            Side::Above | Side::Left => {
+                self.edges.border + (self.surface_depth(size) - self.drawn_depth())
+            }
         }
     }
 
@@ -537,9 +644,9 @@ impl Panel {
 
     /// As [`Panel::fill_on`], on its surface, `size` large: on a surface
     /// deeper than [`Panel::depth`], as a zoom can land it, on to its inner
-    /// end, inside its line.
+    /// end, inside its line, where it is drawn as deep as its surface.
     fn fill(&self, size: (f32, f32)) -> [Point; 2] {
-        let (room, start) = (self.room(), self.fill_start());
+        let (room, start) = (self.room(), self.fill_start(size));
         let length = self.orientation.along(size);
         // At a zoom the engine lands the surface's inner end, where the room
         // it keeps for windows ends, on a whole logical pixel, which can lie
@@ -547,16 +654,18 @@ impl Panel {
         // 1.25 are 27.5 logical ones, and the room 28. The fill reaches it,
         // up to its line, rather than leave what lies behind the surface
         // showing between it and a window. `size` is the box that landed, so
-        // the edge isn't worked out again here.
+        // the edge isn't worked out again here. Drawn thinner than its
+        // surface, as it thins or grows, it stops where it is drawn to.
+        let whole = self.drawn_depth() >= self.surface_depth(size);
         let inner = match self.side() {
-            Side::Below | Side::Right => self.orientation.across(size) - self.edges.border,
-            Side::Above | Side::Left => 0.0,
+            Side::Below | Side::Right if whole => self.orientation.across(size) - self.edges.border,
+            _ => 0.0,
         };
         let (a0, a1, c0, c1) = (
             room,
             length - room,
             start,
-            (start + self.thickness).max(inner),
+            (start + self.drawn_thickness()).max(inner),
         );
         match self.orientation {
             Orientation::Horizontal => [Point::new(a0, c0), Point::new(a1, c1)],
@@ -690,7 +799,7 @@ impl Panel {
         // so that no room another surface keeps first can move it.
         let exclusive = match (self.frame, self.along_edge()) {
             (Some(_), _) => -1,
-            (None, true) => self.depth() as i32,
+            (None, true) => self.room_depth() as i32,
             (None, false) => 0,
         };
         let g = (self.gap + self.inset()) as i32;
@@ -743,7 +852,10 @@ impl Panel {
             // surface cuts it off.
             let (side, hangs) = (self.side(), self.hangs());
             let whole = hang::grown(self.fill(size), side, hangs, self.edges.border);
-            let edges = self.edges.outside();
+            // Fitted to how thick it is drawn, as `layout` fits them to its
+            // thickness: on the strip, a shorter bar's concave corners
+            // would hang past it, and round corners overlap.
+            let edges = (self.edges).fit(self.drawn_thickness(), side).outside();
             if self.shadow.casts() {
                 hang::shadow(scene, whole, side, hangs, edges, 0.0, &self.shadow);
             }
@@ -758,7 +870,45 @@ impl Panel {
                 self.edges.line_color(t),
             );
         }
-        self.draw_contents(scene, size, Point::new(0.0, 0.0), pen);
+        // The widgets fade out early as it thins, and in late as it grows,
+        // once there is room for them, and the workspaces' dots the other
+        // way round, as the sketch the user chose has them.
+        let thinned = self.thinning.drawn;
+        let shown = smoothstep(0.45, 1.0, 1.0 - thinned);
+        if shown > 0.0 {
+            let from = scene.shapes.len();
+            self.draw_contents(scene, size, Point::new(0.0, 0.0), pen);
+            if shown < 1.0 {
+                scene.fade(from, shown);
+            }
+        }
+        let dots = 1.0 - smoothstep(0.0, 0.45, 1.0 - thinned);
+        if dots > 0.0 {
+            self.draw_strip(scene, size, dots, pen);
+        }
+    }
+
+    /// What the strip shows, on a surface `size` large, at `fade`: the
+    /// workspaces' dots, where the workspaces are on the bar, in the middle
+    /// of the strip across.
+    fn draw_strip(&self, scene: &mut Scene, size: (f32, f32), fade: f32, pen: &mut Pen) {
+        let strip = self.thickness - (self.own_depth() - self.strip_depth());
+        let across = match self.side() {
+            Side::Below | Side::Right => self.fill_start(size) + strip / 2.0,
+            Side::Above | Side::Left => {
+                self.edges.border + (self.surface_depth(size) - self.strip_depth()) + strip / 2.0
+            }
+        };
+        for (k, c) in self.components.iter().enumerate() {
+            let Component::Workspaces(w) = c else {
+                continue;
+            };
+            let along = self.orientation.along(self.middle(k, size));
+            let (x, y) = self.orientation.size(along, across);
+            self.as_own(k, pen, |pen| {
+                w.draw_strip(scene, Point::new(x, y), fade, pen);
+            });
+        }
     }
 
     /// What it holds, on a surface `size` large, its own at `origin` on
@@ -959,8 +1109,14 @@ impl Panel {
                 length / 2.0 - all / 2.0 + taken(0..k) + half
             }
         };
+        // Riding with its inner edge as it thins, which its back stays
+        // behind on the sides where the fill starts at the back.
+        let ride = match self.side() {
+            Side::Below | Side::Right => self.thickness - self.drawn_thickness(),
+            Side::Above | Side::Left => 0.0,
+        };
         self.orientation
-            .size(along, self.fill_start() + self.thickness / 2.0)
+            .size(along, self.fill_start(size) + self.thickness / 2.0 - ride)
     }
 
     /// The part component `k` is in: one without one, as in a panel made by

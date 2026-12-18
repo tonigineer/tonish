@@ -128,6 +128,9 @@ pub(super) const TURN: [(&str, &str); 4] = [
     ("Left", "left"),
 ];
 
+/// The global `Hide`, as [`ORIENTATION`] is `Orientation`, for [`Hide`].
+pub(super) const HIDE: [(&str, &str); 2] = [("Never", "never"), ("Maximised", "maximised")];
+
 /// The global `Quality`, as [`ORIENTATION`] is `Orientation`, for
 /// [`Quality`].
 pub(super) const QUALITY: [(&str, &str); 6] = [
@@ -419,6 +422,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     lua.globals().set("monitor", m)?;
     lua.globals().set("profile", profile)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
+    constants(&lua, "Hide", &HIDE)?;
     constants(&lua, "Look", &LOOK)?;
     // `Shell` among them for a widget's look, which takes the shell's set,
     // style or form for it, and which `icons.set`, `icons.style` and
@@ -996,8 +1000,9 @@ pub(super) fn message(e: mlua::Error) -> String {
 }
 
 /// Also checks that it runs, for the stand-in monitor, and names each
-/// retired setting it sets: here, where a file is read once at every save,
-/// rather than as it runs, once for every monitor and twice at a scale.
+/// retired setting it sets and each spacer's width past [`Spacer::MOST`]:
+/// here, where a file is read once at every save, rather than as it runs,
+/// once for every monitor and twice at a scale.
 pub fn read(path: &Path) -> Result<String, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = chunk(path);
@@ -1011,7 +1016,17 @@ pub fn read(path: &Path) -> Result<String, String> {
     for (part, widget) in retire_widgets(&mine)? {
         warn!(widget = %widget, part = %part, file = %path.display(), "a widget tonish no longer has is left out");
     }
+    for (setting, width) in Spacer::too_wide(|path| number(&mine, path)) {
+        warn_too_wide(&setting, width, path);
+    }
     Ok(text)
+}
+
+/// One message for the settings file and the changes files alike, which
+/// [`read`] and [`Changes::read`](crate::changes::Changes::read) give for
+/// each width [`Spacer::too_wide`] finds in them.
+pub fn warn_too_wide(setting: &str, width: f32, file: &Path) {
+    warn!(setting = %setting, width = ?width, widest = ?Spacer::MOST, file = %file.display(), "a spacer wider than the widest is read as the widest");
 }
 
 /// The chunk name that makes Luau's errors start with the file's path.

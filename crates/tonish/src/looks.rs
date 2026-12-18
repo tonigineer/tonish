@@ -1263,14 +1263,37 @@ pub fn button(
     c: Ink,
 ) {
     let (color, middle) = button_box(scene, look, at, width, hover, c);
-    // As its toggle says ON and OFF.
-    let (text, size) = match look {
-        Look::Labels => (word.to_uppercase(), 8.5),
-        _ => (word.to_owned(), WORD),
-    };
+    let (text, size) = button_word(look, word);
     let room = width - 2.0 * BUTTON_PAD - lamp(look);
     let text = pen.fit_in(crate::fonts::Family::Sans, &text, room, size);
     pen.text(scene, &text, middle, size, color);
+}
+
+/// How [`button`] writes `word` in `look`, and at what size.
+fn button_word(look: Look, word: &str) -> (String, f32) {
+    match look {
+        // As its toggle says ON and OFF.
+        Look::Labels => (word.to_uppercase(), 8.5),
+        _ => (word.to_owned(), WORD),
+    }
+}
+
+/// How wide [`button`] needs to be in `look` to show `word` whole, as
+/// `pen` measures it: its word, the room it keeps from either side, and
+/// Hardware's and Field's mark, rounded up to a whole logical pixel.
+pub fn button_width(pen: &mut Pen, look: Look, word: &str) -> f32 {
+    let (text, size) = button_word(look, word);
+    (pen.width(&text, size) + 2.0 * BUTTON_PAD + lamp(look)).ceil()
+}
+
+/// How wide [`choice`] needs to be to show each of `words` whole, as `pen`
+/// measures them: a segment for each, as wide as the widest word and the
+/// room a button keeps from either side of its own, rounded up to a whole
+/// logical pixel. No look's marks reach into that room from a segment's
+/// edge as far as its word, so it is the same in each.
+pub fn choice_width(pen: &mut Pen, words: &[&str]) -> f32 {
+    let widest = (words.iter()).fold(0.0, |most: f32, w| most.max(pen.width(w, WORD)));
+    ((widest + 2.0 * BUTTON_PAD) * words.len() as f32).ceil()
 }
 
 /// The side of the symbol on a button, as a choice's word is about as
@@ -1523,6 +1546,37 @@ mod tests {
                         assert!(p0.y >= 80.0 && p1.y <= 140.0, "{look:?}: {p0:?} {p1:?}");
                     }
                 }
+            }
+        });
+    }
+
+    /// A button as wide as [`button_width`] gives writes its word whole in
+    /// every look, Hardware's and Field's mark and Labels' capitals
+    /// included; and a choice as wide as [`choice_width`] gives keeps each
+    /// word a button's room from either side of its segment, which a
+    /// choice's words have alike in every look.
+    #[test]
+    fn a_button_and_a_choice_as_wide_as_their_words_cut_none_short() {
+        use crate::fonts::Family;
+        use crate::testing::written_in;
+        let c = Ink::new(&Theme::builtin(), 1.0);
+        let at = Point::new(10.0, 10.0);
+        for look in Look::ALL {
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                let width = button_width(pen, look, "Clear all");
+                button(&mut scene, pen, look, at, width, "Clear all", false, c);
+            });
+            let (word, size) = button_word(look, "Clear all");
+            let written = written_in(&scene, Family::Sans, &word, size);
+            assert_eq!(written.map(|w| w.len()), Some(1), "{look:?}");
+        }
+        let lengths = ["For 1 hour", "Until 08:00", "Until I stop"];
+        with_pen(|pen| {
+            let segment = choice_width(pen, &lengths) / lengths.len() as f32;
+            for word in lengths {
+                let room = segment - 2.0 * BUTTON_PAD;
+                assert_eq!(pen.fit_in(Family::Sans, word, room, WORD), word);
             }
         });
     }

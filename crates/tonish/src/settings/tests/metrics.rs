@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::config::Font;
+use crate::icons::symbols::Symbol;
 
 fn font(family: &str, size: f32) -> Font {
     Font {
@@ -20,6 +21,17 @@ fn drawn_at(font: &Font, (area, part): (usize, usize), size: (f32, f32)) -> Sett
         ..Config::default()
     };
     let mut s = showing(area, part, &config);
+    measure(&mut s, font, size);
+    s
+}
+
+/// What `s` shows drawn once in `font`, which measures the names and the
+/// lines in it, in a window `size` large.
+fn measure(s: &mut Settings, font: &Font, size: (f32, f32)) {
+    let config = Config {
+        font: font.clone(),
+        ..Config::default()
+    };
     let mut scene = Scene::new();
     with_pen(|pen| {
         pen.fonts.choose(&config.font);
@@ -33,9 +45,8 @@ fn drawn_at(font: &Font, (area, part): (usize, usize), size: (f32, f32)) -> Sett
             &none(),
             pen,
             now,
-        )
+        );
     });
-    s
 }
 
 /// As [`drawn_at`], the first part, in a window as large as the monitor.
@@ -145,10 +156,10 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                                     (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x))
                                 }
                             };
-                            let arrow = dot_rect(&p)[0].x;
+                            let [arrow, to] = arrow_rect(&p).map(|a| a.x);
                             assert!(
-                                end < arrow && arrow < control,
-                                "{} in {family} at {size} in {window:?}: label to {end}, arrow from {arrow}, control from {control}",
+                                end < arrow && to <= control,
+                                "{} in {family} at {size} in {window:?}: label to {end}, arrow from {arrow} to {to}, control from {control}",
                                 p.row.path
                             );
                         }
@@ -230,44 +241,90 @@ fn what_was_measured_is_measured_again_in_a_new_font() {
     }
 }
 
-/// On every row with a control, in every part, on the row's first line
-/// and a gap before where its control starts, so that it is read with the
-/// value it drops; on a command's, whose field has a line of its own, at
-/// the end of the label's, over the field's end; and on the editor of the
-/// bar's widgets, whose words lead it, at the end of their first line,
-/// which they stop short of.
-#[test]
-fn the_arrow_that_drops_a_change_sits_just_before_its_control() {
-    let config = Config::default();
-    let mut blocks = 0;
+/// Every page in `font`, each drawn once in a window `size` large, which
+/// measures its labels in that font, by what it is: each part of every
+/// area, and what a search found, which comes from every area.
+fn pages(font: &Font, size: (f32, f32)) -> Vec<(String, Settings)> {
+    let mut pages = Vec::new();
     for (a, area) in AREAS.iter().enumerate() {
         for part in 0..area.parts.len() {
-            let s = showing(a, part, &config);
-            for p in s.rows(SCREEN) {
-                let [d0, d1] = dot_rect(&p);
-                let middle = (d0.y + d1.y) / 2.0;
-                if p.row.label.is_empty() {
-                    let end = p.group[1].x - m().inset();
-                    assert_eq!(d1.x, end, "{}", p.row.path);
-                    assert_eq!(middle, p.top() + m().about_line() / 2.0);
-                    let words = s.words(p.row, (p.group[0].x, p.group[1].x));
-                    if !p.row.paths().is_empty() {
-                        assert!(label_x(&p) + words <= d0.x, "{}", p.row.path);
-                        blocks += 1;
+            let name = format!("{} › {}", area.name, area.parts[part].name);
+            pages.push((name, drawn_at(font, (a, part), size)));
+        }
+    }
+    let mut found = drawn_at(font, (0, 0), size);
+    super::search::search(&mut found, "s");
+    measure(&mut found, font, size);
+    assert!(
+        found.rows(size).len() > 50,
+        "the search finds rows of every kind"
+    );
+    pages.push(("the search".into(), found));
+    pages
+}
+
+/// In a window without the room for the card, on every page and the
+/// search's, at any width and font size: the arrows of the rows with a
+/// label end in one column, a gap before the page's leftmost control on a
+/// label's line, so that they read down the page as one. A label that
+/// reaches past the column keeps its arrow just after it. A command's
+/// field has a line of its own, which leaves its label's line to the
+/// arrow, in the column too. A block, whose words lead it, has its arrow
+/// at the end of their first line, which they stop short of.
+#[test]
+fn the_arrows_of_a_page_stand_in_one_column_before_its_controls() {
+    let (mut after, mut commands, mut blocks) = (0, 0, 0);
+    for size in [6.5, 13.0, 26.0] {
+        for (page, s) in pages(&font("sans-serif", size), FLOATING) {
+            let m = s.m;
+            for width in (420..=1920).step_by(100) {
+                let window = (width as f32, 900.0);
+                let rows = s.rows(window);
+                let column = (rows.iter())
+                    .filter(|p| !p.row.label.is_empty())
+                    .filter(|p| !matches!(p.row.control, Control::Command(_)))
+                    .map(|p| control_start(p) - ARROW_GAP)
+                    .reduce(f32::min);
+                for p in &rows {
+                    let of = format!("{} on {page} at {size} in {window:?}", p.row.path);
+                    let [a0, a1] = arrow_rect(p);
+                    assert_eq!(a1.x - a0.x, ARROW, "{of}");
+                    if p.row.label.is_empty() {
+                        assert_eq!(a1.x, p.group[1].x - m.inset(), "{of}");
+                        assert_eq!((a0.y + a1.y) / 2.0, p.top() + m.about_line() / 2.0);
+                        let words = s.words(p.row, (p.group[0].x, p.group[1].x));
+                        if !p.row.paths().is_empty() {
+                            assert!(label_x(p) + words <= a0.x, "{of}");
+                            blocks += 1;
+                        }
+                        continue;
                     }
-                    continue;
+                    assert_eq!((a0.y + a1.y) / 2.0, p.middle, "{of}");
+                    let label = label_x(p) + s.widths[p.row.label];
+                    assert!(label + ARROW_GAP <= a0.x + 0.01, "{of}: label to {label}");
+                    let end = match p.row.control {
+                        Control::Command(_) => {
+                            commands += 1;
+                            column.unwrap_or(p.group[1].x - m.inset())
+                        }
+                        _ => column.expect("a row with a label sets the column"),
+                    };
+                    if a1.x == end {
+                        continue;
+                    }
+                    assert_eq!(a1.x, label + ARROW_GAP + ARROW, "{of}: {end}");
+                    assert!(end < a1.x, "{of}");
+                    // At the shipped size, from the width the window opens
+                    // at, no label reaches so far.
+                    assert!(size != 13.0 || window.0 < FLOATING.0, "{of}: {end}");
+                    after += 1;
                 }
-                let start = match p.row.control {
-                    Control::Command(_) => field_rect(&p)[1].x + DOT_GAP,
-                    _ => control_start(&p),
-                };
-                assert_eq!(d1.x, start - DOT_GAP, "{}", p.row.path);
-                assert_eq!(d1.x - d0.x, DOT, "{}", p.row.path);
-                assert_eq!(middle, p.middle, "{}", p.row.path);
             }
         }
     }
     assert!(blocks >= 1, "the editor of the bar's widgets");
+    assert!(commands >= 1, "a command's row");
+    assert!(after >= 1, "a label that reaches past the column");
     // The control starts at what takes the pointer first: Thickness's
     // slider, a little before its track, and Radius's corners before that.
     let mut s = Settings::default();
@@ -280,4 +337,83 @@ fn the_arrow_that_drops_a_change_sits_just_before_its_control() {
     let p = show(&mut s, "bar.radius");
     assert_eq!(control_start(&p), corners_rect(&p)[0].x);
     assert!(control_start(&p) < p.track.0);
+}
+
+/// Beside the card, on every page and the search's, at any font size:
+/// the arrow of each changed row stands in its group's margin, between the
+/// group's edge and its label or a badge's tile, the arrows of a page in
+/// one column whatever their rows hold, and level with the row's first
+/// line, its label's or a block's words'. It is drawn there, as large as
+/// the margin's font makes it.
+#[test]
+fn beside_the_card_every_arrow_stands_in_its_group_s_margin() {
+    let (mut blocks, mut badges, mut hanging) = (0, 0, 0);
+    for (size, window) in [(6.5, SCREEN), (13.0, SCREEN), (26.0, (3840.0, 2160.0))] {
+        let font = font("sans-serif", size);
+        let config = Config {
+            font: font.clone(),
+            ..Config::default()
+        };
+        for (page, mut s) in pages(&font, window) {
+            let m = s.m;
+            assert!(s.beside(window), "{page} at {size}");
+            let mut changes = Changes::default();
+            for p in s.rows(window) {
+                for path in p.row.paths() {
+                    changes.set(path, (p.row.get)(&config));
+                }
+            }
+            let (_, icons) = drawn_in(&mut s, window, &config, &changes, IconSet::Tonish);
+            let rows = s.rows(window);
+            let column = s.column(window).0 + m.inset() / 2.0;
+            for p in rows.iter().filter(|p| p.row.set_here(&changes)) {
+                let of = format!("{} on {page} at {size}", p.row.path);
+                let [a, b] = margin_arrow_rect(p);
+                assert_eq!((a.x + b.x) / 2.0, column, "{of}");
+                assert_eq!(
+                    (b.x - a.x, b.y - a.y),
+                    (m.margin_arrow(), m.margin_arrow()),
+                    "{of}"
+                );
+                assert!(
+                    a.x >= p.group[0].x && b.x <= p.group[0].x + m.inset(),
+                    "{of}"
+                );
+                assert!(b.x <= label_x(p), "{of}");
+                if let Control::Badge(_) = p.row.control {
+                    assert!(b.x <= tile_rect(p)[0].x, "{of}");
+                    badges += 1;
+                }
+                if p.indent > 0.0 {
+                    hanging += 1;
+                }
+                let line = if p.row.label.is_empty() {
+                    blocks += 1;
+                    p.top() + m.about_line() / 2.0
+                } else {
+                    p.middle
+                };
+                assert_eq!((a.y + b.y) / 2.0, line, "{of}");
+            }
+            // Each in sight, drawn in its row's margin, and none elsewhere.
+            let undo: Vec<_> = (icons.iter())
+                .filter(|i| i.symbol == Symbol::Undo)
+                .collect();
+            assert!(!undo.is_empty(), "{page} at {size}");
+            for icon in undo {
+                let of = format!("{:?} on {page} at {size}", icon.center);
+                assert_eq!(
+                    (icon.center.x, icon.side),
+                    (column, m.margin_arrow()),
+                    "{of}"
+                );
+                let row = (rows.iter()).find(|p| inside([icon.center; 2], margin_arrow_rect(p)));
+                assert!(row.is_some_and(|p| p.row.set_here(&changes)), "{of}");
+            }
+        }
+    }
+    assert!(
+        blocks >= 3 && badges >= 3 && hanging >= 3,
+        "{blocks} {badges} {hanging}"
+    );
 }

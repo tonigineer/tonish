@@ -251,6 +251,17 @@ local settings: Settings = {
         -- pixels.
         gap = 0,
 
+        -- Hide.Maximised thins the bar to a strip over a tiled window that
+        -- fills the monitor on Hyprland, up to its gaps: a lone window, a
+        -- column as wide as the monitor, or one you maximise. A floating
+        -- window never does. The bar keeps only the strip's room, so the
+        -- window takes the rest. Rest the pointer on the strip, or click it,
+        -- and the bar comes out over the window; it thins again once the
+        -- pointer has left it. Hide.Never keeps the bar as it is. Only
+        -- Hyprland says where windows are; `tonish msg bar hide`, `reveal`
+        -- and `toggle` thin it and bring it back on any compositor.
+        hide = Hide.Never,
+
         -- How round the bar's corners are inside its line, in pixels, up to
         -- half its thickness; the line round them is rounder by the border.
         -- One number, such as radius = 12, rounds every corner alike. A
@@ -1575,11 +1586,25 @@ local settings: Settings = {
         columns = true,
     },
 
-    -- Room on the bar: "spacer" may stand in `widgets` as often as you
-    -- like, each as wide as the others.
+    -- Room on the bar: Spacer 1, "spacer" in `widgets`, which may stand
+    -- there as often as you like, each as wide as the others. Spacer 2 and
+    -- Spacer 3 are two more, each with a width of its own, so that one
+    -- width can stand between widgets and another at a part's ends.
     spacer = {
-        -- Along the bar, in pixels, from 1 to 400.
+        -- Along the bar, in pixels, from 1 to 40.
         width = 16,
+    },
+
+    -- Spacer 2, "spacer2" in `widgets`, as often as you like.
+    spacer2 = {
+        -- Along the bar, in pixels, from 1 to 40.
+        width = 24,
+    },
+
+    -- Spacer 3, "spacer3" in `widgets`, as often as you like.
+    spacer3 = {
+        -- Along the bar, in pixels, from 1 to 40.
+        width = 32,
     },
 
     -- The widgets on the bar, in order, by name: "os" (the operating
@@ -1594,7 +1619,8 @@ local settings: Settings = {
     -- "power" (the menu that locks, logs out, sleeps and powers off),
     -- "powermode" (power saver, balanced or performance), "nzxt" (an NZXT
     -- Kraken's liquid, its curves, its screen and the lighting), "gamemode"
-    -- (the game mode, on or off) and "spacer", which is room and may be
+    -- (the game mode, on or off), and "spacer", "spacer2" and "spacer3",
+    -- which are room, each as wide as its own section says, and may be
     -- there as often as you like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A

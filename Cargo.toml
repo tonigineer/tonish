@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/renderer", "crates/engine", "crates/tonish"]
 
 [workspace.package]
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 
 [workspace.dependencies]
@@ -73,7 +73,8 @@ tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 # The version ab_glyph reads fonts with, so that it is built once, for the
 # named instances of a variable font in its `fvar` table, which ttf-parser's
-# own `fvar` leaves unread.
+# own `fvar` leaves unread, and for the table directory in which the shell
+# finds a face's OS/2 class, so that the list of fonts leaves out symbols.
 ttf-parser = { version = "0.25", default-features = false }
 wayland-client = "0.31"
 # The keyboard's layout, for what keys type, loaded at run time rather than

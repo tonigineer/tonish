@@ -333,15 +333,71 @@ pub enum Held {
 
 /// A kind of widget the bar can hold: the name the settings file gives it,
 /// and the name and the symbol the settings' window shows it by, among the
-/// bar's widgets. The spacer has no symbol: it is room, and shows nothing.
+/// bar's widgets. The spacers have no symbol: they are room, and show
+/// nothing.
 pub struct Kind {
     pub name: &'static str,
     pub title: &'static str,
     pub symbol: Option<Symbol>,
 }
 
-/// Room on the bar, which the lists may name as often as they like.
-pub const SPACER: &str = "spacer";
+/// Room on the bar, which the lists may name as often as they like: three
+/// kinds, each as wide as its own section's `width`, so that one width can
+/// stand between widgets and another at a part's ends.
+pub const SPACERS: [&str; 3] = ["spacer", "spacer2", "spacer3"];
+
+/// Spacer 1, the one spacer of the files written before there were three.
+pub const SPACER: &str = SPACERS[0];
+
+/// Which of the [`SPACERS`] `name` is, as its place among them.
+pub fn spacer_kind(name: &str) -> Option<usize> {
+    SPACERS.iter().position(|&s| s == name)
+}
+
+pub fn is_spacer(name: &str) -> bool {
+    spacer_kind(name).is_some()
+}
+
+/// The bar's spacers numbered by width, which [`sort_spacers`] gives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SortedSpacers {
+    pub lists: [Vec<String>; 3],
+    pub widths: [f32; 3],
+    /// Each kind's new place in [`SPACERS`], by its old one.
+    pub renumbered: [usize; 3],
+}
+
+/// `lists` and `widths` with the spacers numbered by width, so that
+/// Spacer 1 is the narrowest: the widths narrowest first, and every
+/// spacer renamed after its kind's new number, so that each keeps its
+/// width on the bar. None where the kinds are in order already. Kinds as
+/// wide as each other keep their order, so that sorted kinds stay as they
+/// are.
+pub fn sort_spacers(lists: &[Vec<String>; 3], widths: [f32; 3]) -> Option<SortedSpacers> {
+    if widths.is_sorted() {
+        return None;
+    }
+    let mut order = [0, 1, 2];
+    // Stable, which keeps kinds of one width in their order.
+    order.sort_by(|&p, &q| widths[p].total_cmp(&widths[q]));
+    let mut renumbered = [0; 3];
+    for (new, &old) in order.iter().enumerate() {
+        renumbered[old] = new;
+    }
+    let lists = lists.each_ref().map(|list| {
+        (list.iter())
+            .map(|name| match spacer_kind(name) {
+                Some(kind) => SPACERS[renumbered[kind]].to_owned(),
+                None => name.clone(),
+            })
+            .collect()
+    });
+    Some(SortedSpacers {
+        lists,
+        widths: order.map(|k| widths[k]),
+        renumbered,
+    })
+}
 
 /// Every widget there is, in the order the settings' window lists those
 /// on no part of the bar. A new widget is a module here, a line here, a
@@ -349,7 +405,7 @@ pub const SPACER: &str = "spacer";
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 22] = [
+pub const KINDS: [Kind; 24] = [
     Kind {
         name: "os",
         title: "OS",
@@ -456,8 +512,18 @@ pub const KINDS: [Kind; 22] = [
         symbol: Some(Symbol::Gamepad),
     },
     Kind {
-        name: SPACER,
-        title: "Spacer",
+        name: SPACERS[0],
+        title: "Spacer 1",
+        symbol: None,
+    },
+    Kind {
+        name: SPACERS[1],
+        title: "Spacer 2",
+        symbol: None,
+    },
+    Kind {
+        name: SPACERS[2],
+        title: "Spacer 3",
         symbol: None,
     },
 ];
@@ -885,5 +951,100 @@ mod tests {
         let (k, length) = down.text(40.0, 12.0, 6.0);
         assert_eq!(k, 24.0 / 40.0, "as wide as the room inside the margins");
         assert!((length - (12.0 * 1.3 + 12.0) * k).abs() < 1e-4);
+    }
+
+    // ── The spacers numbered by width ────────────────────────────────────────
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    /// The width each place in `lists` stands for on the bar: a spacer's
+    /// kind's in `widths`, and none for a widget.
+    fn room(lists: &[Vec<String>; 3], widths: [f32; 3]) -> Vec<Vec<Option<f32>>> {
+        (lists.iter())
+            .map(|list| {
+                list.iter()
+                    .map(|n| spacer_kind(n).map(|k| widths[k]))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The user's bar: nine of Spacer 1, at 29, among widgets, with Spacer 2
+    /// at 21 and Spacer 3 at 32 unused.
+    #[test]
+    fn spacers_are_numbered_by_width_and_each_keeps_its_width() {
+        let lists = [
+            names(&["os", "spacer", "workspaces", "spacer", "spacer", "layout"]),
+            names(&["spacer", "clock", "spacer"]),
+            names(&["spacer", "sound", "spacer", "spacer", "power", "spacer"]),
+        ];
+        let sorted = sort_spacers(&lists, [29.0, 21.0, 32.0]).expect("out of order");
+        assert_eq!(sorted.widths, [21.0, 29.0, 32.0]);
+        assert_eq!(sorted.renumbered, [1, 0, 2]);
+        let renamed = lists.each_ref().map(|list| {
+            (list.iter())
+                .map(|n| if n == SPACER { "spacer2" } else { n.as_str() })
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(sorted.lists, renamed);
+        let spacers = sorted.lists.iter().flatten().filter(|n| is_spacer(n));
+        assert_eq!(spacers.count(), 9);
+    }
+
+    #[test]
+    fn kinds_already_in_order_are_left_as_they_are() {
+        let lists = [
+            names(&["spacer", "spacer2"]),
+            Vec::new(),
+            names(&["spacer3"]),
+        ];
+        for widths in [[16.0, 24.0, 32.0], [20.0, 20.0, 20.0], [10.0, 20.0, 20.0]] {
+            assert_eq!(sort_spacers(&lists, widths), None, "{widths:?}");
+        }
+    }
+
+    /// Each of the 27 ways of giving the three kinds 10, 20 or 30, over
+    /// lists with each kind twice and widgets between them.
+    #[test]
+    fn every_order_of_widths_sorts_to_rising_widths_and_keeps_every_spacer_s_width() {
+        let lists = [
+            names(&["spacer", "os", "spacer2"]),
+            names(&["spacer3", "clock", "spacer"]),
+            names(&["spacer2", "spacer3", "power"]),
+        ];
+        let each = [10.0, 20.0, 30.0];
+        for (a, b, c) in every_three(each) {
+            let widths = [a, b, c];
+            let Some(sorted) = sort_spacers(&lists, widths) else {
+                assert!(widths.is_sorted(), "{widths:?}");
+                continue;
+            };
+            assert!(sorted.widths.is_sorted(), "{widths:?}: {:?}", sorted.widths);
+            assert_eq!(
+                room(&sorted.lists, sorted.widths),
+                room(&lists, widths),
+                "{widths:?}"
+            );
+            // Kinds as wide as each other keep their order.
+            for p in 0..3 {
+                for q in p + 1..3 {
+                    if widths[p] == widths[q] {
+                        let (np, nq) = (sorted.renumbered[p], sorted.renumbered[q]);
+                        assert!(np < nq, "{widths:?}: {p} and {q}");
+                    }
+                }
+            }
+            assert_eq!(sort_spacers(&sorted.lists, sorted.widths), None);
+        }
+    }
+
+    /// Every way of picking one of `each` for each of three.
+    fn every_three(each: [f32; 3]) -> impl Iterator<Item = (f32, f32, f32)> {
+        each.into_iter().flat_map(move |a| {
+            (each.into_iter()).flat_map(move |b| each.into_iter().map(move |c| (a, b, c)))
+        })
     }
 }

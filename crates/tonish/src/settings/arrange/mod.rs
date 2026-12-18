@@ -1,10 +1,12 @@
 //! The Bar area's editor of the bar's widgets, the row of
 //! `Control::Arrange`: the bar's three parts as lists, a widget a row and
-//! a spacer a dimension line, and beside them the palette of every widget,
-//! by the area its settings are in. A widget is dragged within a part, to
-//! another, or onto the palette, which takes it off the bar; a part's +
-//! opens a picker of every widget; a click on a widget opens its settings,
-//! and on a spacer a sheet of its own.
+//! a spacer a thin line as long as its width, under the ruler of the
+//! spacers' widths, in `ruler.rs`, and beside them the palette of every
+//! widget, by the area its settings are in. A widget or a spacer is dragged
+//! within a part, to another, or onto the palette, which takes it off the
+//! bar; a part's + opens a picker of every widget; a click on a widget
+//! opens its settings, and on a spacer lights its kind, on the ruler and on
+//! the parts.
 //!
 //! Every change sets the bar's three lists together, as Part of the Bar,
 //! which every widget's part starts with, does for one widget, so that the
@@ -16,16 +18,16 @@
 mod draw;
 mod layout;
 mod palette;
-mod spacer;
+mod ruler;
 
 use std::time::Instant;
 
 use super::layout::{Placed, contains, rect};
 use super::scroll::ease;
 use super::*;
-use crate::widgets::SPACER;
+use crate::widgets::{SPACERS, is_spacer, spacer_kind};
 
-pub(super) use spacer::IN_SHEETS;
+pub(super) use ruler::{Held, ROWS};
 
 /// The setting each part of the bar is, in the parts' order.
 const LISTS: [&str; 3] = ["widgets.left", "widgets.center", "widgets.right"];
@@ -88,19 +90,18 @@ pub(super) struct Marker {
     pub(super) to: [f32; 3],
 }
 
-fn is_spacer(name: &str) -> bool {
-    name == SPACER
-}
-
 /// Part of the Bar's segments, as a choice's options are: each by its word
 /// twice, since a segment sets no value of its row's.
 pub(super) fn places() -> Vec<(&'static str, &'static str)> {
     PLACES.iter().map(|&(word, _)| (word, word)).collect()
 }
 
-/// The settings the editor sets, which the arrow beside it drops.
+/// The settings the editor sets, which the arrow beside it drops: the
+/// spacers' widths with the lists, since numbering the spacers by width
+/// sets them together, and either kept without the other would change the
+/// spacers on the bar.
 pub(super) fn list_paths() -> Vec<&'static str> {
-    LISTS.to_vec()
+    LISTS.into_iter().chain(ROWS).collect()
 }
 
 /// The widgets in each part of the bar as `config` has them. A widget in
@@ -116,6 +117,15 @@ fn list_changes(lists: Lists) -> Vec<(&'static str, Value)> {
     (LISTS.into_iter().zip(lists))
         .map(|(path, names)| (path, Value::List(names)))
         .collect()
+}
+
+/// How many spacers of each kind the bar's parts hold.
+fn spacer_counts(lists: &Lists) -> [usize; 3] {
+    let mut counts = [0; 3];
+    for kind in lists.iter().flatten().filter_map(|n| spacer_kind(n)) {
+        counts[kind] += 1;
+    }
+    counts
 }
 
 /// The part of the bar that holds widget `name`, if any does.
@@ -152,15 +162,11 @@ pub(crate) fn place(name: &str, part: &str, config: &Config) -> Vec<(&'static st
 }
 
 impl Settings {
-    /// The bar's parts as `config` has them. A spacer's sheet whose spacer
-    /// is gone, moved or removed from the command line, closes.
+    /// The bar's parts and the spacers' widths as `config` has them, since
+    /// the layout lays the spacers out without the settings.
     pub(super) fn take_lists(&mut self, config: &Config) {
         self.lists = lists(config);
-        if let Some((k, i)) = self.spacer_sheet
-            && !self.lists[k].get(i).is_some_and(|n| is_spacer(n))
-        {
-            self.spacer_sheet = None;
-        }
+        self.spacers = config.spacers().map(|s| s.width);
     }
 
     /// The editor's row, where what shows has it.
@@ -182,9 +188,18 @@ impl Settings {
         let Some(name) = self.lists[part].get(i).cloned() else {
             return;
         };
-        let r = self
-            .editor_row(size)
-            .and_then(|p| self.editor(&p).parts[part].entries.get(i).copied());
+        let r = self.editor_row(size).and_then(|p| {
+            let editor = self.editor(&p);
+            let part = &editor.parts[part];
+            let [a, b] = *part.entries.get(i)?;
+            // A spacer is dragged as a row of its own, the part's width,
+            // from whichever stretch of its row it was taken.
+            if !is_spacer(&name) {
+                return Some([a, b]);
+            }
+            let pad = self.m.entry_pad();
+            Some(rect(part.r[0].x + pad, a.y, part.r[1].x - pad, b.y))
+        });
         self.start_drag(name, Some((part, i)), false, (local, r), size);
     }
 
@@ -205,12 +220,13 @@ impl Settings {
         self.start_drag(name.to_owned(), from, true, (local, r), size);
     }
 
-    /// A press on the palette's Spacer: a new spacer, dragged.
-    pub(super) fn press_new_spacer(&mut self, local: (f32, f32), size: (f32, f32)) {
+    /// A press on the chip of spacer `kind` in the palette: a new spacer
+    /// of that kind, dragged.
+    pub(super) fn press_new_spacer(&mut self, kind: usize, local: (f32, f32), size: (f32, f32)) {
         let r = self
             .editor_row(size)
-            .map(|p| self.editor(&p).palette.spacer);
-        self.start_drag(SPACER.to_owned(), None, true, (local, r), size);
+            .map(|p| self.editor(&p).palette.spacers.chips[kind]);
+        self.start_drag(SPACERS[kind].to_owned(), None, true, (local, r), size);
     }
 
     /// The start of a drag of `name`, pressed at `local` in its box `r`,
@@ -355,20 +371,33 @@ impl Settings {
     }
 
     /// What `d` pressed and let go where it was: a widget opens its
-    /// settings, and a spacer on the bar its sheet. The palette's Spacer
-    /// does nothing: it is dragged, and every part's + offers it.
+    /// settings, and a spacer on the bar lights its kind, or puts it out
+    /// where it is lit. A spacer's chip in the palette does nothing: it is
+    /// dragged, and every part's + offers it.
     fn click(&mut self, d: &Drag) -> Response {
-        match d.from {
-            Some((k, i)) if is_spacer(&d.name) => {
-                self.spacer_sheet = Some((k, i));
+        match (d.from, spacer_kind(&d.name)) {
+            (Some(_), Some(kind)) => {
+                self.spacer_lit = (self.spacer_lit != Some(kind)).then_some(kind);
                 Response::Redraw
             }
-            _ if is_spacer(&d.name) => Response::Nothing,
-            _ => {
+            (None, Some(_)) => Response::Nothing,
+            (_, None) => {
                 self.open_widget(&d.name, d.size);
                 Response::Redraw
             }
         }
+    }
+
+    /// Before a press on `hit`: the lit kind of spacer goes out, unless the
+    /// press is on a spacer or a flag of the ruler, which light their own.
+    /// Returns whether it went out.
+    pub(super) fn put_out(&mut self, hit: Option<Hit>) -> bool {
+        let on_spacers = match hit {
+            Some(Hit::Ruler(_) | Hit::RemoveSpacer(..)) => true,
+            Some(Hit::Entry(k, i)) => self.lists[k].get(i).is_some_and(|n| is_spacer(n)),
+            _ => false,
+        };
+        !on_spacers && self.spacer_lit.take().is_some()
     }
 
     /// Shows the part of widget `name`, in its area, from its heading, in
@@ -399,10 +428,10 @@ impl Settings {
         Response::Change(list_changes(lists))
     }
 
-    /// A new spacer at the end of part `part`.
-    fn add_spacer(&mut self, part: usize) -> Response {
+    /// A new spacer of `kind` at the end of part `part`.
+    fn add_spacer(&mut self, part: usize, kind: usize) -> Response {
         let mut lists = self.lists.clone();
-        lists[part].push(SPACER.to_owned());
+        lists[part].push(SPACERS[kind].to_owned());
         self.change_lists(lists)
     }
 

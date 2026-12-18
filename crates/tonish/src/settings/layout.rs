@@ -27,23 +27,27 @@ pub(super) enum Hit {
     FontItem(usize),
     /// A scrollbar, the page's or the list of fonts'.
     Bar(Bar),
-    /// In the editor of the bar's widgets: entry `usize` of part `usize`,
-    /// a widget or a spacer; the cross on a spacer, or Remove in its sheet,
-    /// by its part and its place there; a part's +; a widget's chip in the
-    /// palette, by its name, and the palette's Spacer; and in the picker a
-    /// part's + opens, a widget and Spacer.
+    /// In the editor of the bar's widgets: a kind of spacer's flag on the
+    /// ruler, by its kind; entry `usize` of part `usize`, a widget or a
+    /// spacer; the cross that removes a spacer, by its part and its place
+    /// there; a part's +; a widget's chip in the palette, by its name, and
+    /// a spacer's, by its kind; and in the picker a part's + opens, a
+    /// widget and a spacer.
+    Ruler(usize),
     Entry(usize, usize),
     RemoveSpacer(usize, usize),
     Add(usize),
     Palette(&'static str),
-    PaletteSpacer,
+    PaletteSpacer(usize),
     Pick(&'static str),
-    PickSpacer,
+    PickSpacer(usize),
     Slider(&'static str),
     Toggle(&'static str),
     Segment(&'static str, usize),
     Picker(Kind),
-    /// The arrow before a setting the window changed.
+    /// The arrow that drops what the window changed in a setting: in the
+    /// page's column of arrows, in its group's margin beside the card, or
+    /// the card's Reset.
     Unset(&'static str),
     /// A row's label and the path after it, which shows the path while the
     /// pointer is on it, and does nothing at a press.
@@ -127,6 +131,9 @@ pub(super) struct Placed {
     pub(super) segment: f32,
     /// How far its label is set in, for a row that hangs on another.
     pub(super) indent: f32,
+    /// Where the arrow that drops its change ends across, where the window
+    /// has no room for the card, as [`Settings::line_up_arrows`] gives it.
+    pub(super) arrow: f32,
     top_y: f32,
     /// The window's sizes it was laid out at.
     pub(super) m: Metrics,
@@ -294,21 +301,32 @@ pub(super) fn control_start(p: &Placed) -> f32 {
         .fold(p.track.0, f32::min)
 }
 
-/// The arrow that drops a changed setting: on the row's first line, just
-/// before its control, so that it is read with the value it drops. A
-/// block, whose words lead it, has it at the end of their first line,
-/// which they stop short of.
-pub(super) fn dot_rect(p: &Placed) -> [Point; 2] {
-    let (end, middle) = match p.row.control {
-        _ if p.row.label.is_empty() => {
-            (p.group[1].x - p.m.inset(), p.top() + p.m.about_line() / 2.0)
-        }
-        // A command's field has a line of its own, which leaves the
-        // label's line to the arrow, at its end, over the field's end.
-        Control::Command(_) => (p.group[1].x - p.m.inset(), p.middle),
-        _ => (control_start(p) - DOT_GAP, p.middle),
-    };
-    rect(end - DOT, middle - 10.0, end, middle + 10.0)
+/// The middle of row `p`'s first line, down the window: its label's, or
+/// a block's, whose words lead it, their first line's.
+pub(super) fn first_line(p: &Placed) -> f32 {
+    if p.row.label.is_empty() {
+        p.top() + p.m.about_line() / 2.0
+    } else {
+        p.middle
+    }
+}
+
+/// The arrow that drops a changed setting where the window has no room
+/// for the card: on the row's first line, where
+/// [`Settings::line_up_arrows`] puts its end.
+pub(super) fn arrow_rect(p: &Placed) -> [Point; 2] {
+    let middle = first_line(p);
+    rect(p.arrow - ARROW, middle - 10.0, p.arrow, middle + 10.0)
+}
+
+/// The arrow that drops a changed setting beside the card: in its group's
+/// margin, before the label and a badge's tile, where the arrows of a
+/// page stand in one column whatever their rows hold, and level with the
+/// row's first line.
+pub(super) fn margin_arrow_rect(p: &Placed) -> [Point; 2] {
+    let (x, y) = (p.group[0].x + p.m.inset() / 2.0, first_line(p));
+    let half = p.m.margin_arrow() / 2.0;
+    rect(x - half, y - half, x + half, y + half)
 }
 
 pub(super) fn toggle_rect(p: &Placed) -> [Point; 2] {
@@ -532,13 +550,13 @@ impl Settings {
     }
 
     /// Keeps what laying out and finding a press need of the settings the
-    /// window is drawn with, since neither has them: the bar's lists, the
-    /// user's own colours, the scheme as its palette has it, the length of
-    /// the indicator's preview and the depth of the bar the notification's
-    /// hangs from, the NZXT presets', and the rows that don't apply, which
-    /// the layout leaves out, as it does those of the presets the window
-    /// doesn't show, the overrides it doesn't, and those of what the
-    /// machine lacks.
+    /// window is drawn with, since neither has them: the bar's lists and
+    /// the spacers' widths, the user's own colours, the scheme as its
+    /// palette has it, the length of the indicator's preview and the depth
+    /// of the bar the notification's hangs from, the NZXT presets', and the
+    /// rows that don't apply, which the layout leaves out, as it does those
+    /// of the presets the window doesn't show, the overrides it doesn't,
+    /// and those of what the machine lacks.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);
@@ -592,13 +610,14 @@ impl Settings {
 
     /// The groups of `part` with a row that applies, each with those rows.
     fn groups_of(&self, part: &Part) -> Vec<Shown> {
-        // A row shown in a sheet of its own stays in its group, where the
-        // search and the command line find it, but not in the part.
+        // A row the ruler of the spacers' widths sets stays in its group,
+        // where the search and the command line find it, but not in the
+        // part.
         (part.groups.iter())
             .map(|g| Shown {
                 title: g.title.to_owned(),
                 rows: (self.applying(g.rows).into_iter())
-                    .filter(|r| !super::arrange::IN_SHEETS.contains(&r.path))
+                    .filter(|r| !super::arrange::ROWS.contains(&r.path))
                     .collect(),
             })
             .filter(|s| !s.rows.is_empty())
@@ -641,8 +660,8 @@ impl Settings {
 
     /// Whether a sheet or a list is open over the page: a picker, the
     /// colour schemes, the profiles, the sheet of colours, the colours an
-    /// override can be added for, the list of fonts, or one of the bar's
-    /// widgets' sheets, which then alone takes the pointer.
+    /// override can be added for, the list of fonts, or the picker of the
+    /// bar's widgets, which then alone takes the pointer.
     pub(super) fn sheet_open(&self) -> bool {
         self.picking.is_some()
             || self.schemes
@@ -651,7 +670,6 @@ impl Settings {
             || self.overriding.is_some()
             || self.font_list.is_some()
             || self.adding.is_some()
-            || self.spacer_sheet.is_some()
     }
 
     // ── The sidebar ──────────────────────────────────────────────────────────
@@ -917,6 +935,7 @@ impl Settings {
                         track,
                         segment: self.segment(row, indent, (x0, x1)),
                         indent,
+                        arrow: 0.0,
                         top_y: row_top,
                         m: self.m,
                     });
@@ -933,6 +952,7 @@ impl Settings {
                 }
             }
         }
+        self.line_up_arrows(&mut rows);
         let height = bottom;
         let [v0, v1] = self.view(size);
         let run = Run {
@@ -1039,24 +1059,25 @@ impl Settings {
         self.lay(size).rows
     }
 
-    /// Row `path`, where what shows has it, scrolled out of sight or not,
-    /// or in the sheet open over it.
+    /// Row `path`, where what shows has it, scrolled out of sight or not.
     pub(super) fn placed(&self, size: (f32, f32), path: &str) -> Option<Placed> {
-        if let Some(p) = self.sheet_row(size).filter(|p| p.row.path == path) {
-            return Some(p);
-        }
         self.rows(size).into_iter().find(|p| p.row.path == path)
     }
 
+    /// How wide `text` is at the labels' size, a part's name or a row's
+    /// label: as measured when the window was drawn, or reckoned before.
+    fn text_width(&self, text: &str) -> f32 {
+        (self.widths.get(text).copied())
+            .unwrap_or_else(|| text.chars().count() as f32 * self.m.tab_char())
+    }
+
     /// Each tab's start and end along the strip, from its start: as wide as
-    /// its part's name, measured as the window was drawn, or reckoned
-    /// before.
+    /// its part's name.
     pub(super) fn spans(&self) -> Vec<(f32, f32)> {
         let mut x = 0.0;
         (self.tabs().iter())
             .map(|t| {
-                let name = (self.widths.get(t.name).copied())
-                    .unwrap_or(t.name.chars().count() as f32 * self.m.tab_char());
+                let name = self.text_width(t.name);
                 let span = (x, x + name + 2.0 * self.m.tab_pad());
                 x = span.1 + self.m.tab_gap();
                 span
@@ -1094,7 +1115,7 @@ impl Settings {
     /// override's sheet are as high as what they hold; the others keep a
     /// size of their own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
-        if let Some(r) = self.arrange_sheet(size) {
+        if let Some(r) = self.adding_rect(size) {
             return r;
         }
         // The profiles' hangs from their button in the sidebar, and may run
@@ -1195,22 +1216,29 @@ impl Settings {
         }
     }
 
-    /// Row `row` laid out in a sheet `[s0, s1]` from `top` down, as it would
-    /// be in a group that box wide, for a row a sheet shows in place of its
-    /// part: its control takes the pointer, draws and is held as anywhere.
-    pub(super) fn placed_in(&self, row: &'static Row, [s0, s1]: [Point; 2], top: f32) -> Placed {
-        let end = s1.x - self.m.inset() - self.m.value();
-        Placed {
-            row,
-            group: [s0, s1],
-            middle: top + self.m.row() / 2.0,
-            height: self.m.row(),
-            lines: 0,
-            track: (self.controls((s0.x, s1.x)), end),
-            segment: self.segment(row, 0.0, (s0.x, s1.x)),
-            indent: 0.0,
-            top_y: top,
-            m: self.m,
+    /// Where the arrows of a page's `rows` end across, where the window
+    /// has no room for the card: in one column, a gap before the page's
+    /// leftmost control on a label's line, so that they read down the page
+    /// as one, as the arrows in the margin do beside the card. A command's
+    /// field has a line of its own, which leaves its label's line to the
+    /// arrow, in the column too, or at the line's end on a page with no
+    /// other control. A label that reaches past the column keeps its arrow
+    /// just after it, which [`Settings::segment`] keeps the room for
+    /// before a choice; and a block, whose words lead it, has its arrow at
+    /// the end of their first line, which they stop short of.
+    fn line_up_arrows(&self, rows: &mut [Placed]) {
+        let column = (rows.iter())
+            .filter(|p| !p.row.label.is_empty() && !matches!(p.row.control, Control::Command(_)))
+            .map(|p| control_start(p) - ARROW_GAP)
+            .reduce(f32::min);
+        for p in rows {
+            p.arrow = match column {
+                Some(column) if !p.row.label.is_empty() => {
+                    let label = label_x(p) + self.text_width(p.row.label);
+                    column.max(label + ARROW_GAP + ARROW)
+                }
+                _ => p.group[1].x - p.m.inset(),
+            };
         }
     }
 
@@ -1328,12 +1356,12 @@ impl Settings {
             let look = (0..kind.count()).find(|&i| contains(look_rect(sheet, kind, i), local));
             return Some(look.map_or(Hit::Sheet, Hit::Look));
         }
-        if self.adding.is_some() || self.spacer_sheet.is_some() {
+        if self.adding.is_some() {
             let sheet = self.sheet(size);
             if !contains(sheet, local) {
                 return None;
             }
-            return Some(self.arrange_hit(size, local, changes));
+            return Some(self.adding_hit(sheet, local));
         }
         // Folded out, the sidebar is drawn over the ✕, which it reaches in a
         // window narrow for the font, as one under 442 wide at twice the
@@ -1376,8 +1404,8 @@ impl Settings {
         if !contains(self.view(size), local) {
             return None;
         }
-        // Beside the column, a row with a label leaves its path and its
-        // Reset to the card.
+        // Beside the column, a row with a label leaves its path to the
+        // card, and every row's arrow stands in its group's margin.
         let beside = self.beside(size);
         let laid = self.lay(size);
         if laid.held.is_some_and(|h| contains(h, local)) {
@@ -1385,13 +1413,16 @@ impl Settings {
         }
         for p in laid.rows {
             let carded = beside && !p.row.label.is_empty();
+            if beside && p.row.set_here(changes) && contains(margin_arrow_rect(&p), local) {
+                return Some(Hit::Unset(p.row.path));
+            }
             if let Some(hit) = self.editor_at(&p, local) {
                 return Some(hit);
             }
             if let Some(i) = (self.code_rects(&p).iter()).position(|r| contains(*r, local)) {
                 return Some(Hit::Code(i));
             }
-            if !carded && p.row.set_here(changes) && contains(dot_rect(&p), local) {
+            if !beside && p.row.set_here(changes) && contains(arrow_rect(&p), local) {
                 return Some(Hit::Unset(p.row.path));
             }
             if let Some(hit) = self.block_at(&p, local) {
@@ -1450,7 +1481,7 @@ impl Settings {
         let end = beside.unwrap_or_else(|| match row.control {
             Control::Text(_) | Control::Path(..) => self.controls((x0, x1)) - self.m.inset(),
             _ if row.label.is_empty() && !row.paths().is_empty() => {
-                x1 - self.m.inset() - DOT - DOT_GAP
+                x1 - self.m.inset() - ARROW - ARROW_GAP
             }
             _ => x1 - self.m.inset(),
         });
@@ -1491,11 +1522,9 @@ impl Settings {
         let label = if row.label.is_empty() {
             0.0
         } else {
-            let w = (self.widths.get(row.label).copied())
-                .unwrap_or_else(|| row.label.chars().count() as f32 * m.tab_char());
-            w + DOT_GAP
+            self.text_width(row.label) + ARROW_GAP
         };
-        let start = x0 + m.inset() + indent + tile_room(row, m) + label + DOT + DOT_GAP;
+        let start = x0 + m.inset() + indent + tile_room(row, m) + label + ARROW + ARROW_GAP;
         let room = (x1 - m.inset() - start).max(0.0);
         SEGMENT.max(widest + 2.0 * SEGMENT_PAD).min(room / n)
     }

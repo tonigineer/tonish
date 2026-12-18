@@ -25,8 +25,9 @@
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
 //! are let go, so that the bar is not built again at every pixel of a drag.
-//! An arrow just before the control of a setting they changed, or the
-//! card's Reset where the card shows, drops that change again.
+//! An arrow on the row of a setting they changed drops that change again:
+//! in one column down the page, a gap before the page's leftmost control,
+//! or in the group's margin where the card shows, whose Reset drops it too.
 //!
 //! One layout, in `layout.rs`, the rows that show and the rectangles
 //! beside them, both draws the window, in `draw.rs`, and finds what the
@@ -93,11 +94,18 @@ impl Settings {
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
-    /// As [`Settings::field_on`], the middle of the arrow before row
-    /// `path`, which the window shows once it set the row.
+    /// As [`Settings::field_on`], the middle of the arrow that drops row
+    /// `path`'s change, which the window shows once it set the row: in its
+    /// group's margin beside the card, or else in the page's column of
+    /// arrows.
     pub(crate) fn unset_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
-        let [a, b] = layout::dot_rect(&tests::show_on(self, size, path));
+        let p = tests::show_on(self, size, path);
+        let [a, b] = if self.beside(size) {
+            layout::margin_arrow_rect(&p)
+        } else {
+            layout::arrow_rect(&p)
+        };
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
@@ -187,10 +195,11 @@ const SWATCH: f32 = 26.0;
 const SWATCH_R: f32 = 8.0;
 /// Between an open picker and the button it hangs from.
 const SHEET_GAP: f32 = 6.0;
-/// The box of the arrow that drops a change, which keeps its own size as
-/// the controls it stands before do, and the room it keeps from them.
-const DOT: f32 = 22.0;
-const DOT_GAP: f32 = 8.0;
+/// The box of the arrow that drops a change where the window has no room
+/// for the card, which keeps its own size as the controls it stands before
+/// do, and the room it keeps from them.
+const ARROW: f32 = 22.0;
+const ARROW_GAP: f32 = 8.0;
 
 /// Whether a press on `hit` does something: not beside everything, not
 /// between a sheet's parts, and not on a graph, which zooms at the wheel,
@@ -284,7 +293,8 @@ pub struct Settings {
     /// font, gives each row the room its words take.
     lines: HashMap<(&'static str, u32), usize>,
     /// The width of each widget's title in its chip in the palette, by the
-    /// widget's name, measured as the window is drawn.
+    /// widget's name, and of what a spacer's chip says of a kind the bar
+    /// holds none of, by the words, measured as the window is drawn.
     titles: HashMap<&'static str, f32>,
     /// The text field being typed into, if one is, and the one typed into
     /// last, which a click on a code types into.
@@ -328,21 +338,28 @@ pub struct Settings {
     swatches: Option<mixer::Swatches>,
     /// How far down each memory part's list is scrolled, in pixels.
     mem_scroll: [f32; 3],
+    /// What the list of fonts keeps while it is open, from its opening, and
+    /// what its keys set last, which may wait for them to rest.
+    font_open: fontlist::Opened,
+    font_keyed: Option<fontlist::Keyed>,
     /// While the list of fonts is open, how far it is scrolled, and the
     /// family's row that opened it, by its path.
     font_list: Option<f32>,
     font_row: Option<&'static str>,
     /// The scrollbar held, while its thumb is dragged.
     bar: Option<layout::Bar>,
-    /// The widgets in the bar's parts, as the window was last drawn; a
-    /// widget or a spacer while it is dragged, and the line that marks
-    /// where it would go; the part whose picker is open; and the spacer
-    /// whose sheet is, by its part and its place there.
+    /// The widgets in the bar's parts, and the spacers' widths, as the
+    /// window was last drawn; a spacer's flag on the ruler while it is
+    /// held; a widget or a spacer while it is dragged, and the line that
+    /// marks where it would go; the part whose picker is open; and the kind
+    /// of spacer a click on a spacer or a press on its flag lit.
     lists: arrange::Lists,
+    spacers: [f32; 3],
+    flag_held: Option<arrange::Held>,
     dragging: Option<arrange::Drag>,
     marker: Option<arrange::Marker>,
     adding: Option<usize>,
-    spacer_sheet: Option<(usize, usize)>,
+    spacer_lit: Option<usize>,
     hovered: Option<Hit>,
     /// Where the pointer is on the window, while it is on it.
     pointer: Option<(f32, f32)>,
@@ -409,6 +426,7 @@ impl Settings {
             || self.dragging.is_some()
             || self.held_mix.is_some()
             || self.holding_block()
+            || self.flag_held.is_some()
     }
 
     /// The value under the pointer while row `path`'s slider is held.
@@ -441,12 +459,17 @@ impl Settings {
     /// can be dragged, a closed one while it is, and a pointing one over
     /// what a press does something with.
     pub fn cursor(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> engine::Cursor {
-        if self.dragging.as_ref().is_some_and(arrange::Drag::moved) || self.holding_block() {
+        if self.dragging.as_ref().is_some_and(arrange::Drag::moved)
+            || self.holding_block()
+            || self.flag_held.is_some()
+        {
             return engine::Cursor::Grabbing;
         }
         let (local, size) = local(at, card);
         match self.hit(local, size, changes) {
-            Some(Hit::Entry(..) | Hit::Palette(_) | Hit::PaletteSpacer) => engine::Cursor::Grab,
+            Some(Hit::Ruler(_) | Hit::Entry(..) | Hit::Palette(_) | Hit::PaletteSpacer(_)) => {
+                engine::Cursor::Grab
+            }
             Some(Hit::Nzxt(nzxt::Hit::Curve(_, nzxt::curve::Hit::Handle(_)))) => {
                 engine::Cursor::Grab
             }
@@ -466,6 +489,11 @@ impl Settings {
         let mut changed = std::mem::replace(&mut self.described, described) != described;
         let hit = at.and_then(|_| self.hit(local, size, changes));
         changed |= std::mem::replace(&mut self.hovered, hit) != hit;
+        // The pointer moves the list of fonts' highlight, which the keys
+        // move on from, and which stays where the pointer leaves the lines.
+        if let Some(Hit::FontItem(i)) = hit {
+            changed |= self.font_open.line.replace(i) != Some(i);
+        }
         // A graph lights the column under the pointer, another as it moves.
         changed |= matches!(hit, Some(Hit::Plot(_)));
         // A slider held keeps its own, wherever the drag goes.
@@ -552,6 +580,23 @@ impl Settings {
         config: &Config,
         screen: (f32, f32),
     ) -> Response {
+        let out = self.put_out(hit);
+        match self.press_hit(hit, local, size, config, screen) {
+            Response::Nothing if out => Response::Redraw,
+            response => response,
+        }
+    }
+
+    /// As [`Settings::press_on`], once the lit kind of spacer is out where
+    /// the press is elsewhere.
+    fn press_hit(
+        &mut self,
+        hit: Option<Hit>,
+        local: (f32, f32),
+        size: (f32, f32),
+        config: &Config,
+        screen: (f32, f32),
+    ) -> Response {
         // Folded out over the page, the sidebar goes back at a press beside
         // it, which does no more than that.
         if self.drawer && self.folded(size) && !self.sheet_open() && hit.is_none() {
@@ -576,17 +621,13 @@ impl Settings {
         if let Some(k) = self.adding {
             return self.press_adding(k, hit);
         }
-        if self.spacer_sheet.is_some()
-            && let Some(response) = self.press_spacer_sheet(hit)
-        {
-            return response;
-        }
         if let Some(Hit::Bar(bar)) = hit {
             self.bar = Some(bar);
             self.drag_bar(bar, local, size);
             return Response::Redraw;
         }
         match hit {
+            Some(Hit::Ruler(kind)) => return self.press_flag(kind, local),
             Some(Hit::Entry(part, i)) => {
                 self.press_entry(part, i, local, size);
                 return Response::Redraw;
@@ -595,8 +636,8 @@ impl Settings {
                 self.press_chip(name, local, size);
                 return Response::Redraw;
             }
-            Some(Hit::PaletteSpacer) => {
-                self.press_new_spacer(local, size);
+            Some(Hit::PaletteSpacer(kind)) => {
+                self.press_new_spacer(kind, local, size);
                 return Response::Redraw;
             }
             Some(Hit::Add(part)) => {
@@ -702,13 +743,14 @@ impl Settings {
             }
             Some(Hit::FontItem(_) | Hit::Bar(_)) => Response::Nothing,
             Some(
-                Hit::Entry(..)
+                Hit::Ruler(_)
+                | Hit::Entry(..)
                 | Hit::RemoveSpacer(..)
                 | Hit::Add(_)
                 | Hit::Palette(_)
-                | Hit::PaletteSpacer
+                | Hit::PaletteSpacer(_)
                 | Hit::Pick(_)
-                | Hit::PickSpacer,
+                | Hit::PickSpacer(_),
             ) => Response::Nothing,
             Some(Hit::Code(i)) => self.press_code(i, size, config),
             Some(Hit::Nzxt(hit)) => self.press_block(hit, config, size),
@@ -808,8 +850,8 @@ impl Settings {
     }
 
     /// The pointer moved to `at` while a slider, the picker of colours, the
-    /// scrollbar or a widget is held: what it holds follows. Returns whether
-    /// that needs a frame.
+    /// scrollbar, a widget or a spacer's flag is held: what it holds
+    /// follows. Returns whether that needs a frame.
     pub fn drag(&mut self, at: (f32, f32), card: [Point; 2]) -> bool {
         if let Some(part) = self.held_mix {
             let (local, size) = local(at, card);
@@ -818,6 +860,10 @@ impl Settings {
         if self.dragging.is_some() {
             let (local, size) = local(at, card);
             return self.drag_widget(local, size);
+        }
+        if self.flag_held.is_some() {
+            let (local, size) = local(at, card);
+            return self.drag_flag(local, size);
         }
         if self.holding_block() {
             let (local, size) = local(at, card);
@@ -839,8 +885,8 @@ impl Settings {
         now != v
     }
 
-    /// The button went up: a slider or the picker of colours held sets its
-    /// setting to where it was let go.
+    /// The button went up: a slider, the picker of colours or a spacer's
+    /// flag held sets its setting to where it was let go.
     pub fn release(&mut self, config: &Config) -> Response {
         if self.held_mix.is_some() {
             return self.let_go_mix();
@@ -852,6 +898,9 @@ impl Settings {
             return self.drop_widget();
         }
         if let Some(response) = self.release_block() {
+            return response;
+        }
+        if let Some(response) = self.release_flag(config) {
             return response;
         }
         let Some((row, s, v)) = self.held.take() else {

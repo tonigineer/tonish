@@ -13,16 +13,20 @@ BAR = (900, 30)
 # In the brightness's panel, which opens from the bar's middle without its
 # widget, inside its edge and clear of its tile.
 IN_BRIGHTNESS = (1172, 150)
-# The launcher at the bar's start, the sound's speaker a spacer after it,
-# where the middle of the field comes once it opens, clear of what the field
-# says, and the system's chips, the CPU's and the memory's, at the bar's end,
-# as pictures alone, so that each stretch of ink along the bar is one
-# picture.
+# The launcher at the bar's start, the sound's speaker three of the widest
+# spacers after it, where the middle of the field comes once it opens, clear
+# of what the field says, and the system's chips, the CPU's and the
+# memory's, at the bar's end, as pictures alone, so that each stretch of ink
+# along the bar is one picture.
 COVERED = """return {
     system = { label = Label.Icon, meter = Meter.None, values = false },
     sound = { percent = false },
-    spacer = { width = 120 },
-    widgets = { left = { "launcher", "spacer", "sound" }, center = {}, right = { "system" } },
+    spacer = { width = 40 },
+    widgets = {
+        left = { "launcher", "spacer", "spacer", "spacer", "sound" },
+        center = {},
+        right = { "system" },
+    },
 }"""
 # The shipped `launcher.width`.
 WIDTH = 340

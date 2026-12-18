@@ -3,7 +3,7 @@ use engine::Layer;
 use super::*;
 use crate::config::Paint;
 use crate::hang::Edges;
-use crate::panel::{Anchor, Component, Orientation, Panel};
+use crate::panel::{Anchor, Component, Orientation, Panel, Thinning};
 use crate::testing::with_pen;
 
 /// The bar the settings `bar = { ... }` give a monitor 1920 wide.
@@ -317,6 +317,7 @@ fn a_panel_in_the_middle_fits_its_components() {
         capsuled: vec![false, false],
         looks: Vec::new(),
         frame: None,
+        thinning: Thinning::default(),
     };
     let spec = panel.surface((1920.0, 1080.0));
     // 84 is 8 + 32 + 4 + 32 + 8: both ends, two spacers and the gap between them.
@@ -476,6 +477,39 @@ fn spacers_each_take_the_same_room_and_no_capsule() {
         "{none} {one} {two}"
     );
     assert_eq!(capsuled, [true, false, false, true]);
+}
+
+/// Each kind as wide as its own section says, grown by the zoom, and every
+/// spacer of a kind as wide as the others.
+#[test]
+fn each_spacer_takes_its_own_width_on_the_bar() {
+    let mut shell = shell_on_dp1(
+        r#"return { widgets = { left = { "clock", "spacer", "spacer2", "spacer3", "spacer2" },
+            right = {} }, spacer = { width = 5 }, spacer2 = { width = 20 },
+            spacer3 = { width = 40 } }"#,
+    );
+    let m = shell.monitors.remove(&OutputId(1)).unwrap();
+    let p = m.screen.panels.into_iter().next().unwrap();
+    let lengths: Vec<_> = (p.components.iter())
+        .filter_map(|c| match c {
+            Component::Spacer(length) => Some(*length),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lengths, [5.0, 20.0, 40.0, 20.0]);
+    let config = crate::config::Config {
+        spacer2: crate::config::Spacer { width: 20.0 },
+        ..Default::default()
+    };
+    let fit = crate::widgets::Fit {
+        zoom: 1.5,
+        ..crate::widgets::Fit::new(Orientation::Horizontal, 44.0)
+    };
+    let made = with_pen(|pen| crate::panel::component("spacer2", &config, fit, pen.fonts));
+    assert!(
+        matches!(made, Some(Component::Spacer(l)) if l == 30.0),
+        "{made:?}"
+    );
 }
 
 // ── The bar's shadow ─────────────────────────────────────────────────────────
