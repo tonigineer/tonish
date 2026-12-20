@@ -485,6 +485,12 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             lock: String::new(),
             logout: String::new(),
         },
+        battery: BatterySettings {
+            capsule: false,
+            look: look.clone(),
+            alert: 15.0,
+            time: true,
+        },
         powermode: PowerModeSettings {
             capsule: false,
             look: look.clone(),
@@ -632,6 +638,7 @@ fn the_shipped_file_sets_every_setting() {
         [
             "animation",
             "bar",
+            "battery",
             "bluetooth",
             "border",
             "border_color",
@@ -761,6 +768,8 @@ fn the_shipped_file_sets_every_setting() {
         "look",
     ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
+    let battery = ["alert", "capsule", "look", "time"];
+    assert_eq!(keys(&shipped.get("battery").unwrap()), battery);
     let nzxt = [
         "capsule",
         "control",
@@ -1529,6 +1538,22 @@ fn the_brightness_step_runs_from_1_to_25() {
         let err = settings(&text).unwrap_err();
         assert!(err.starts_with("config.luau: brightness.step: "), "{err}");
         let outside = format!("step {step} is outside 1 to 25");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// Rounded to a whole percent, as the settings' slider steps.
+#[test]
+fn the_battery_s_alert_runs_from_5_to_50() {
+    for (alert, kept) in [(5.0, 5.0), (12.4, 12.0), (50.0, 50.0)] {
+        let text = format!("return {{ battery = {{ alert = {alert} }} }}");
+        assert_eq!(settings(&text).unwrap().battery.alert, kept);
+    }
+    for alert in ["4", "51"] {
+        let text = format!("return {{ battery = {{ alert = {alert} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: battery.alert: "), "{err}");
+        let outside = format!("alert {alert} is outside 5 to 50");
         assert!(err.contains(&outside), "{err}");
     }
 }

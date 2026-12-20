@@ -1,12 +1,10 @@
 //! The meters the system and GPU widgets draw on the bar, in the look
 //! `widgets.meter_style` gives every one, sized from the icons beside them:
 //! as tall as an icon's ink rather than its box, and as thick as a few of
-//! its lines, so that a meter reads as one of the icons. The panels keep
+//! its lines, so that a meter reads as one of the icons; and the battery's
+//! ring, which is one of them whatever the style. The panels keep
 //! `sheet::draw_meter`, since their meters stand beside text rather than
 //! an icon.
-//!
-//! Here rather than in `widgets/` while this is the only widget with a
-//! meter on the bar.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -20,8 +18,8 @@ use crate::theme::Theme;
 /// How the room round a ring's picture grows on each side, in logical
 /// pixels before the widget is scaled, and how large the picture is drawn
 /// inside it, of the icons' box: enough for the ring to clear its ink.
-pub(super) const RING_ROOM: f32 = 1.0;
-pub(super) const RING_PICTURE: f32 = 0.8;
+pub(crate) const RING_ROOM: f32 = 1.0;
+pub(crate) const RING_PICTURE: f32 = 0.8;
 
 /// The settings every meter on the bar takes.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +40,7 @@ impl Meters {
 
 /// What a figure's meter is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Paints {
+pub(crate) struct Paints {
     /// The icon's colour, as the picture beside the meter is drawn: the
     /// alert colour while the figure is hot, as the picture turns.
     pub icon: Rgba,
@@ -51,7 +49,7 @@ pub(super) struct Paints {
 
 /// Figure `i`'s paints, its icon `rest` at rest, `hot` from its widget's
 /// `alert` share on.
-pub(super) fn paints(meters: &Meters, theme: &Theme, rest: Rgba, i: usize, hot: bool) -> Paints {
+pub(crate) fn paints(meters: &Meters, theme: &Theme, rest: Rgba, i: usize, hot: bool) -> Paints {
     Paints {
         icon: if hot { theme.alert } else { rest },
         fill: fill(&meters.color, theme, i, hot),
@@ -61,7 +59,7 @@ pub(super) fn paints(meters: &Meters, theme: &Theme, rest: Rgba, i: usize, hot: 
 /// Figure `i`'s reading in `color`, in `icons.color`'s words, where
 /// "accent" pairs the accent for the first figure with the second colour
 /// for the memory, as the panels pair them too.
-pub(super) fn fill(color: &str, theme: &Theme, i: usize, hot: bool) -> Rgba {
+pub(crate) fn fill(color: &str, theme: &Theme, i: usize, hot: bool) -> Rgba {
     match color {
         _ if hot => theme.alert,
         "accent" if i == 0 => theme.primary,
@@ -72,7 +70,7 @@ pub(super) fn fill(color: &str, theme: &Theme, i: usize, hot: bool) -> Rgba {
 
 /// How thick a meter in `style` is across, with the icons' lines `line`
 /// wide. A ring takes no room of its own, since it goes round the picture.
-pub(super) fn across(style: MeterStyle, line: f32) -> f32 {
+pub(crate) fn across(style: MeterStyle, line: f32) -> f32 {
     line * match style {
         MeterStyle::Slim => 3.0,
         MeterStyle::Rail => 2.2,
@@ -85,7 +83,7 @@ pub(super) fn across(style: MeterStyle, line: f32) -> f32 {
 /// its bottom, to `share`, or without one its track alone. `line` is the
 /// icons' line, and `unit` one of the 24 units of their drawing, in logical
 /// pixels. A ring is drawn round the picture whose room `room` is.
-pub(super) fn draw(
+pub(crate) fn draw(
     scene: &mut Scene,
     style: MeterStyle,
     room: [Point; 2],

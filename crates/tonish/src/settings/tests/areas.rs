@@ -38,7 +38,10 @@ fn the_sidebar_holds_the_fourteen_areas_and_each_its_parts() {
         (APPS, vec!["Launcher", "Tray"]),
         ("Notifications", vec!["Notifications", "Do Not Disturb"]),
         ("Clock", vec!["Clock"]),
-        ("Power", vec!["Power Menu", "Power Mode", "Game Mode"]),
+        (
+            "Power",
+            vec!["Power Menu", "Battery", "Power Mode", "Game Mode"],
+        ),
         ("About", vec!["About"]),
     ];
     assert_eq!(have, want);

@@ -144,6 +144,7 @@ impl Config {
             "brightness" => &self.brightness.look,
             "network" => &self.network.look,
             "bluetooth" => &self.bluetooth.look,
+            "battery" => &self.battery.look,
             "updates" => &self.updates.look,
             "notifications" => &self.notifications.look,
             "tray" => &self.tray.look,
@@ -1428,6 +1429,29 @@ pub struct BluetoothSettings {
     pub look: WidgetLook,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
+}
+
+/// The battery, "battery" in the widget lists: UPower's display device on
+/// the bar, and the battery's details on its panel.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatterySettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
+    /// The level in percent below which it shows in the scheme's bad
+    /// colour, while it runs on the battery.
+    #[serde(deserialize_with = "battery_alert")]
+    pub alert: f32,
+    /// The time left or to full beside the ring, rather than the level.
+    pub time: bool,
+}
+
+/// Under 5 %, the warning comes as the machine shuts down; past half, it
+/// is no warning.
+fn battery_alert<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("alert", 5.0, 50.0, f32::deserialize(d)?).map(f32::round)
 }
 
 /// The power mode, "powermode" in the widget lists: power-profiles-daemon's

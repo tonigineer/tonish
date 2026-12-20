@@ -5,6 +5,7 @@
 //! type and a variant in [`Message`](crate::ipc::Message), not a change to
 //! the shell.
 
+pub mod battery;
 pub mod bluetooth;
 pub mod brightness;
 pub mod clock;
@@ -17,6 +18,7 @@ pub mod layout;
 pub(crate) mod lines;
 pub mod look;
 pub(crate) mod markup;
+pub(crate) mod meter;
 pub mod net;
 pub mod network;
 pub mod notifications;
@@ -405,7 +407,7 @@ pub fn sort_spacers(lists: &[Vec<String>; 3], widths: [f32; 3]) -> Option<Sorted
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 24] = [
+pub const KINDS: [Kind; 25] = [
     Kind {
         name: "os",
         title: "OS",
@@ -500,6 +502,11 @@ pub const KINDS: [Kind; 24] = [
         name: "power",
         title: "Power",
         symbol: Some(Symbol::Power),
+    },
+    Kind {
+        name: "battery",
+        title: "Battery",
+        symbol: Some(Symbol::Battery),
     },
     Kind {
         name: "powermode",
@@ -887,6 +894,7 @@ mod tests {
             "notifications",
             "clock",
             "nzxt",
+            "battery",
             "powermode",
             "gamemode",
         ];

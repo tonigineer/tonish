@@ -87,6 +87,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: BrightnessAction,
     },
+    /// The battery on the bar: print its level and the time left or to full, or open, close or toggle its panel
+    Battery {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// The power mode on the bar: print the active mode, open, close or toggle its panel, or switch to the next mode or to one by name, and print it
     Powermode {
         #[arg(value_enum, default_value_t)]
@@ -601,6 +606,7 @@ impl Message {
             Message::Layout => "layout".into(),
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
+            Message::Battery { action } => format!("battery {}", action.name()),
             Message::Powermode { action } => format!("powermode {}", action.name()),
             Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),

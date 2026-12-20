@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use renderer::{Point, Rgba, Shape};
 
-use super::meter::{RING_PICTURE, RING_ROOM, across};
 use super::*;
 use crate::config::{Config, MeterStyle};
 use crate::icons::sets::IconSet;
@@ -11,6 +10,7 @@ use crate::icons::symbols::{Drawn, INK, drawn};
 use crate::testing::with_pen;
 use crate::theme::Theme;
 use crate::widgets::graph::{Span, View};
+use crate::widgets::meter::{RING_PICTURE, RING_ROOM, across};
 
 fn system(fit: Fit) -> Stats {
     system_of(&Config::default(), fit, 13.0)
@@ -1518,10 +1518,13 @@ fn the_readout_names_the_program_of_the_lit_column() {
     .map(|(text, color)| {
         let at = written_at(&scene, text, 9.5);
         if let Some(color) = color {
-            let shape = scene
-                .shapes
-                .iter()
-                .find(|s| s.coverage().is_some() && s.distance(at) < 0.5 && s.color() == color);
+            // The text's own shape, by its box: the pixel at its middle
+            // may fall between two glyphs, as it does in "64M" with Noto
+            // Sans, and has no ink of it there.
+            let line = crate::testing::written_in(&scene, crate::fonts::Family::Sans, text, 9.5);
+            let line = line.unwrap()[0];
+            let shape = (scene.shapes.iter())
+                .find(|s| s.coverage().is_some() && s.bounds() == line && s.color() == color);
             assert!(shape.is_some(), "{text} in its colour");
         }
         at

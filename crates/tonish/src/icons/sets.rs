@@ -137,6 +137,12 @@ impl IconSet {
         }
     }
 
+    /// Whether it draws `symbol` as tonish's own, whose parts lie where
+    /// tonish drew them, as a widget that draws over them needs.
+    pub fn draws_own(self, symbol: Symbol) -> bool {
+        self.drawing(symbol) == Own
+    }
+
     pub(super) fn drawing(self, symbol: Symbol) -> Drawing {
         match self {
             IconSet::Tonish => Own,
@@ -262,6 +268,8 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Slash("speed-medium"),
         Symbol::BoltOff => Slash("zap"),
         Symbol::LeafOff => Slash("leaf"),
+        Symbol::Battery => File("battery-2"),
+        Symbol::BatteryOff => Slash("battery-2"),
         Symbol::Refresh => File("refresh"),
         Symbol::Install => File("download"),
         Symbol::News => File("article"),
@@ -356,6 +364,8 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Own,
         Symbol::BoltOff => Slash("electricity"),
         Symbol::LeafOff => Slash("leaf"),
+        Symbol::Battery => File("battery"),
+        Symbol::BatteryOff => Slash("battery"),
         Symbol::Refresh => File("arrows-spin"),
         Symbol::Install => File("cloud-down"),
         Symbol::News => File("bulletin-notice"),
@@ -450,6 +460,8 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Slash("speedometer"),
         Symbol::BoltOff => Slash("electric"),
         Symbol::LeafOff => Slash("falling-leaf"),
+        Symbol::Battery => File("battery-50"),
+        Symbol::BatteryOff => Slash("battery-50"),
         Symbol::Refresh => File("cycle"),
         Symbol::Install => File("save-arrow"),
         Symbol::News => File("newspaper"),
@@ -544,6 +556,8 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Own,
         Symbol::BoltOff => Slash("high-voltage"),
         Symbol::LeafOff => Slash("herb"),
+        Symbol::Battery => File("battery"),
+        Symbol::BatteryOff => Slash("battery"),
         Symbol::Refresh => File("counterclockwise-arrows-button"),
         Symbol::Install => File("inbox-tray"),
         Symbol::News => File("newspaper"),
@@ -640,6 +654,8 @@ fn icon_park(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Own,
         Symbol::BoltOff => Slash("lightning"),
         Symbol::LeafOff => Slash("leaves-two"),
+        Symbol::Battery => File("battery-working"),
+        Symbol::BatteryOff => Slash("battery-working"),
         Symbol::Refresh => File("refresh-one"),
         Symbol::Install => File("inbox-in"),
         Symbol::News => File("newspaper-folding"),
@@ -734,6 +750,8 @@ fn solar(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Slash("speedometer-middle-broken"),
         Symbol::BoltOff => Slash("bolt-broken"),
         Symbol::LeafOff => Slash("leaf-broken"),
+        Symbol::Battery => File("battery-half-minimalistic-broken"),
+        Symbol::BatteryOff => Slash("battery-half-minimalistic-broken"),
         Symbol::Refresh => File("refresh-broken"),
         Symbol::Install => File("inbox-in-broken"),
         Symbol::News => File("document-text-broken"),
@@ -828,6 +846,8 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Own,
         Symbol::BoltOff => Own,
         Symbol::LeafOff => Slash("sprout"),
+        Symbol::Battery => File("battery-medium"),
+        Symbol::BatteryOff => Slash("battery-medium"),
         Symbol::Refresh => Own,
         Symbol::Install => File("download-cloud"),
         Symbol::News => File("newspaper"),
@@ -922,6 +942,8 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::GaugeOff => Slash("dashboard-gauge-2"),
         Symbol::BoltOff => Slash("flash-1"),
         Symbol::LeafOff => Slash("leaf-protect"),
+        Symbol::Battery => File("battery-low-3"),
+        Symbol::BatteryOff => Slash("battery-low-3"),
         Symbol::Refresh => File("synchronize"),
         Symbol::Install => File("download-box-2"),
         Symbol::News => File("news-paper"),

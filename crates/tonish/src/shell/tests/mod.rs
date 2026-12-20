@@ -1,6 +1,7 @@
 mod about;
 mod away;
 mod bar;
+mod battery;
 mod brightness;
 mod card;
 mod cards;

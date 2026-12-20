@@ -1189,6 +1189,39 @@ local settings: Settings = {
         logout = "",
     },
 
+    -- The battery, "battery" in `widgets`: on the bar, a ring filled to
+    -- the battery's level round a small battery, or round a bolt while it
+    -- charges, with the time left or to full beside it, or the level where
+    -- there is no time to tell, as while the charge limit holds it; on its
+    -- panel, the level with the limit marked, the last day as a graph, the
+    -- state, the power drawn, the battery's health and its limit, the power
+    -- mode, and the batteries of other devices, such as a mouse. It needs
+    -- UPower, and shows a battery struck through without it or a battery.
+    -- `tonish msg battery` prints the level and the time.
+    battery = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
+        },
+
+        -- The level in percent, from 5 to 50, below which the ring and the
+        -- text turn the scheme's bad colour while the machine runs on the
+        -- battery.
+        alert = 15,
+
+        -- The time left, or to full while it charges, beside the ring, as
+        -- 3:42; false shows the level there instead.
+        time = true,
+    },
+
     -- The power mode, "powermode" in `widgets`: on the bar, a leaf for
     -- the power saver, a gauge for balanced or a bolt for performance,
     -- which the wheel steps through; on its panel, a slider with a stop for
@@ -1617,6 +1650,7 @@ local settings: Settings = {
     -- VPN and Tailscale), "bluetooth", "updates" (the packages'),
     -- "notifications" (the bell), "tray" (the apps' icons), "clock",
     -- "power" (the menu that locks, logs out, sleeps and powers off),
+    -- "battery" (the level and the time left, from UPower),
     -- "powermode" (power saver, balanced or performance), "nzxt" (an NZXT
     -- Kraken's liquid, its curves, its screen and the lighting), "gamemode"
     -- (the game mode, on or off), and "spacer", "spacer2" and "spacer3",

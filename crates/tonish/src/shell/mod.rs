@@ -221,6 +221,9 @@ pub struct Shell {
     /// Whether the power mode's panel showed when GameMode was last told,
     /// by [`Shell::follow_unheld`].
     powermode_followed: bool,
+    /// Whether the battery's panel showed when its last day and the power
+    /// mode were last followed, by [`Shell::follow_unheld`].
+    battery_followed: bool,
 }
 
 /// The longest a folded card waits for its bar's surface.
@@ -392,6 +395,7 @@ impl Shell {
             holding: None,
             unheld_followed: Vec::new(),
             powermode_followed: false,
+            battery_followed: false,
         }
     }
 

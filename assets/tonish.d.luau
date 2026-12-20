@@ -360,6 +360,12 @@ export type Settings = {
         lock: string?,
         logout: string?,
     }?,
+    battery: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        alert: number?,
+        time: boolean?,
+    }?,
     powermode: {
         capsule: boolean?,
         look: WidgetLook?,

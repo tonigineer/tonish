@@ -722,18 +722,24 @@ fn hover_stretches<T: Copy>(
 /// `room` for as many gaps between them: as often as leaves six marks at
 /// the most, on a round number.
 fn tick(span: usize, room: usize) -> usize {
-    [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800]
-        .into_iter()
-        .find(|t| span / t <= room.min(5))
-        .unwrap_or(1800)
+    [
+        5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 10800, 21600,
+    ]
+    .into_iter()
+    .find(|t| span / t <= room.min(5))
+    .unwrap_or(21600)
 }
 
 /// A time under a graph, `ago` seconds before now: "now", "15s", "5m",
-/// "50m15s". A window zoomed in far back marks every few seconds of a time
-/// long ago, which in seconds alone would read as "3015s".
+/// "50m15s", "6h". A window zoomed in far back marks every few seconds of a
+/// time long ago, which in seconds alone would read as "3015s"; a day,
+/// as the battery's spans, marks hours, which in minutes would read as
+/// "720m". Whole hours only from three on, so that a graph of seconds
+/// zoomed out to two hours keeps its marks in minutes.
 fn time(ago: usize) -> String {
     match ago {
         0 => "now".to_owned(),
+        a if a >= 3 * 3600 && a % 3600 == 0 => format!("{}h", a / 3600),
         a if a >= 120 && a % 60 == 0 => format!("{}m", a / 60),
         a if a >= 120 => format!("{}m{}s", a / 60, a % 60),
         a => format!("{a}s"),

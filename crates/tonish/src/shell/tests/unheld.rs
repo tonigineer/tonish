@@ -116,6 +116,7 @@ fn every_widget_with_a_panel_is_unheld_and_starts_nothing() {
         "tray",
         "nzxt",
         "power",
+        "battery",
         "powermode",
     ];
     assert_eq!(unheld, want);
@@ -124,6 +125,7 @@ fn every_widget_with_a_panel_is_unheld_and_starts_nothing() {
     }
     assert!(shell.traffic().is_none());
     assert!(!shell.powermode_followed);
+    assert!(!crate::widgets::battery::history_wanted());
 }
 
 /// The layout has no panel, and so no message opens it without the bar;

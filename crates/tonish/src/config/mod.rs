@@ -77,6 +77,7 @@ pub struct Config {
     pub network: NetworkSettings,
     pub bluetooth: BluetoothSettings,
     pub power: PowerSettings,
+    pub battery: BatterySettings,
     pub powermode: PowerModeSettings,
     pub nzxt: NzxtSettings,
     pub gamemode: GamemodeSettings,
