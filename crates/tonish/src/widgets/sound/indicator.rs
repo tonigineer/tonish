@@ -765,6 +765,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
                 margin,
                 shade: look.shadow.band(anchor, margin),
                 input: true,
+                through: None,
                 gpu: true,
             }
         }
@@ -784,6 +785,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
             margin: (0, 0, 0, 0),
             shade: (0, 0, 0, 0),
             input: false,
+            through: None,
             gpu: true,
         },
     }
@@ -822,6 +824,7 @@ pub(crate) fn edge_surface(right: &Edge) -> SurfaceSpec {
         margin: (right.straight.0.ceil() as i32, 0, below.ceil() as i32, 0),
         shade: (0, 0, 0, 0),
         input: true,
+        through: None,
         gpu: false,
     }
 }

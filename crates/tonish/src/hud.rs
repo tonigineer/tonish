@@ -66,6 +66,7 @@ impl Hud {
             margin: (MARGIN, 0, 0, MARGIN),
             shade: (0, 0, 0, 0),
             input: false,
+            through: None,
             gpu: true,
         }
     }

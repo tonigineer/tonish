@@ -835,6 +835,7 @@ impl Panel {
             margin,
             shade: self.shade(anchor, margin),
             input: true,
+            through: None,
             // Inside a frame, its body is part of the frame's shape, which
             // the CPU draws.
             gpu: self.frame.is_none(),

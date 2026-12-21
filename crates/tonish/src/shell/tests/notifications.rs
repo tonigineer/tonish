@@ -434,6 +434,30 @@ fn no_frame_shows_neither_the_bar_nor_its_island() {
     assert!(bar_shows && !column_shows);
 }
 
+/// The column's surface lets presses over the bar's strip through to the
+/// bar's own, which answers them though it draws nothing: a press on the
+/// bell opens its panel, as with no notification showing.
+#[test]
+fn a_press_on_the_island_s_bar_reaches_the_bar() {
+    let mut shell = serving(SHORT);
+    sent(&mut shell, note("Hi"));
+    column_frame(&mut shell, Instant::now(), (0.0, 0.0));
+    play_column(&mut shell, DP1, 1.5);
+    let surface = panel_surface(&mut shell);
+    assert!(shell.column_carries(DP1, surface));
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    let (_, y, _, h) = s.through.expect("the bar's strip lets clicks through");
+    let [b0, b1] = bar_box(&mut shell);
+    let bell = widget_on_bar(&mut shell, NAME);
+    let bell_y = b0.y + bell.1;
+    let (h0, h1) = ((s.margin.0 + y) as f32, (s.margin.0 + y + h) as f32);
+    assert!(h0 <= bell_y && bell_y < h1, "{bell_y} in {h0} to {h1}");
+    assert!(h0 <= b0.y && b1.y <= h1, "{b0:?} to {b1:?} in {h0} to {h1}");
+    assert!(!shell.shows(Content::Widget(NAME)));
+    click_on_bar(&mut shell, NAME);
+    assert!(shell.shows(Content::Widget(NAME)));
+}
+
 // ── Its time ─────────────────────────────────────────────────────────────────
 
 /// After `notifications.timeout`, into the bell's panel, which keeps it:

@@ -67,6 +67,29 @@ pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
     // stays so, which keeps that margin from going below 0.
     let (st, sr, sb, sl) = spec.shade;
     let band = |s: u32| edge(s as i32, zoom).max(0) as u32;
+    // The part's edges round from the monitor's edge, as the box's do,
+    // where the box is placed from the top or the left: from the right or
+    // the bottom, or centred, the box's corner is the compositor's to place,
+    // and the part rounds from that corner instead, a pixel off at most.
+    let origin = |start: Anchor, end: Anchor, margin: i32| {
+        if a.contains(start) && !a.contains(end) {
+            margin
+        } else {
+            0
+        }
+    };
+    let (ox, oy) = (
+        origin(Anchor::LEFT, Anchor::RIGHT, left),
+        origin(Anchor::TOP, Anchor::BOTTOM, top),
+    );
+    let through = spec.through.map(|(x, y, w, h)| {
+        (
+            edge(ox + x, zoom) - edge(ox, zoom),
+            edge(oy + y, zoom) - edge(oy, zoom),
+            length(ox + x, w, zoom),
+            length(oy + y, h, zoom),
+        )
+    });
     SurfaceSpec {
         size: (
             along(spec.size.0, across, zoom),
@@ -80,6 +103,7 @@ pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
             edge(left, zoom),
         ),
         shade: (band(st), band(sr), band(sb), band(sl)),
+        through,
         ..spec
     }
 }
@@ -141,6 +165,7 @@ mod tests {
             margin,
             shade: (0, 0, 0, 0),
             input: true,
+            through: None,
             gpu: true,
         }
     }
@@ -227,6 +252,22 @@ mod tests {
         assert_eq!(zoomed.margin, (0, 6, 4, 0));
         // From 6.25 to 18.75 on the right, and from 3.75 to 16.25 below.
         assert_eq!(zoomed.size, (13, 12));
+    }
+
+    /// Its edges round from the monitor's edge, as the surface's do, so
+    /// that a part reaching the surface's end still ends there.
+    #[test]
+    fn the_part_let_through_is_zoomed_with_the_surface() {
+        let column = SurfaceSpec {
+            through: Some((0, 30, 100, 20)),
+            ..spec(Anchor::TOP | Anchor::LEFT, (100, 50), (3, 0, 0, 5))
+        };
+        let zoomed = surface(column, 1.25);
+        // From 3.75 to 66.25 down the monitor, and the part from 41.25.
+        assert_eq!((zoomed.margin.0, zoomed.size), (4, (125, 62)));
+        assert_eq!(zoomed.through, Some((0, 37, 125, 25)));
+        let (_, y, _, h) = zoomed.through.unwrap();
+        assert_eq!(y + h, zoomed.size.1 as i32);
     }
 
     #[test]

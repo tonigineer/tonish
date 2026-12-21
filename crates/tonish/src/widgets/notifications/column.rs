@@ -853,7 +853,7 @@ impl Hang {
         let rect = match self.island(look) {
             Some(bar) => {
                 let curve = bar.hangs.map_or(0.0, |(_, r)| r) + 1.0;
-                let back = bar.thickness + bar.past + 1.0;
+                let back = back(&bar);
                 let [q0, q1] = self
                     .edge
                     .rect((bar.ends.0 - curve, -back), (bar.ends.1 + curve, 0.0));
@@ -866,6 +866,25 @@ impl Hang {
             None => rect,
         };
         landing::covering(rect, look.zoom)
+    }
+
+    /// As the bar's island, the part of the surface's box `[p0, p1]` that
+    /// lies over the bar, from the surface's back edge to the bar's edge and
+    /// across the whole surface, from the box's corner, for the bar's
+    /// surface under it to take the clicks there, as it does with no
+    /// notification showing. Past the bar's ends, the windows under the
+    /// strip take them. Rounded out as the box is, so that no row of the
+    /// bar's edge lands on the column's side of it.
+    fn through(&self, look: &Look, [p0, p1]: [Point; 2]) -> Option<(i32, i32, i32, i32)> {
+        let back = back(&self.island(look)?);
+        let [q0, q1] = landing::covering(self.edge.rect((0.0, -back), (0.0, 0.0)), look.zoom);
+        let (y0, y1) = (q0.y.max(p0.y), q1.y.min(p1.y));
+        Some((
+            0,
+            (y0 - p0.y) as i32,
+            (p1.x - p0.x) as i32,
+            (y1 - y0).max(0.0) as i32,
+        ))
     }
 
     /// As it is on a surface whose top left is at `at` on the monitor and
@@ -891,6 +910,12 @@ impl Hang {
     }
 }
 
+/// How far back from its edge the surface reaches over the bar `bar` it is
+/// the island of: to the bar's back and past it, and a pixel further.
+fn back(bar: &Bar) -> f32 {
+    bar.thickness + bar.past + 1.0
+}
+
 /// The column's surface on its monitor, hanging as `hang` says, as deep as
 /// it is at rest. On the overlay layer, the one over a fullscreen window,
 /// for the critical ones that come out over it.
@@ -906,6 +931,7 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
         margin,
         shade: column.look.shadow.band(anchor, margin),
         input: true,
+        through: hang.through(&column.look, [p0, p1]),
         gpu: true,
     }
 }
@@ -2078,6 +2104,62 @@ mod tests {
                 "{e0} to {e1} at {k}, in {p0:?} to {p1:?}"
             );
         }
+    }
+
+    /// Over the bar's strip, from the surface's back edge to the bar's edge
+    /// and across the whole surface, the bar's surface under it takes the
+    /// clicks, along a bar on the top and on the bottom, while the column's
+    /// own box keeps them.
+    #[test]
+    fn as_the_island_the_bar_s_strip_lets_clicks_through_to_the_bar() {
+        let (c, top) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 1.0);
+        let bottom = Edge {
+            side: Side::Above,
+            edge: 1036.0,
+            ..top.edge
+        };
+        let bottom = Hang::round(bottom, 960.0, &c.look, c.rest());
+        for hang in [top, bottom] {
+            let side = hang.edge.side;
+            assert!(hang.island(&c.look).is_some(), "{side:?}");
+            let spec = surface(&c, &hang);
+            let (x, y, w, h) = spec.through.expect("a strip lets clicks through");
+            assert_eq!((x, w), (0, spec.size.0 as i32), "{side:?}");
+            let (m0, m1) = (spec.margin.0, spec.margin.0 + spec.size.1 as i32);
+            let (h0, h1) = (m0 + y, m0 + y + h);
+            match side {
+                Side::Below => assert_eq!((h0, h1), (m0, 44), "{side:?}"),
+                _ => assert_eq!((h0, h1), (1036, m1), "{side:?}"),
+            }
+            let [s0, s1] = hang.stack(&c.look, 0.0, c.depth());
+            assert!(
+                s1.y <= h0 as f32 || h1 as f32 <= s0.y,
+                "{side:?}: the column from {s0:?} to {s1:?}, the strip from {h0} to {h1}"
+            );
+        }
+    }
+
+    /// With no island, the whole surface takes its clicks: hung from a bar
+    /// longer than the column, down a side and free of the bar.
+    #[test]
+    fn no_island_lets_no_clicks_through() {
+        let (c, hang) = column(vec![staying(1, "Hi")]);
+        assert_eq!(surface(&c, &hang).through, None);
+        let long = Bar {
+            ends: (200.0, 1720.0),
+            ..SHORT
+        };
+        let (c, hang) = islanded(&Config::default(), vec![staying(1, "Hi")], long, 0.0);
+        assert_eq!(surface(&c, &hang).through, None, "a long bar");
+        let (c, top) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 1.0);
+        assert_eq!(surface(&c, &top.below(80.0)).through, None, "below a card");
+        let down = Edge {
+            side: Side::Right,
+            straight: (390.0, 690.0),
+            ..top.edge
+        };
+        let side = Hang::round(down, 540.0, &c.look, c.rest());
+        assert_eq!(surface(&c, &side).through, None, "down a side");
     }
 
     // ── Its shadow ───────────────────────────────────────────────────────────

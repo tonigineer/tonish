@@ -197,6 +197,7 @@ impl Piece<'_> {
                     margin: (p0.y as i32, 0, 0, p0.x as i32),
                     shade: (0, 0, 0, 0),
                     input: false,
+                    through: None,
                     gpu: false,
                 }
             }
@@ -210,6 +211,7 @@ impl Piece<'_> {
                 margin: (0, 0, 0, 0),
                 shade: (0, 0, 0, 0),
                 input: false,
+                through: None,
                 gpu: false,
             },
             // On the top layer, which goes under a fullscreen window by
@@ -233,6 +235,7 @@ impl Piece<'_> {
                     margin: (0, 0, 0, 0),
                     shade: (0, 0, 0, 0),
                     input: false,
+                    through: None,
                     gpu: false,
                 }
             }

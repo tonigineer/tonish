@@ -31,6 +31,7 @@
 //!             margin: (0, 0, 0, 0),
 //!             shade: (0, 0, 0, 0),
 //!             input: true,
+//!             through: None,
 //!             gpu: true,
 //!         }]
 //!     }
