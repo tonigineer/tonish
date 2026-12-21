@@ -217,6 +217,7 @@ export type Settings = {
             zen: boolean?,
             spicetify: boolean?,
             libreoffice: boolean?,
+            luciole: boolean?,
         }?,
         overrides: {
             dark: SideOverrides?,

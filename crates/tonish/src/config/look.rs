@@ -110,6 +110,7 @@ pub struct AppColours {
     pub zen: bool,
     pub spicetify: bool,
     pub libreoffice: bool,
+    pub luciole: bool,
 }
 
 /// Light or dark, or as the desktop prefers.

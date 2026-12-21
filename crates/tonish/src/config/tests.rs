@@ -165,6 +165,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 zen: false,
                 spicetify: false,
                 libreoffice: false,
+                luciole: false,
             },
             overrides: Overrides {
                 dark: scheme,
@@ -706,6 +707,7 @@ fn the_shipped_file_sets_every_setting() {
         "kitty",
         "lazygit",
         "libreoffice",
+        "luciole",
         "neovim",
         "qt",
         "spicetify",

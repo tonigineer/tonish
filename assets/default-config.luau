@@ -156,11 +156,13 @@ local settings: Settings = {
         -- scheme tonish for its menus, toolbars and dialogs, which tonish
         -- selects in registrymodifications.xcu, with LibreOffice's own theme
         -- on, all while LibreOffice is closed; the page keeps LibreOffice's
-        -- colours.
+        -- colours. Luciole gets its palette in its own colors.toml, which
+        -- tonish writes over.
         --
-        -- Running kitty, btop, cava, yazi, Hyprland, Vesktop, Zed and Code take
-        -- a change at once, and so do a Neovim that shows tonish's scheme and a
-        -- Spotify that runs tonish's extension; the rest take it as they start.
+        -- Running kitty, btop, cava, yazi, Hyprland, Vesktop, Zed, Code and
+        -- Luciole take a change at once, and so do a Neovim that shows tonish's
+        -- scheme and a Spotify that runs tonish's extension; the rest take it
+        -- as they start.
         -- Zen takes a change of light or dark at once, while its theme is
         -- "System theme — auto". Vesktop takes font.family too, and so does
         -- kitty, where the family is monospaced. Switched off, an app loses
@@ -185,6 +187,7 @@ local settings: Settings = {
             zen = false,
             spicetify = false,
             libreoffice = false,
+            luciole = false,
         },
 
         -- Colours of your own over every scheme's, a set for the dark side

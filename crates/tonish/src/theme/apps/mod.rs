@@ -17,6 +17,7 @@ mod kinds;
 mod kitty;
 mod lazygit;
 mod libreoffice;
+mod luciole;
 mod neovim;
 mod qt;
 mod render;
@@ -97,7 +98,7 @@ struct Target {
 /// the network for as long as 20 s, or a minute where it applies.
 /// LibreOffice sits between them, as it takes its colours only as it
 /// starts, and so loses nothing by the wait.
-const APPS: [Target; 15] = [
+const APPS: [Target; 16] = [
     gtk::APP,
     qt::APP,
     hyprland::APP,
@@ -110,6 +111,7 @@ const APPS: [Target; 15] = [
     vesktop::APP,
     zed::APP,
     zen::APP,
+    luciole::APP,
     code::APP,
     libreoffice::APP,
     spicetify::APP,

@@ -73,7 +73,15 @@ fn the_app_colours_area_has_a_switch_per_app() {
         ),
         (
             "Programs",
-            vec!["Vesktop", "Zed", "Code", "Zen", "Spicetify", "LibreOffice"],
+            vec![
+                "Vesktop",
+                "Zed",
+                "Code",
+                "Zen",
+                "Spicetify",
+                "LibreOffice",
+                "Luciole",
+            ],
         ),
     ];
     assert_eq!(groups, want);
