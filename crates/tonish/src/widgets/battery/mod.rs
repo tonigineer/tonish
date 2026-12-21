@@ -1,7 +1,7 @@
 //! The battery, as UPower has it: on the bar, a ring filled to its level
 //! round a small battery filled as far, or round a bolt while it charges,
-//! with the time left or to full beside it, or the percentage where there
-//! is no time to tell, as while the charge limit holds it; the ring and
+//! with the level, the time left or to full, or both beside it, as
+//! `battery.level` and `battery.time` say, or the ring alone; the ring and
 //! the text in the scheme's bad colour below `battery.alert` on battery,
 //! and a battery struck through without UPower or a battery. On its panel,
 //! the level with the charge limit marked, the last day as a graph, the
@@ -42,10 +42,18 @@ pub const NAME: &str = "battery";
 /// at either end.
 const GAP: f32 = 4.0;
 const ROOM: f32 = 6.0;
-/// The texts the bar shows at their widest, a time and a percentage, whose
-/// room it keeps whatever it shows, so that the bar's parts don't move as
-/// the text changes.
-const WIDEST: [&str; 2] = ["00:00", "100%"];
+/// The texts the bar can show with the switches as they are, at their
+/// widest, whose room it keeps whatever it shows, so that the bar's parts
+/// don't move as the text changes. The time alone has the level stand in
+/// where there is no time, so it keeps room for both.
+fn widest(level: bool, time: bool) -> &'static [&'static str] {
+    match (level, time) {
+        (true, true) => &["100% 00:00"],
+        (true, false) => &["100%"],
+        (false, true) => &["00:00", "100%"],
+        (false, false) => &[],
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Battery {
@@ -61,20 +69,30 @@ pub struct Battery {
     text_w: f32,
     /// In percent, as `battery.alert` has it.
     alert: f32,
+    level: bool,
     time: bool,
 }
 
-/// What the bar writes beside the ring: the time left or to full, as
-/// "3:42", or the level where there is no time to tell, as while the limit
-/// holds it, or where `time` is off.
-fn bar_text(b: &Read, time: bool) -> String {
-    match time_left(b) {
-        Some((secs, _)) if time => {
-            let m = secs.div_ceil(60);
-            format!("{}:{:02}", m / 60, m % 60)
-        }
-        _ => percent(b.percentage / 100.0),
+/// What the bar writes beside the ring: the level, as "79%", and the time
+/// left or to full, as "3:42", each where its switch is on, the level
+/// first. With the time alone, the level stands in where there is no time
+/// to tell, as while the limit holds it; with neither, there is no text.
+fn bar_text(b: &Read, level: bool, time: bool) -> Option<String> {
+    let shown = percent(b.percentage / 100.0);
+    let left = time_left(b).filter(|_| time).map(|(secs, _)| clock(secs));
+    match (level, left) {
+        (true, Some(left)) => Some(format!("{shown} {left}")),
+        (true, None) => Some(shown),
+        (false, Some(left)) => Some(left),
+        (false, None) => time.then_some(shown),
     }
+}
+
+/// The seconds as hours and minutes, "3:42", rounded up, so that the last
+/// minute reads 0:01 rather than 0:00.
+fn clock(secs: u64) -> String {
+    let m = secs.div_ceil(60);
+    format!("{}:{:02}", m / 60, m % 60)
 }
 
 /// The seconds until it is empty or full, and which, as the state has it;
@@ -119,8 +137,7 @@ impl Battery {
         fit: Fit,
         fonts: &mut Fonts,
     ) -> Self {
-        let shown: &[&str] = if settings.time { &WIDEST } else { &WIDEST[1..] };
-        let text_w = (shown.iter())
+        let text_w = (widest(settings.level, settings.time).iter())
             .map(|t| fonts.measure(Family::Sans, t, size))
             .fold(0.0, f32::max)
             .ceil();
@@ -138,6 +155,7 @@ impl Battery {
             orientation: fit.orientation,
             text_w,
             alert: settings.alert,
+            level: settings.level,
             time: settings.time,
         }
     }
@@ -173,8 +191,13 @@ impl Battery {
             )
     }
 
+    /// Whether the switches leave any text beside the ring.
+    fn writes(&self) -> bool {
+        self.level || self.time
+    }
+
     /// The middles of the ring and of the text, the ring first along the
-    /// bar, its middle at `center`.
+    /// bar, the ring's middle at `center` where there is no text.
     fn places(&self, center: Point) -> (Point, Point) {
         let (k, ring) = (self.k, self.ring() * self.k);
         let start = -self.length() / 2.0 + ROOM * k;
@@ -205,13 +228,15 @@ impl Widget for Battery {
     }
 
     /// The same with a battery or without, and whatever the text, so that
-    /// the bar keeps its layout.
+    /// the bar keeps its layout; only the ring's where the switches leave
+    /// no text, which would otherwise leave a hole in the bar.
     fn length(&self) -> f32 {
         let text = match self.orientation {
-            Orientation::Horizontal => self.text_w,
-            Orientation::Vertical => self.size * super::LINE,
+            _ if !self.writes() => 0.0,
+            Orientation::Horizontal => GAP + self.text_w,
+            Orientation::Vertical => GAP + self.size * super::LINE,
         };
-        (2.0 * ROOM + self.ring() + GAP + text) * self.k
+        (2.0 * ROOM + self.ring() + text) * self.k
     }
 
     /// Nothing until UPower is first read, which a struck-through battery a
@@ -272,8 +297,10 @@ impl Widget for Battery {
                 fill_inside(scene, ring_at, side, share, icon);
             }
         }
+        let Some(text) = bar_text(&b, self.level, self.time) else {
+            return;
+        };
         let size = self.size * k;
-        let text = bar_text(&b, self.time);
         let at = Point::new(text_at.x, text_at.y - pen.capitals(0.0, size));
         pen.write(scene, &text, at, Align::Middle, size, ink);
     }
@@ -283,7 +310,7 @@ impl Widget for Battery {
             Some(Ok(b)) => {
                 let level = percent(b.percentage / 100.0);
                 match time_left(&b) {
-                    Some((_, which)) => format!("{level} {} {which}", bar_text(&b, true)),
+                    Some((secs, which)) => format!("{level} {} {which}", clock(secs)),
                     None => level,
                 }
             }

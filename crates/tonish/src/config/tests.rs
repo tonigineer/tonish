@@ -490,6 +490,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             alert: 15.0,
+            level: false,
             time: true,
         },
         powermode: PowerModeSettings {
@@ -770,7 +771,7 @@ fn the_shipped_file_sets_every_setting() {
         "look",
     ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
-    let battery = ["alert", "capsule", "look", "time"];
+    let battery = ["alert", "capsule", "level", "look", "time"];
     assert_eq!(keys(&shipped.get("battery").unwrap()), battery);
     let nzxt = [
         "capsule",

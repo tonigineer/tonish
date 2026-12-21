@@ -1194,11 +1194,11 @@ local settings: Settings = {
 
     -- The battery, "battery" in `widgets`: on the bar, a ring filled to
     -- the battery's level round a small battery, or round a bolt while it
-    -- charges, with the time left or to full beside it, or the level where
-    -- there is no time to tell, as while the charge limit holds it; on its
-    -- panel, the level with the limit marked, the last day as a graph, the
-    -- state, the power drawn, the battery's health and its limit, the power
-    -- mode, and the batteries of other devices, such as a mouse. It needs
+    -- charges, with the level, the time left or to full, or both beside
+    -- it, as `level` and `time` say; on its panel, the level with the
+    -- limit marked, the last day as a graph, the state, the power drawn,
+    -- the battery's health and its limit, the power mode, and the
+    -- batteries of other devices, such as a mouse. It needs
     -- UPower, and shows a battery struck through without it or a battery.
     -- `tonish msg battery` prints the level and the time.
     battery = {
@@ -1220,8 +1220,14 @@ local settings: Settings = {
         -- battery.
         alert = 15,
 
+        -- The level beside the ring, as 79%, before the time where both
+        -- are on.
+        level = false,
+
         -- The time left, or to full while it charges, beside the ring, as
-        -- 3:42; false shows the level there instead.
+        -- 3:42. With `level` off, the level stands in where there is no
+        -- time to tell, as while the charge limit holds it. With both off,
+        -- the ring stands alone.
         time = true,
     },
 

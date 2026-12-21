@@ -365,6 +365,7 @@ export type Settings = {
         capsule: boolean?,
         look: WidgetLook?,
         alert: number?,
+        level: boolean?,
         time: boolean?,
     }?,
     powermode: {

@@ -180,7 +180,7 @@ fn the_display_device_s_properties_make_the_battery() {
     };
     assert_eq!(b.limit, Some(limit));
     assert_eq!(b.history.as_deref(), Some(own().0.as_str()));
-    assert_eq!(bar_text(&b, true), "3:42");
+    assert_eq!(bar_text(&b, false, true).as_deref(), Some("3:42"));
     assert_eq!(words(&b), "79% · 3 h 42 min left");
 }
 
@@ -195,7 +195,7 @@ fn a_pending_charge_is_held_at_the_limit_with_no_time() {
     let b = battery_of(&p, &[own()]).unwrap();
     assert_eq!(b.state, State::PendingCharge);
     assert_eq!(time_left(&b), None);
-    assert_eq!(bar_text(&b, true), "80%");
+    assert_eq!(bar_text(&b, false, true).as_deref(), Some("80%"));
     assert_eq!(words(&b), "Held at 80% to save the battery");
 }
 
@@ -313,14 +313,33 @@ fn charging_the_ring_holds_a_bolt() {
     assert!(says(&w, &scene, "0:25"), "the time to full");
 }
 
-/// UPower has no time while the limit holds it, and the time's setting
-/// off shows the level always.
+/// UPower has no time while the limit holds it, so the level stands in
+/// for the time alone.
 #[test]
 fn held_at_the_limit_it_shows_the_percentage() {
     let w = widget(Some(Ok(held())));
     let (scene, _) = on_bar(&w);
     assert!(says(&w, &scene, "80%"));
+}
+
+/// The level first, then the time, as the hover has them; held at the
+/// limit, the level alone, with no second level standing in.
+#[test]
+fn with_the_level_and_the_time_on_both_stand_beside_the_ring() {
     let settings = config::BatterySettings {
+        level: true,
+        ..Config::default().battery
+    };
+    let w = widget_with(&settings, Some(Ok(sample())));
+    let (scene, _) = on_bar(&w);
+    assert!(says(&w, &scene, "79% 3:42"));
+    assert_eq!(bar_text(&held(), true, true).as_deref(), Some("80%"));
+}
+
+#[test]
+fn with_the_level_alone_the_time_is_left_out() {
+    let settings = config::BatterySettings {
+        level: true,
         time: false,
         ..Config::default().battery
     };
@@ -328,6 +347,39 @@ fn held_at_the_limit_it_shows_the_percentage() {
     let (scene, _) = on_bar(&w);
     assert!(says(&w, &scene, "79%"));
     assert!(!says(&w, &scene, "3:42"));
+    assert!(!says(&w, &scene, "79% 3:42"));
+}
+
+/// No text and none of its room, across the bar and down a side, the
+/// ring in the widget's middle.
+#[test]
+fn with_both_off_the_ring_stands_alone_and_the_widget_is_as_long_as_it() {
+    let settings = config::BatterySettings {
+        level: false,
+        time: false,
+        ..Config::default().battery
+    };
+    for read in [sample(), held()] {
+        let w = widget_with(&settings, Some(Ok(read.clone())));
+        let (scene, icons) = on_bar(&w);
+        assert_eq!(icons.len(), 1, "the battery in the ring");
+        for text in ["79%", "80%", "3:42", "79% 3:42"] {
+            assert!(!says(&w, &scene, text), "{text} at {}%", read.percentage);
+        }
+    }
+    let config = Config::default();
+    let symbols = Symbols::from_config(&config);
+    for orientation in [Orientation::Horizontal, Orientation::Vertical] {
+        let fit = Fit::new(orientation, config.bar.thickness);
+        let w = with_pen(|pen| {
+            Battery::new(&settings, &symbols, crate::fonts::SHIPPED, fit, pen.fonts)
+        });
+        let ring = (2.0 * ROOM + w.ring()) * w.k;
+        assert!((w.length() - ring).abs() < 1e-4, "{orientation:?}");
+        let (ring_at, _) = w.places(center());
+        let off = (ring_at.x - center().x).hypot(ring_at.y - center().y);
+        assert!(off < 1e-4, "{orientation:?} off by {off}");
+    }
 }
 
 /// Below `battery.alert` on battery, but not while it charges back.
@@ -366,7 +418,7 @@ fn below_the_alert_level_it_takes_the_bad_colour() {
 fn its_length_keeps_room_for_the_widest_text() {
     let w = widget(None);
     let widest = with_pen(|pen| {
-        (WIDEST.iter())
+        (widest(false, true).iter())
             .map(|t| pen.fonts.measure(Family::Sans, t, w.size))
             .fold(0.0, f32::max)
     });
@@ -379,12 +431,24 @@ fn its_length_keeps_room_for_the_widest_text() {
     ] {
         assert_eq!(widget(read).length(), length);
     }
-    let settings = config::BatterySettings {
+    let level = config::BatterySettings {
+        level: true,
         time: false,
         ..Config::default().battery
     };
     let percent_w = with_pen(|pen| pen.fonts.measure(Family::Sans, "100%", w.size));
-    assert!(widget_with(&settings, None).text_w >= percent_w);
+    assert!(widget_with(&level, None).text_w >= percent_w);
+    let both = config::BatterySettings {
+        level: true,
+        ..Config::default().battery
+    };
+    let both_w = with_pen(|pen| pen.fonts.measure(Family::Sans, "100% 00:00", w.size));
+    let longest = widget_with(&both, None);
+    assert!(longest.text_w >= both_w);
+    assert!(longest.length() > length, "longer than the time alone");
+    for read in [Some(Ok(sample())), Some(Ok(held()))] {
+        assert_eq!(widget_with(&both, read).length(), longest.length());
+    }
 }
 
 /// And nothing before UPower is first read, which would only flash.

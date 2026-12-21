@@ -21,8 +21,17 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 get: |c| Value::Bool(c.battery.capsule),
             },
             Row {
+                path: "battery.level",
+                about: "The level, as 79%, beside the ring.",
+                when: None,
+                set: |c, v| c.battery.level = *v == Value::Bool(true),
+                label: "Level",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.battery.level),
+            },
+            Row {
                 path: "battery.time",
-                about: "The time left, or to full while it charges, beside the ring, rather than the level.",
+                about: "The time left, or to full; with the level off, the level where UPower tells none.",
                 when: None,
                 set: |c, v| c.battery.time = *v == Value::Bool(true),
                 label: "Time",
