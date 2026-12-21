@@ -234,10 +234,10 @@ impl Desktop {
     /// each edge, less the outer gaps, with `room` in place of what tonish
     /// keeps there now where it is more: tonish's room with its bar shown,
     /// in logical pixels, in CSS's order. Judged against the room tonish
-    /// keeps now, the answer could undo itself: as the bar thins to its
-    /// strip, Hyprland keeps less room and lays the window out again, and a
-    /// read of the desktop between the two would find the window short of
-    /// the larger room. A window that fills the room the bar shown leaves
+    /// keeps now, the answer could undo itself: as the bar hides, Hyprland
+    /// keeps less room and lays the window out again, and a read of the
+    /// desktop between the two would find the window short of the larger
+    /// room. A window that fills the room the bar shown leaves
     /// fills it laid out in either.
     ///
     /// The outer gaps are Hyprland's options rather than a workspace

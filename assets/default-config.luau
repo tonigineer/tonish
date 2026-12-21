@@ -254,15 +254,16 @@ local settings: Settings = {
         -- pixels.
         gap = 0,
 
-        -- Hide.Maximised thins the bar to a strip over a tiled window that
-        -- fills the monitor on Hyprland, up to its gaps: a lone window, a
-        -- column as wide as the monitor, or one you maximise. A floating
-        -- window never does. The bar keeps only the strip's room, so the
-        -- window takes the rest. Rest the pointer on the strip, or click it,
-        -- and the bar comes out over the window; it thins again once the
-        -- pointer has left it. Hide.Never keeps the bar as it is. Only
-        -- Hyprland says where windows are; `tonish msg bar hide`, `reveal`
-        -- and `toggle` thin it and bring it back on any compositor.
+        -- Hide.Maximised hides the bar over a tiled window that fills the
+        -- monitor on Hyprland, up to its gaps: a lone window, a column as
+        -- wide as the monitor, or one you maximise. A floating window never
+        -- does. The bar folds into its edge and keeps no room, so the window
+        -- takes the whole edge. Rest the pointer on the monitor's edge where
+        -- the bar was, or click there, and the bar comes out over the
+        -- window; it hides again once the pointer has left it. Hide.Never
+        -- keeps the bar as it is. Only Hyprland says where windows are;
+        -- `tonish msg bar hide`, `reveal` and `toggle` hide it and bring it
+        -- back on any compositor.
         hide = Hide.Never,
 
         -- How round the bar's corners are inside its line, in pixels, up to

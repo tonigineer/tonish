@@ -78,7 +78,7 @@ impl Screen {
     }
 
     /// The bar: the first panel along an edge, as the frame takes it, and
-    /// the one panel that thins.
+    /// the one panel that hides.
     pub fn bar(&self) -> Option<&Panel> {
         self.panels.iter().find(|p| p.along_edge())
     }
@@ -124,7 +124,7 @@ impl Screen {
 
     /// The room kept for windows along each edge, in tonish's pixels, in
     /// CSS's order (top, right, bottom, left), with the bar at its own
-    /// depth, as it keeps it unless it has thinned to its strip.
+    /// depth, as it keeps it unless it has hidden.
     pub fn room(&self) -> [f32; 4] {
         EDGES.map(|edge| self.kept(edge, true))
     }

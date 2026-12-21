@@ -1184,48 +1184,6 @@ impl Workspaces {
         }
     }
 
-    /// The workspaces as the bar's strip shows them, round `center`, at
-    /// `fade`: a dot in the middle of each one's slot, in the accent for
-    /// the one in view on this monitor, fainter for another monitor's, and
-    /// in orange for one that asks for attention. The special ones are left
-    /// out, as the strip is no place to open them from. The dots' sizes are
-    /// tonish's pixels rather than the widget's, as the strip's thickness
-    /// doesn't follow the bar's.
-    pub(crate) fn draw_strip(&self, scene: &mut Scene, center: Point, fade: f32, pen: &mut Pen) {
-        self.seen.set(hyprland::generation());
-        let Some(d) = hyprland::desktop() else {
-            return;
-        };
-        let v = self.view(&d);
-        let g = Geo {
-            c: center,
-            k: self.k,
-            start: -v.total / 2.0,
-            vertical: self.vertical(),
-        };
-        let theme = pen.theme;
-        for s in &v.slots {
-            let What::Ws(i) = s.what else {
-                continue;
-            };
-            let w = &v.ws[i];
-            let in_view = w.own && (w.focused || w.shown);
-            let dim = if w.own { 1.0 } else { 0.4 };
-            let (r, color) = if w.urgent {
-                (1.5, Rgba::from_hex(ORANGE, dim))
-            } else if in_view {
-                (2.0, theme.primary)
-            } else {
-                (1.5, theme.on_surface.alpha(0.42 * dim))
-            };
-            scene.push(Circle {
-                center: g.p(s.at + s.len / 2.0, 0.0),
-                r,
-                color: color.faded(fade),
-            });
-        }
-    }
-
     /// Workspace `w` in its slot from `a0` to `a1`, in `shade`. The lit
     /// shades leave out the mark of the workspace in use, drawn already.
     #[allow(clippy::too_many_arguments)]

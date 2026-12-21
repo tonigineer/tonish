@@ -23,7 +23,7 @@ pub enum Message {
     Redraw,
     /// Show or hide the figures in the top left corner: frames a second, CPU, memory and the GPU
     Hud,
-    /// The bar on the focused monitor: print whether it is shown, hidden or revealed, or reveal it, thin it to its strip or toggle between the two
+    /// The bar on the focused monitor: print whether it is shown, hidden or revealed, or reveal it, hide it or toggle between the two
     Bar {
         #[arg(value_enum, default_value_t)]
         action: BarAction,
@@ -160,7 +160,7 @@ pub enum BarAction {
     Show,
     /// Bring the bar out: over a maximised window, until hide or toggle or the window is no longer maximised; elsewhere with its room back
     Reveal,
-    /// Thin the bar to its strip, keeping only the strip's room, until reveal or toggle, or until a window is maximised or no longer
+    /// Hide the bar into its edge, keeping no room, until reveal or toggle, or until a window is maximised or no longer
     Hide,
     /// Do whichever of reveal and hide the bar isn't, and print which
     Toggle,

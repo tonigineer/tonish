@@ -534,8 +534,8 @@ pub struct Bar {
     pub hide: Hide,
 }
 
-/// When the bar thins to its strip by itself, keeping only the strip's
-/// room for windows.
+/// When the bar hides by itself, folding into its edge and keeping no room
+/// for windows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Hide {

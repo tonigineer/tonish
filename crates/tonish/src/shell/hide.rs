@@ -1,14 +1,15 @@
-//! The bar thinning to its strip: over a tiled window that fills its
-//! monitor on Hyprland, as `bar.hide` asks, or at `tonish msg bar hide`,
-//! and out over the window again for the pointer, a press or a panel, as
-//! the sound's indicator comes out of its edge.
+//! The bar hiding, folding into its edge until nothing of it shows: over a
+//! tiled window that fills its monitor on Hyprland, as `bar.hide` asks, or
+//! at `tonish msg bar hide`, and out over the window again for the pointer
+//! on the edge it leaves, a press or a panel, as the sound's indicator
+//! comes out of its edge.
 //!
 //! The room the bar keeps for windows changes once as it hides and once as
 //! it comes back for good, and never for a peek: every change of it has
 //! Hyprland lay out every window on the monitor again. Its surface keeps
-//! its own depth while the bar thins, and becomes the strip's once the bar
-//! has, so that the motion is drawn on a surface that stays as it is; it
-//! grows back at once as the bar comes out.
+//! its own depth while the bar folds, and becomes the hidden edge once the
+//! bar has, so that the motion is drawn on a surface that stays as it is;
+//! it grows back at once as the bar comes out.
 
 use std::time::{Duration, Instant};
 
@@ -22,9 +23,9 @@ use crate::ipc::BarAction;
 use crate::motion::Spring;
 use crate::panel::Thinning;
 
-/// How long the pointer rests on the strip before the bar comes out: twice
-/// the sound edge's, since a maximised window's tabs and menus lie just
-/// past the strip, and a pointer on its way there crosses it.
+/// How long the pointer rests on the hidden edge before the bar comes out:
+/// twice the sound edge's, since a maximised window's tabs and menus lie
+/// just past the edge, and a pointer on its way there crosses it.
 pub(super) const REST: Duration = Duration::from_millis(300);
 
 /// How long the bar stays out over the window once nothing holds it out:
@@ -69,7 +70,7 @@ pub(super) struct Hiding {
     /// Since when nothing has held it out, while it is brought out.
     pub(super) away: Option<Instant>,
     opening: Option<Waiting>,
-    /// From 0, the bar's own thickness, to 1, the strip's.
+    /// From 0, the bar's own thickness, to 1, the hidden depth.
     spring: Spring,
     /// The time of the frame it was last stepped to, while it moves.
     stepped: Option<Instant>,
@@ -89,15 +90,15 @@ impl Hiding {
         }
     }
 
-    /// It keeps only the strip's room for windows.
-    fn keeps_strip(&self) -> bool {
+    /// It keeps only the hidden bar's room for windows.
+    fn hides(&self) -> bool {
         self.maximised || self.asked == Some(Asked::Hide)
     }
 
     /// It is to be out, at its own thickness: shown, revealed or brought
     /// out.
     fn wants_out(&self) -> bool {
-        !self.keeps_strip() || self.asked == Some(Asked::Reveal) || self.brought
+        !self.hides() || self.asked == Some(Asked::Reveal) || self.brought
     }
 
     /// Its spring toward where it is to be, on the monitor's popout or
@@ -116,8 +117,8 @@ impl Hiding {
             motion.stiffness
         };
         self.spring.aim(target, stiffness, motion.damping);
-        // A pointer left on the bar as it sets out to thin, which may be
-        // where the strip will be, rests there from now: counted from
+        // A pointer left on the bar as it sets out to hide, which may be
+        // where the hidden edge will be, rests there from now: counted from
         // before, it would bring the bar straight back out.
         if let Some((since, _)) = &mut self.pointer
             && target == 1.0
@@ -128,7 +129,7 @@ impl Hiding {
 
     fn thinning(&self) -> Thinning {
         Thinning {
-            room: self.keeps_strip(),
+            room: self.hides(),
             surface: self.spring.target == 1.0 && self.spring.value == 1.0,
             drawn: self.spring.value.clamp(0.0, 1.0),
         }
@@ -138,6 +139,13 @@ impl Hiding {
     fn step(&mut self, time: Instant) {
         let dt = (self.stepped).map_or(1.0 / 60.0, |t| time.duration_since(t).as_secs_f32());
         self.spring.step(dt);
+        // Hidden is where a fold ends, not a point it swings about: an
+        // underdamped fold would pass it, then swing back and draw the bar
+        // a fraction of a pixel deep, its shadow a thin bar along the edge,
+        // for a third of a second. The popout keeps its bounce.
+        if self.spring.target == 1.0 && self.spring.value >= 1.0 {
+            (self.spring.value, self.spring.velocity) = (1.0, 0.0);
+        }
         self.stepped = self.moving().then_some(time);
     }
 
@@ -148,7 +156,7 @@ impl Hiding {
     /// Shown, and still, with nothing to wait for and the pointer off it:
     /// as if it had never hidden.
     fn idle(&self) -> bool {
-        !self.keeps_strip()
+        !self.hides()
             && self.asked.is_none()
             && self.opening.is_none()
             && self.pointer.is_none()
@@ -158,7 +166,7 @@ impl Hiding {
 
     /// As `tonish msg bar` prints it.
     fn state(&self) -> &'static str {
-        match (self.keeps_strip(), self.wants_out()) {
+        match (self.hides(), self.wants_out()) {
             (false, _) => "shown",
             (true, true) => "revealed",
             (true, false) => "hidden",
@@ -190,12 +198,12 @@ impl Shell {
         let Some(bar) = (self.monitors.get(&output)).and_then(|m| m.screen.bar()) else {
             return true;
         };
-        let short = (bar.own_depth() - bar.strip_depth()) * bar.thinning.drawn;
+        let short = (bar.own_depth() - bar.hidden_depth()) * bar.thinning.drawn;
         h.spring.target == 0.0 && short <= NEARLY_OUT
     }
 
     /// Since when the pointer has rested on monitor `output`'s bar as it is
-    /// drawn, while it does and the bar is to thin, which brings it out
+    /// drawn, while it does and the bar is to hide, which brings it out
     /// once it has for [`REST`].
     fn bar_rest(&self, output: OutputId) -> Option<Instant> {
         let h = self.hiding.get(&output).filter(|h| !h.wants_out())?;
@@ -235,8 +243,8 @@ impl Shell {
             self.reshape = true;
             self.redraw_frame(output);
         }
-        // Drawn all the way to its strip, its widgets show nothing, and the
-        // tick leaves them out.
+        // Hidden all the way, its widgets show nothing, and the tick leaves
+        // them out.
         if (before.drawn >= 1.0) != (thinning.drawn >= 1.0) {
             self.tick = None;
         }
@@ -316,10 +324,10 @@ impl Shell {
     }
 
     /// Asked with every [`App::to_redraw`](engine::App::to_redraw): the
-    /// pointer's rest on the strip brings the bar out, and 600 ms after
-    /// nothing holds it out any more, it thins again; once it is out, a
-    /// panel waiting for it opens, and once it has thinned, its surface
-    /// becomes the strip's.
+    /// pointer's rest on the hidden edge brings the bar out, and 600 ms
+    /// after nothing holds it out any more, it hides again; once it is out, a
+    /// panel waiting for it opens, and once it has hidden, its surface
+    /// becomes the hidden edge.
     pub(super) fn step_hiding(&mut self) {
         let now = Instant::now();
         let mut ids: Vec<_> = self.hiding.keys().copied().collect();
@@ -422,9 +430,9 @@ impl Shell {
     // ── Pointer ──────────────────────────────────────────────────────────────
 
     /// The pointer moved to `at` on `on`. On a bar not yet out, where no
-    /// widget shows, its rest starts on the strip, and nothing else hears
-    /// of it, which it returns. On the part of the bar's surface the bar
-    /// has left as it thins or grows, it rests on nothing, as the surface
+    /// widget shows, its rest starts on the hidden edge, and nothing else
+    /// hears of it, which it returns. On the part of the bar's surface the
+    /// bar has left as it hides or grows, it rests on nothing, as the surface
     /// takes the pointer all over.
     pub(super) fn bar_moved(&mut self, on: On, at: (f32, f32)) -> bool {
         let Some(output) = self.bar_on(on) else {
