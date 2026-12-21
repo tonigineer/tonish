@@ -40,6 +40,9 @@ const STRETCH: Duration = Duration::from_millis(440);
 const FRAME: Duration = Duration::from_millis(16);
 /// How long a special workspace takes to open on the bar, or to close.
 const OPENING: Duration = Duration::from_millis(340);
+/// Farther than any part of a workspace's drawing reaches, so that a window
+/// cut at the moving mark's edge is open on its other sides.
+const FAR: f32 = 1.0e4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mark {
@@ -194,6 +197,16 @@ struct Lit {
     r: f32,
     body: Option<Rgba>,
     edge: Option<Rgba>,
+}
+
+/// How a workspace is drawn: in its own look, or in that of the workspace
+/// in use where the moving mark covers it, `Ringed` where that mark is only
+/// its ring, under a special workspace, and so no ground for dark text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shade {
+    Own,
+    Lit,
+    Ringed,
 }
 
 /// The mark of the workspace in use on its way from one to the next: where
@@ -924,7 +937,16 @@ impl Workspaces {
         })
     }
 
-    fn draw_view(&self, scene: &mut Scene, center: Point, pen: &mut Pen, d: &Desktop, v: &View) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_view(
+        &self,
+        scene: &mut Scene,
+        center: Point,
+        pen: &mut Pen,
+        d: &Desktop,
+        v: &View,
+        now: Instant,
+    ) {
         let g = Geo {
             c: center,
             k: self.k,
@@ -976,8 +998,13 @@ impl Workspaces {
             What::Ws(i) if v.ws[i].focused => Some((s.at, s.at + s.len)),
             _ => None,
         });
-        let now = Instant::now();
-        let lit_at = self.glide_to(target, now);
+        let lit_at = self.glide_to(target, now).map(|(a0, a1)| {
+            if self.mark == Mark::Plain {
+                (a0 - 2.0, a1 + 2.0)
+            } else {
+                (a0, a1)
+            }
+        });
         let covered = target
             .and_then(|_| v.ws.iter().find(|w| w.focused))
             .is_some_and(|w| w.cover.is_some() && self.special != Special::Stage);
@@ -992,11 +1019,6 @@ impl Workspaces {
             Some((a0, a1)),
         ) = (self.lit(gold), lit_at)
         {
-            let (a0, a1) = if self.mark == Mark::Plain {
-                (a0 - 2.0, a1 + 2.0)
-            } else {
-                (a0, a1)
-            };
             let rect = g.rect(a0, a1, off, h);
             let dim = dim_all;
             match (covered, body) {
@@ -1009,13 +1031,7 @@ impl Workspaces {
                 ring(scene, rect, r * k, 1.5, e.faded(dim));
             }
         }
-        // Whether the moving mark is over a slot now, for the text on it.
-        let under_lit = |a0: f32, a1: f32| {
-            lit_at.is_some_and(|(l0, l1)| {
-                let m = (a0 + a1) / 2.0;
-                m >= l0 && m <= l1
-            }) && !covered
-        };
+        let lit_shade = if covered { Shade::Ringed } else { Shade::Lit };
 
         for s in &v.slots {
             let (a0, a1) = (s.at, s.at + s.len);
@@ -1024,8 +1040,36 @@ impl Workspaces {
                 What::Ws(i) => {
                     let w = &v.ws[i];
                     let dim = dim_all * if w.own { 1.0 } else { 0.4 };
-                    let on_gold = under_lit(a0, a1);
-                    self.draw_ws(scene, pen, &g, d, w, (a0, a1), dim, on_gold);
+                    let draw = |scene: &mut Scene, pen: &mut Pen, shade| {
+                        self.draw_ws(scene, pen, &g, d, w, (a0, a1), dim, shade);
+                    };
+                    match lit_at {
+                        Some((l0, l1)) if l0 <= a0 && l1 >= a1 => draw(scene, pen, lit_shade),
+                        Some((l0, l1)) if l0 < a1 && l1 > a0 => {
+                            // The moving mark crosses the slot: each part in
+                            // the look of what covers it, cut at the mark's
+                            // edges rather than drawn over one another, as
+                            // the lit look over the own one would show the
+                            // own one at the glyphs' antialiased edges. The
+                            // two windows' coverages sum to one across a cut.
+                            let outer = scene.set_window(None);
+                            let parts = [
+                                (-FAR, l0, Shade::Own),
+                                (l0, l1, lit_shade),
+                                (l1, FAR, Shade::Own),
+                            ];
+                            for (b0, b1, shade) in parts {
+                                if b1 <= a0 || b0 >= a1 {
+                                    continue;
+                                }
+                                let part = Window::new(g.rect(b0, b1, 0.0, FAR));
+                                scene.set_window(Some(outer.map_or(part, |o| part.within(o))));
+                                draw(scene, pen, shade);
+                            }
+                            scene.set_window(outer);
+                        }
+                        _ => draw(scene, pen, Shade::Own),
+                    }
                     if w.urgent {
                         scene.push(Circle {
                             center: g.p(a1, -9.0),
@@ -1182,8 +1226,8 @@ impl Workspaces {
         }
     }
 
-    /// Workspace `w` in its slot from `a0` to `a1`, but for the mark of the
-    /// one in use, drawn already; `on_gold` where that mark is under it now.
+    /// Workspace `w` in its slot from `a0` to `a1`, in `shade`. The lit
+    /// shades leave out the mark of the workspace in use, drawn already.
     #[allow(clippy::too_many_arguments)]
     fn draw_ws(
         &self,
@@ -1194,19 +1238,20 @@ impl Workspaces {
         w: &Ws,
         (a0, a1): (f32, f32),
         dim: f32,
-        on_gold: bool,
+        shade: Shade,
     ) {
         let theme = pen.theme;
+        let lit = shade != Shade::Own;
         let (gold, ink, dark) = (theme.primary, theme.on_surface, theme.surface);
         let k = self.k;
         let mid = (a0 + a1) / 2.0;
         let a = |x: f32| x * dim;
-        // The text's colour: on the gold, the surface's; for the workspace
-        // in use or one another monitor shows, gold; then by its windows.
+        // The text's colour: on the gold, the surface's; lit, or for one
+        // another monitor shows, gold; then by its windows.
         let text_color = |gold_fill: bool| {
-            if w.focused && gold_fill && on_gold {
+            if gold_fill && shade == Shade::Lit {
                 dark.faded(dim)
-            } else if w.focused {
+            } else if lit {
                 gold.faded(dim)
             } else if w.shown {
                 gold.faded(0.85 * dim)
@@ -1225,7 +1270,7 @@ impl Workspaces {
             Mark::Dots | Mark::Pill => {
                 let h = if self.mark == Mark::Dots { 8.0 } else { 7.0 };
                 let rect = g.rect(a0, a1, 0.0, h);
-                if w.focused {
+                if lit {
                 } else if w.shown {
                     shown_ring(scene, rect, h / 2.0);
                 } else if w.windows > 0 {
@@ -1238,7 +1283,7 @@ impl Workspaces {
             }
             Mark::Dashes => {
                 let rect = g.rect(a0, a1, 9.0, 3.0);
-                if !w.focused {
+                if !lit {
                     let color = if w.shown {
                         gold.faded(0.5 * dim)
                     } else if w.windows > 0 {
@@ -1253,7 +1298,7 @@ impl Workspaces {
                 let rect = g.rect(a0, a1, 0.0, 22.0);
                 if w.shown {
                     shown_ring(scene, rect, 11.0);
-                } else if !w.focused && w.windows > 0 {
+                } else if !lit && w.windows > 0 {
                     ring(scene, rect, 11.0 * k, 1.0, ink.alpha(a(0.25)));
                 }
                 label(
@@ -1279,7 +1324,7 @@ impl Workspaces {
                 let rect = g.rect(a0, a1, 0.0, 24.0);
                 if w.shown {
                     shown_ring(scene, rect, 7.0);
-                } else if !w.focused && w.windows > 0 {
+                } else if !lit && w.windows > 0 {
                     fill(scene, rect, 7.0 * k, ink.alpha(a(0.06)));
                 }
                 label(
@@ -1313,7 +1358,7 @@ impl Workspaces {
                     scene.push(Circle {
                         center: g.p(along, 9.0),
                         r: 1.5 * k,
-                        color: if w.focused || w.shown {
+                        color: if lit || w.shown {
                             color
                         } else {
                             ink.alpha(a(0.6))
@@ -1347,7 +1392,7 @@ impl Workspaces {
                 let rect = g.rect(a0, a1, 0.0, 26.0);
                 if w.shown {
                     shown_ring(scene, rect, 8.0);
-                } else if !w.focused {
+                } else if !lit {
                     let bg = if w.windows > 0 { 0.05 } else { 0.03 };
                     fill(scene, rect, 8.0 * k, ink.alpha(a(bg)));
                 }
@@ -1374,14 +1419,14 @@ impl Workspaces {
                 let rect = g.rect(a0, a1, 0.0, if self.vertical() { 24.0 } else { 18.0 });
                 if w.shown {
                     shown_ring(scene, rect, 4.0);
-                } else if !w.focused {
+                } else if !lit {
                     let edge = if w.windows > 0 { 0.3 } else { 0.18 };
                     ring(scene, rect, 4.0 * k, 1.0, ink.alpha(a(edge)));
                 }
-                self.draw_map(scene, d, w, rect, (gold, ink), dim);
+                self.draw_map(scene, d, w, rect, (gold, ink), dim, lit);
             }
             Mark::Active => {
-                if !w.focused {
+                if !lit {
                     let rect = g.rect(a0, a1, 0.0, 6.0);
                     if w.shown {
                         shown_ring(scene, rect, 3.0);
@@ -1432,7 +1477,8 @@ impl Workspaces {
         }
     }
 
-    /// The windows on `w`, small, as they lie on its monitor, in `rect`.
+    /// The windows on `w`, small, as they lie on its monitor, in `rect`, in
+    /// the accent where `lit`.
     #[allow(clippy::too_many_arguments)]
     fn draw_map(
         &self,
@@ -1442,6 +1488,7 @@ impl Workspaces {
         [p0, p1]: [Point; 2],
         (gold, ink): (Rgba, Rgba),
         dim: f32,
+        lit: bool,
     ) {
         let Some(m) = d.monitors.iter().find(|m| m.name == w.monitor) else {
             return;
@@ -1465,7 +1512,7 @@ impl Workspaces {
             let gap = 0.6 * self.k;
             let q0 = Point::new(x0 + fx * iw + gap, y0 + fy * ih + gap);
             let q1 = Point::new(x0 + (fx + fw) * iw - gap, y0 + (fy + fh) * ih - gap);
-            let color = if w.focused {
+            let color = if lit {
                 gold.faded(if j == 0 { 1.0 } else { 0.55 } * dim)
             } else {
                 ink.alpha(0.5 * dim)
@@ -1592,7 +1639,7 @@ impl Widget for Workspaces {
             return;
         };
         let v = self.view(&d);
-        self.draw_view(scene, center, pen, &d, &v);
+        self.draw_view(scene, center, pen, &d, &v, Instant::now());
     }
 
     fn show(&self, _now: &Zoned) -> String {
