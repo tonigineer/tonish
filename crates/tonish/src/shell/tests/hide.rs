@@ -450,6 +450,83 @@ fn as_the_window_is_no_longer_maximised_the_room_comes_back_at_once_and_the_bar_
     assert_eq!(drawn(&shell, DP1), 0.0);
 }
 
+/// Hyprland's workspace slide in these tests: longer than any of them
+/// takes, so that only a wait moved back by it ends.
+const SLIDE: Duration = Duration::from_secs(10);
+
+/// As [`hidden`], then switched to workspace 2, whose two half columns
+/// leave the bar shown, while Hyprland slides for [`SLIDE`].
+fn switched_away() -> Shell {
+    let mut shell = hidden();
+    hyprland::stand_in_slide(SLIDE);
+    desktop(2, &[], &[]);
+    shell.to_redraw();
+    shell
+}
+
+/// The room and the surface come back at once, so that Hyprland lays the
+/// new workspace's windows out once; the bar waits, still and asking for
+/// no frames, until the window it hid over has slid out of view.
+#[test]
+fn after_a_workspace_switch_the_bar_comes_out_once_hyprland_s_slide_has_ended() {
+    let mut shell = switched_away();
+    let changed = hyprland::changed_at().unwrap();
+    assert_eq!(shell.hide_due(), Some(changed + SLIDE));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
+    assert_eq!(shell.message("bar").text, "hidden");
+    let bar = on(&mut shell, DP1, "panel");
+    assert!(!shell.animating(bar));
+    play_bar(&mut shell, DP1, 0.1);
+    assert_eq!(drawn(&shell, DP1), 1.0, "not while Hyprland slides");
+    *shell
+        .hiding
+        .get_mut(&DP1)
+        .unwrap()
+        .waiting
+        .as_mut()
+        .unwrap() -= SLIDE;
+    shell.to_redraw();
+    play_bar(&mut shell, DP1, 1.0);
+    assert_eq!(drawn(&shell, DP1), 0.0);
+    assert!(shell.hiding.is_empty());
+}
+
+/// The window closed on the workspace shown slides nowhere.
+#[test]
+fn without_a_switch_of_workspace_the_bar_comes_out_at_once() {
+    let mut shell = hidden();
+    hyprland::stand_in_slide(SLIDE);
+    read(&mut shell, &[]);
+    assert_eq!(shell.hide_due(), None);
+    assert_eq!(shell.message("bar").text, "shown");
+}
+
+#[test]
+fn going_back_to_the_maximised_window_before_the_slide_ends_keeps_the_bar_hidden() {
+    let mut shell = switched_away();
+    read(&mut shell, &["DP-1"]);
+    assert_eq!(shell.hide_due(), None);
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0));
+    play_bar(&mut shell, DP1, 1.0);
+    assert_eq!(drawn(&shell, DP1), 1.0);
+}
+
+/// As a key for the clock's panel pressed while Hyprland slides, or
+/// `tonish msg bar reveal`.
+#[test]
+fn a_panel_or_a_reveal_during_the_slide_brings_the_bar_out_without_waiting() {
+    let mut shell = switched_away();
+    shell.message("clock open");
+    play_bar(&mut shell, DP1, 1.0);
+    assert!(shell.popup.is_some());
+    assert_eq!(drawn(&shell, DP1), 0.0);
+    let mut shell = switched_away();
+    shell.message("bar reveal");
+    assert_eq!(shell.hide_due(), None);
+    play_bar(&mut shell, DP1, 1.0);
+    assert_eq!(drawn(&shell, DP1), 0.0);
+}
+
 /// The room stays the hidden bar's, none, so the window doesn't move, and
 /// the surface grows back at once for the bar to come out on.
 #[test]
@@ -540,6 +617,38 @@ fn halfway_the_bar_is_half_as_deep_and_its_widgets_faded() {
             .unwrap()
     };
     assert!(strongest(&half) * 20 < strongest(&whole), "faded");
+}
+
+/// With a gap its body folds into its own back rather than behind the
+/// monitor's edge: its widgets stay where they rest, cut off where the
+/// body ends, rather than slide across the body with its bounce. Against
+/// its edge they ride with its inner edge, as out of the monitor's edge.
+#[test]
+fn off_its_edge_the_bar_s_widgets_stay_where_they_rest_as_its_body_folds_round_them() {
+    let gapped = r#"return { bar = { gap = 8 }, shadow = { strength = 0 },
+        widgets = { left = { "workspaces" }, center = {}, right = { "clock" } } }"#;
+    for (source, stays) in [(gapped, true), (&bar_hiding("Never", "") as &str, false)] {
+        let mut shell = hiding(source, &[]);
+        let rest = widget_on_bar(&mut shell, "clock");
+        let half = drawn_at(&mut shell, 0.5);
+        assert_eq!(
+            widget_on_bar(&mut shell, "clock") == rest,
+            stays,
+            "{source}"
+        );
+        if stays {
+            let depth = body_depth(&half);
+            let texts = (half.shapes.iter()).filter(|s| s.coverage().is_some());
+            for s in texts {
+                let window = s.window().expect("clipped to the body");
+                assert!(
+                    window.rect[1].y <= depth,
+                    "{} past {depth}",
+                    window.rect[1].y
+                );
+            }
+        }
+    }
 }
 
 /// Its last pixels fade their shadow with them, which at full strength

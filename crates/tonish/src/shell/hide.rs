@@ -59,6 +59,11 @@ pub(super) struct Waiting {
 pub(super) struct Hiding {
     /// `bar.hide` hides it over the window the monitor shows maximised.
     maximised: bool,
+    /// The workspace the monitor showed as `maximised` was last judged.
+    workspace: Option<i64>,
+    /// Shown again after a switch of workspace, it stays hidden until
+    /// then, while Hyprland slides the window it hid over out of view.
+    pub(super) waiting: Option<Instant>,
     asked: Option<Asked>,
     /// Where the pointer is on the bar's surface, while it is, and since
     /// when it has been on the bar as it is drawn there, or since the bar
@@ -80,6 +85,8 @@ impl Hiding {
     fn new() -> Self {
         Self {
             maximised: false,
+            workspace: None,
+            waiting: None,
             asked: None,
             pointer: None,
             brought: false,
@@ -98,7 +105,9 @@ impl Hiding {
     /// It is to be out, at its own thickness: shown, revealed or brought
     /// out.
     fn wants_out(&self) -> bool {
-        !self.hides() || self.asked == Some(Asked::Reveal) || self.brought
+        (!self.hides() && self.waiting.is_none())
+            || self.asked == Some(Asked::Reveal)
+            || self.brought
     }
 
     /// Its spring toward where it is to be, on the monitor's popout or
@@ -130,7 +139,10 @@ impl Hiding {
     fn thinning(&self) -> Thinning {
         Thinning {
             room: self.hides(),
-            surface: self.spring.target == 1.0 && self.spring.value == 1.0,
+            // Waiting for Hyprland's slide, it keeps its room, so its
+            // surface grows back with it, and the windows' room is laid out
+            // once, empty until the bar comes out.
+            surface: self.hides() && self.spring.target == 1.0 && self.spring.value == 1.0,
             drawn: self.spring.value.clamp(0.0, 1.0),
         }
     }
@@ -167,9 +179,9 @@ impl Hiding {
     /// As `tonish msg bar` prints it.
     fn state(&self) -> &'static str {
         match (self.hides(), self.wants_out()) {
-            (false, _) => "shown",
+            (_, false) => "hidden",
+            (false, true) => "shown",
             (true, true) => "revealed",
-            (true, false) => "hidden",
         }
     }
 }
@@ -299,17 +311,32 @@ impl Shell {
             let m = &self.monitors[&output];
             // In logical pixels, as Hyprland keeps it.
             let room = m.screen.room().map(|r| r * m.config.scale);
-            let answer = hides(m)
-                && (m.output.name.as_deref())
-                    .is_some_and(|name| crate::hyprland::maximised(name, room));
-            let was = (self.hiding.get(&output)).is_some_and(|h| h.maximised);
+            let name = m.output.name.as_deref();
+            let answer = hides(m) && name.is_some_and(|n| crate::hyprland::maximised(n, room));
+            let workspace = name.and_then(crate::hyprland::workspace_on);
+            let judged = self.hiding.get_mut(&output).map(|h| {
+                let switched = std::mem::replace(&mut h.workspace, workspace) != workspace;
+                (h.maximised, switched)
+            });
+            let (was, switched) = judged.unwrap_or((false, false));
             if answer == was {
                 continue;
             }
+            // Coming out at once after a switch, the bar would be drawn over
+            // the window Hyprland slides away, which it hid over, and its
+            // widgets over the window as it goes.
+            let waiting = (!answer && switched)
+                .then(|| Some(crate::hyprland::changed_at()? + crate::hyprland::slide()))
+                .flatten()
+                .filter(|&until| until > Instant::now());
             let monitor = hud::name(&m.output);
-            match answer {
-                true => debug!(monitor = %monitor, why = "maximised", "bar hidden"),
-                false => debug!(monitor = %monitor, "bar shown"),
+            match (answer, waiting) {
+                (true, _) => debug!(monitor = %monitor, why = "maximised", "bar hidden"),
+                (false, None) => debug!(monitor = %monitor, "bar shown"),
+                (false, Some(until)) => {
+                    let after = until.saturating_duration_since(Instant::now());
+                    debug!(monitor = %monitor, after_ms = after.as_millis(), "bar shown");
+                }
             }
             // As a card hanging from the bar, the pointer on it, as after
             // a click on the workspace whose window is maximised, holds it
@@ -317,6 +344,8 @@ impl Shell {
             let held = self.bar_held(output);
             let h = self.hiding.entry(output).or_insert_with(Hiding::new);
             h.maximised = answer;
+            h.workspace = workspace;
+            h.waiting = waiting;
             h.asked = None;
             h.brought = answer && held;
             self.rethin(output);
@@ -343,6 +372,7 @@ impl Shell {
             if rested {
                 h.brought = true;
             }
+            let slid = h.waiting.take_if(|until| *until <= now).is_some();
             let mut back = false;
             if h.brought && held {
                 h.away = None;
@@ -350,7 +380,7 @@ impl Shell {
                 (h.brought, h.away) = (false, None);
                 back = true;
             }
-            if rested || back {
+            if rested || back || slid {
                 self.rethin(output);
             }
             if self.bar_out(output)
@@ -370,7 +400,7 @@ impl Shell {
             .flat_map(|(&output, h)| {
                 let rest = self.bar_rest(output).map(|since| since + REST);
                 let linger = h.away.filter(|_| h.brought).map(|since| since + LINGER);
-                [rest, linger]
+                [rest, linger, h.waiting]
             })
             .flatten()
             .min()
@@ -517,6 +547,7 @@ impl Shell {
         };
         h.asked = asked;
         h.brought = !reveal && hung;
+        h.waiting = None;
         if let Some(m) = self.monitors.get(&output) {
             let monitor = hud::name(&m.output);
             match asked {

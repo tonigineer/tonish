@@ -854,7 +854,10 @@ impl Workspaces {
     }
 
     /// Where the mark of the workspace in use is now, set on its way to
-    /// `target` where that moved.
+    /// `target` where that moved: from when the desktop changed, where it
+    /// changed since the mark last set out, rather than from `now`. A bar
+    /// hidden while Hyprland slides to the workspace draws its widgets
+    /// only once it comes out, and its mark is there by then.
     fn glide_to(&self, target: Option<(f32, f32)>, now: Instant) -> Option<(f32, f32)> {
         let mut g = self.glide.borrow_mut();
         let Some(t) = target else {
@@ -870,11 +873,14 @@ impl Workspaces {
                 }
             }
             Some(to) if to != t => {
-                let from = self.glide_at(&g, now);
+                let start = (hyprland::changed_at())
+                    .filter(|&c| c <= now && g.at.is_none_or(|at| c > at))
+                    .unwrap_or(now);
+                let from = self.glide_at(&g, start);
                 *g = Glide {
                     from,
                     to: Some(t),
-                    at: Some(now),
+                    at: Some(start),
                 };
             }
             _ => {}

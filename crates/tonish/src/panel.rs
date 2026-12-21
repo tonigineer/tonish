@@ -13,6 +13,7 @@ use crate::frame::Frame;
 use crate::hang::{self, Edges};
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
+use crate::widgets::sheet::clip;
 use crate::widgets::stats::Meters;
 use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget};
 
@@ -942,6 +943,12 @@ impl Panel {
         // late in its closing, so that the field's edge never runs into a
         // widget at its full strength.
         let shown = field.map_or(1.0, |f| 1.0 - smoothstep(0.05, 0.45, f.opened));
+        // Resting while the body folds round them, they would show past it.
+        let outer = (self.folds_round() && self.thinning.drawn > 0.0).then(|| {
+            let [p0, p1] = self.fill(size);
+            let at = |p: Point| Point::new(origin.x + p.x, origin.y + p.y);
+            clip(scene, [at(p0), at(p1)], [0.0; 4])
+        });
         // The field last, so that it lies over what it covers.
         let order = (0..self.components.len())
             .filter(|&k| field.is_none_or(|f| f.k != k))
@@ -971,6 +978,9 @@ impl Panel {
                     }
                 }
             });
+        }
+        if let Some(outer) = outer {
+            scene.set_window(outer);
         }
     }
 
@@ -1132,14 +1142,38 @@ impl Panel {
                 length / 2.0 - all / 2.0 + taken(0..k) + half
             }
         };
-        // Riding with its inner edge as it thins, which its back stays
-        // behind on the sides where the fill starts at the back.
+        // Against its edge, it rides with its inner edge as it thins, which
+        // its back stays behind on the sides where the fill starts at the
+        // back, as if it slid out from behind the monitor's edge. Off it,
+        // where the body folds into its own back, it stays where it rests,
+        // and the body grows round it: riding there, it slid across the
+        // body with the popout's bounce.
         let ride = match self.side() {
+            _ if self.folds_round() => 0.0,
             Side::Below | Side::Right => self.thickness - self.drawn_thickness(),
             Side::Above | Side::Left => 0.0,
         };
         self.orientation
-            .size(along, self.fill_start(size) + self.thickness / 2.0 - ride)
+            .size(along, self.rest_start(size) + self.thickness / 2.0 - ride)
+    }
+
+    /// Off its edge, its body folds into its own back as it hides, round
+    /// components that stay where they rest, rather than into the
+    /// monitor's edge with them.
+    fn folds_round(&self) -> bool {
+        !self.touches()
+    }
+
+    /// Where its fill starts across its surface, `size` large, as
+    /// [`Panel::fill_start`] gives it, but where it rests off its edge
+    /// however thin it is drawn.
+    fn rest_start(&self, size: (f32, f32)) -> f32 {
+        match self.side() {
+            Side::Above | Side::Left if self.folds_round() => {
+                self.edges.border + (self.surface_depth(size) - self.own_depth())
+            }
+            _ => self.fill_start(size),
+        }
     }
 
     /// The part component `k` is in: one without one, as in a panel made by

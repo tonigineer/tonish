@@ -418,6 +418,37 @@ fn the_mark_of_the_workspace_in_use_moves_its_leading_edge_first_where_it_stretc
     );
 }
 
+/// A bar hidden while Hyprland slides to the workspace draws its widgets
+/// only once it comes out: drawn first well after the switch, the mark is
+/// on the new workspace already, and drawn part way through the glide's
+/// time, it is that far along, rather than setting out from the old one.
+#[test]
+fn the_mark_glides_from_when_the_desktop_changed_not_from_its_next_draw() {
+    let glide = |s: &mut WorkspacesSettings| s.motion = "glide".into();
+    hyprland::stand_in(desktop(4, None));
+    let (late, part) = (widget("DP-1", glide), widget("DP-1", glide));
+    let before = Instant::now();
+    frame(&late, before, None);
+    frame(&part, before, None);
+    let on_4 = mark_at(&part, before);
+    hyprland::stand_in(desktop(7, None));
+    let changed = hyprland::changed_at().unwrap();
+    let fresh = widget("DP-1", glide);
+    frame(&fresh, changed, None);
+    let on_7 = mark_at(&fresh, changed);
+    assert!(on_7[0] > on_4[0], "{on_4:?} to {on_7:?}");
+    let long_after = changed + GLIDE * 2;
+    frame(&late, long_after, None);
+    assert_eq!(mark_at(&late, long_after), on_7);
+    let halfway = changed + GLIDE / 2;
+    frame(&part, halfway, None);
+    let [left, _] = mark_at(&part, halfway);
+    assert!(
+        left > on_4[0] && left < on_7[0],
+        "{left} between {on_4:?} and {on_7:?}"
+    );
+}
+
 // ── The colours on the way ───────────────────────────────────────────────
 
 /// Where the widget is drawn in the tests of the switch.
