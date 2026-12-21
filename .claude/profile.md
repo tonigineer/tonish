@@ -104,7 +104,7 @@ A change goes through them lowest first: a new shape in the renderer, then what 
 - API documentation: rustdoc with private items, `just doc` with warnings as errors.
 - Check a claim against the code it describes: settings against `config/` and `assets/default-config.luau`, messages against `ipc.rs`, the command line against `args.rs`, CI against `.github/workflows/`.
 - Voice (`conventions.md`): plain full sentences in the present tense, describing what tonish does, British spelling (colour), sentence-case headings. The comments in `assets/default-config.luau`, `assets/tonish.d.luau`, clap's doc comments and the justfile's `[doc]` speak to the user.
-- Names as their owners spell them: tonish (lower case), Hyprland, Wayland, sway, fontconfig, mdBook, Luau, kitty, Zed, Zen, Vesktop, btop, GitHub.
+- Names as their owners spell them: tonish (lower case), Hyprland, Wayland, sway, fontconfig, mdBook, Luau, kitty, Zed, Zen, Vesktop, btop, Luciole, UPower, GitHub.
 
 ## Release
 

@@ -52,7 +52,6 @@ pub(super) enum State {
 }
 
 impl State {
-    /// From UPower's number for it.
     fn of(n: u32) -> State {
         match n {
             1 => State::Charging,

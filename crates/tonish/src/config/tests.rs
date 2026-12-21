@@ -1544,7 +1544,7 @@ fn the_brightness_step_runs_from_1_to_25() {
     }
 }
 
-/// Rounded to a whole percent, as the settings' slider steps.
+/// Rounded to a whole percent, as the settings' slider sets only whole ones.
 #[test]
 fn the_battery_s_alert_runs_from_5_to_50() {
     for (alert, kept) in [(5.0, 5.0), (12.4, 12.0), (50.0, 50.0)] {

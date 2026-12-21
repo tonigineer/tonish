@@ -159,7 +159,6 @@ impl Battery {
         self.side + 2.0 * RING_ROOM
     }
 
-    /// The battery, where UPower has one.
     fn read(&self) -> Option<Read> {
         upower::battery()?.ok()
     }
