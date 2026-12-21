@@ -85,4 +85,4 @@ pub use nudge::nudge;
 pub use renderer;
 pub use smithay_client_toolkit::shell::wlr_layer::Anchor;
 pub use vendor::{choose_vendor, chosen_vendor, one_arena, trim};
-pub use wayland::{Gpu, Options, run};
+pub use wayland::{Gpu, Landing, Options, lands, run};

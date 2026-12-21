@@ -289,36 +289,6 @@ fn island() -> Shell {
     shell
 }
 
-/// The boxes, on the monitor, of what DP-1's bar holds, as the bar draws
-/// it itself, which the popup draws in the same place over the bar while a
-/// card is out: its shapes less deep than the bar, which leaves out its
-/// body.
-fn bar_holds(shell: &mut Shell) -> Vec<[Point; 2]> {
-    let (on, surface) = (panel_on(shell), panel_surface(shell));
-    let scene = paint(shell, on);
-    let m = &shell.monitors[&OutputId(1)];
-    let panel = m.panel(surface).unwrap();
-    let (x, y) = panel.origin(m.size());
-    let moved = |p: Point| Point::new(p.x + x, p.y + y);
-    (scene.shapes.iter().map(|s| s.bounds()))
-        .filter(|[a, b]| b.y - a.y < 30.0)
-        .map(|[a, b]| [moved(a), moved(b)])
-        .collect()
-}
-
-/// How opaque `scene` draws the most opaque of the shapes at the boxes
-/// `held` gives, where it draws any.
-fn holds(scene: &Scene, held: &[[Point; 2]]) -> Option<u8> {
-    let same = |a: Point, b: Point| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01;
-    (scene.shapes.iter())
-        .filter(|s| {
-            let [a, b] = s.bounds();
-            held.iter().any(|h| same(h[0], a) && same(h[1], b))
-        })
-        .map(|s| s.color().a)
-        .max()
-}
-
 /// From the frame's inside at 8, where the bar was, rather than below the
 /// bar's edge at 44, from its start.
 #[test]

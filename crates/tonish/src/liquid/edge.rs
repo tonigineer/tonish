@@ -83,7 +83,7 @@ impl Bar {
     /// How far behind its edge its island starts: at what it hangs from, the
     /// frame's inside or the monitor's edge, or at its own back where it
     /// floats.
-    pub(super) fn behind(&self) -> f32 {
+    pub(crate) fn behind(&self) -> f32 {
         self.hangs.map_or(self.thickness, |(from, _)| from)
     }
 

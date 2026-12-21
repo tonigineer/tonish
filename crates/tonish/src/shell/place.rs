@@ -52,39 +52,104 @@ impl Shell {
     /// A hover's badge of `size`, its near side on the bar's inner edge,
     /// under `at`, but no nearer the bar's ends than its straight edge
     /// leaves room for the badge's line and concave corners: past that,
-    /// they would curve out of nothing. On a bar too short for that, it
-    /// hangs from the bar's middle, and its corners shrink to the room left
-    /// beside it as it is drawn. Its card is free and passive, so that it
-    /// never docks, moves another card or takes the pointer as a panel
-    /// does.
+    /// they would curve out of nothing. On a bar too short for that, the
+    /// bar grows into it as its island, as [`Shell::hover_island`] has it,
+    /// or where the bar can't, as one merged into the frame, it hangs from
+    /// the bar's middle, and its corners shrink to the room left beside it
+    /// as it is drawn. Its card is free and passive, so that it never
+    /// docks, moves another card or takes the pointer as a panel does.
     pub(super) fn hang_hover(
         &self,
         at: Spot,
         size: (f32, f32),
         look: &HoverLook,
     ) -> Option<liquid::Card> {
+        let m = self.monitors.get(&at.output)?;
+        let (anim, border) = (m.animation(), m.config.border);
+        if let Some((place, island)) = self.hover_island(at.output, at.surface, size, look, false) {
+            let middle = place.docks[0].range.0;
+            let mut card = liquid::Card::new(place.spec, place.docks, island, middle, anim, border);
+            card.passive(true);
+            return Some(card);
+        }
         let place = self.place(at.output, at.surface, size)?;
         let (x, y) = place.spec.parent_at;
         let bar = place.docks[0].edge;
         let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
-        let (length, depth) = liquid::along_across(bar.side, size);
-        let edges = bar_edges(&self.monitors.get(&at.output)?.config);
-        let half = length / 2.0 + hover::beside(look, edges, depth, bar.side);
-        let (first, last) = (bar.straight.0 + half, bar.straight.1 - half);
+        let (first, last) = self.hover_room(at.output, &bar, size, look)?;
         let along = if first <= last {
             along.clamp(first, last)
         } else {
             (bar.straight.0 + bar.straight.1) / 2.0
         };
-        let m = self.monitors.get(&at.output)?;
-        let (anim, border) = (m.animation(), m.config.border);
         let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim, border);
+        let depth = liquid::along_across(bar.side, size).1;
         let middle = bar.at(along, depth / 2.0);
         // Passive first: floating that near the bar, a card that takes the
         // pointer is pulled onto it, as one let go there is.
         card.passive(true);
         card.float((middle.x, middle.y), true);
         Some(card)
+    }
+
+    /// Along the bar's edge `bar` on monitor `output`, between where the
+    /// middle of a hover's badge of `size` may hang, with room beside it for
+    /// its line and concave corners. The first is past the second on a bar
+    /// too short for it.
+    fn hover_room(
+        &self,
+        output: OutputId,
+        bar: &liquid::Edge,
+        size: (f32, f32),
+        look: &HoverLook,
+    ) -> Option<(f32, f32)> {
+        let (length, depth) = liquid::along_across(bar.side, size);
+        let edges = bar_edges(&self.monitors.get(&output)?.config);
+        let half = length / 2.0 + hover::beside(look, edges, depth, bar.side);
+        Some((bar.straight.0 + half, bar.straight.1 - half))
+    }
+
+    /// Where a hover of `size` too long for the bar that is `surface` of
+    /// monitor `output` hangs as the bar's island, with the island's size:
+    /// as long as the hover, and no shorter than the bar, which the island
+    /// is at its start, and as deep as the bar and the hover under it, so
+    /// that the bar's widgets keep their place on it. A badge there would
+    /// jut past the bar's round ends with its concave corners gone. None
+    /// for a hover that fits, unless `keep`, for one that is the island
+    /// already, and for a bar the popup doesn't draw, which can't be one.
+    pub(super) fn hover_island(
+        &self,
+        output: OutputId,
+        surface: SurfaceId,
+        size: (f32, f32),
+        look: &HoverLook,
+        keep: bool,
+    ) -> Option<(Place, (f32, f32))> {
+        let bar = self.place(output, surface, size)?.docks[0].edge;
+        let s = bar.bar?;
+        // On the bar's own straight edge: the dock's runs on over the bar's
+        // corners, which `Look::bar_dock` squares off for a panel, but a
+        // badge would leave round under its concave corners.
+        let own = liquid::Edge {
+            straight: s.straight(),
+            ..bar
+        };
+        let (first, last) = self.hover_room(output, &own, size, look)?;
+        if first <= last && !keep {
+            return None;
+        }
+        let (length, depth) = liquid::along_across(bar.side, size);
+        // No shorter than the bar, line and all, which it keeps to exactly,
+        // so that its ends and what it holds stay where the bar's are.
+        let line = self.monitors.get(&output)?.config.border;
+        let length = length.max(s.ends.1 - s.ends.0 - 2.0 * line);
+        let island = liquid::along_across(bar.side, (length, depth + s.behind()));
+        let mut place = self.place(output, surface, island)?;
+        // `Look::bar_dock` gives a card as long as the bar the island's edge,
+        // straight from end to end, but makes only a longer one the island.
+        let dock = &mut place.docks[0];
+        dock.island |= dock.edge.bar.is_some();
+        dock.island.then_some((place, island))
     }
 
     /// Where a card of `size` hangs from a panel: out of its inner edge, on
@@ -112,11 +177,18 @@ impl Shell {
             (Orientation::Vertical, Anchor::Right) => Side::Left,
             (Orientation::Vertical, _) => Side::Right,
         };
-        let length = panel.orientation.along(panel.size(area));
-        let (first, last) = panel.far_corners();
         // Where the panel starts along the bar, and the bar's edge across, on
-        // the monitor, which the popup covers.
-        let (x, y) = panel.origin(area);
+        // the monitor, which the popup covers, where its box shows, as long
+        // as the engine lands it.
+        let [near, far] = monitor.shows(panel);
+        let (x, y) = (near.x, near.y);
+        let length = liquid::along_across(side, (far.x - near.x, far.y - near.y)).0;
+        let (first, last) = panel.far_corners();
+        // Its box's corner as the engine zooms it, in whole pixels of
+        // tonish's, which the popup is placed from.
+        let l = monitor.landing(panel);
+        let corner = |at: i32, band: i32| ((at + band) as f32 / config.scale).round() as i32;
+        let parent_at = (corner(l.at.0, l.band.0), corner(l.at.1, l.band.1));
         // The bar's edge is its line's outside, which cards hang from and
         // whose line runs on round them, and its back the surface's.
         let t = panel.depth();
@@ -133,12 +205,29 @@ impl Shell {
         // Where the bar's edge and its back show: the engine rounds a
         // surface's edges to whole logical pixels at the zoom, and a card
         // hung from the edge unrounded leaves a seam of up to half a pixel,
-        // or overlaps it.
+        // or overlaps it. The bar's own runs on to its box's inner end, as
+        // it lands, and a frame's inner edge lands as a tile of its does.
         let landed = |v: f32| landing::landed(v, config.scale);
+        let shown = match side {
+            Side::Below => (far.y, near.y),
+            Side::Above => (near.y, far.y),
+            Side::Right => (far.x, near.x),
+            Side::Left => (near.x, far.x),
+        };
+        let shown = match merged {
+            Some(_) => (landed(edge), landed(back)),
+            None => shown,
+        };
         // The bar's surface draws its line from where its own top or left
         // lands, so the line lies up to this far from the edge as it lands.
-        let moved = (landed(edge) - edge).abs() + (landed(back) - back).abs();
-        let (edge, back) = (landed(edge), landed(back));
+        let moved = (shown.0 - edge).abs() + (shown.1 - back).abs();
+        let (edge, back) = shown;
+        let pixel = monitor.own_scale() * config.scale;
+        let reach = panel.edges.border + moved;
+        let overlap = match side {
+            Side::Below | Side::Right => edge - ((edge - reach) * pixel).floor() / pixel,
+            Side::Above | Side::Left => ((edge + reach) * pixel).ceil() / pixel - edge,
+        };
         let bar_straight = (
             origin + panel.room() + first,
             origin + length - panel.room() - last,
@@ -159,10 +248,11 @@ impl Shell {
             // of 4 lands its edge on 33 logical pixels and draws its line
             // from 27.5, and an overlap of the border alone left a row of
             // the line across every card and notification. On to the whole
-            // logical pixel the line starts in: at a `scale` such as 1.4,
-            // one of tonish's pixels ends inside one, and a fill that ended
-            // where the line starts left that pixel a blend of the two.
-            overlap: ((panel.edges.border + moved) * config.scale).ceil() / config.scale,
+            // physical pixel the line starts in: at a `scale` such as 1.4,
+            // or on a monitor at 1.25, one of tonish's pixels ends inside
+            // one, and a fill that ended where the line starts left that
+            // pixel a blend of the two, a faint line across every badge.
+            overlap,
             screen: area,
             bar: None,
         };
@@ -240,7 +330,7 @@ impl Shell {
             grab: true,
             on_demand: false,
             input: Vec::new(),
-            parent_at: (x as i32, y as i32),
+            parent_at,
         };
         Some(Place { docks, spec })
     }

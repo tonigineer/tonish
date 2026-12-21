@@ -207,12 +207,15 @@ impl Shell {
     /// What widget `name` shows changed while its hover is the active card:
     /// it draws again, grown or shrunk to what it says now, still hanging
     /// from the bar, since its words are laid out at the badge's size and
-    /// cut to it.
+    /// cut to it. The bar's island stays the island, however short it
+    /// gets: a badge in its place would fold the island away and grow out
+    /// again at every reading.
     pub(super) fn hover_changed(&mut self, name: &'static str) {
         let Some(p) = self.popup.as_ref().filter(|p| !p.closing()) else {
             return;
         };
         let (output, surface) = p.spec.parent;
+        let grows = p.grows_bar();
         let announced = self.announced.is_some_and(|a| a.card == p.id());
         let now = Zoned::now();
         let hover = (self.monitor(output)).and_then(|m| {
@@ -226,7 +229,14 @@ impl Shell {
             })
         });
         let size = hover.and_then(|h| self.hover_size(output, name, &h));
-        if let (Some((size, _)), Some(p)) = (size, &mut self.popup)
+        if grows && let Some((size, look)) = size {
+            let island = self.hover_island(output, surface, size, &look, true);
+            if let (Some((place, island)), Some(p)) = (island, &mut self.popup)
+                && p.size != island
+            {
+                p.resize(island, place.docks, None);
+            }
+        } else if let (Some((size, _)), Some(p)) = (size, &mut self.popup)
             && p.size != size
         {
             p.regrow(size);

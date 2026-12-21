@@ -433,9 +433,17 @@ impl Card {
     }
 
     /// The edge of the bar it opened from, where its surface draws the bar.
-    /// None for a hover, which floats free and never draws the bar.
+    /// None for a hover, which floats free and never draws the bar, but one
+    /// the bar grows into.
     pub fn bar(&self) -> Option<Edge> {
-        Some(self.docks[0].edge).filter(|e| e.bar.is_some() && !self.passive)
+        Some(self.docks[0].edge).filter(|e| e.bar.is_some() && (!self.passive || self.grows_bar()))
+    }
+
+    /// A hover the bar grows into, as its island, for a hover too long for
+    /// the bar: a passive card that the shell draws as the bar's liquid,
+    /// rather than as a badge of its own.
+    pub fn grows_bar(&self) -> bool {
+        self.passive && self.docks[0].island && !self.apart
     }
 
     pub fn out(&self) -> bool {
@@ -672,8 +680,12 @@ impl Card {
     /// from its first frame, and gives it back only over the last of its fold
     /// into the bar's box, or as a hand takes it. Closed before it has grown
     /// as far as that, it gives it back over what it had grown, rather than
-    /// part of it at once.
+    /// part of it at once. A hover hides none of it: it says more about the
+    /// widget under the pointer, which stays where it is.
     pub fn hides_bar(&self) -> f32 {
+        if self.passive {
+            return 0.0;
+        }
         let pose = self.pose();
         let grown = match self.closing() {
             true => smoothstep(0.0, BACK.min(self.most).max(f32::EPSILON), pose.grow),
@@ -781,7 +793,15 @@ impl Card {
             self.rehung = 0.0;
         }
         self.stay_off();
-        if !self.closing() && !self.tucked && self.grown < LANDED && self.grow.value >= LANDED {
+        // A hover lands without a shake: it shows only while the pointer
+        // rests, and a wobble under the bar's widgets would draw the eye
+        // from them.
+        if !self.closing()
+            && !self.tucked
+            && !self.passive
+            && self.grown < LANDED
+            && self.grow.value >= LANDED
+        {
             self.landing.velocity += a.kick(HANG_KICK * a.wobble.amount);
             self.wobble(LANDING_WOBBLE);
         }

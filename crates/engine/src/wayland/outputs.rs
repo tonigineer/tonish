@@ -32,7 +32,7 @@ impl Engine {
         );
         let surfaces = specs
             .into_iter()
-            .map(|spec| self.layer(&wl, zoom::surface(spec, zoom)))
+            .map(|spec| self.layer(&wl, zoom::centred(zoom::surface(spec, zoom), out.size)))
             .collect();
         self.outs.push(Out {
             info: out,
@@ -149,7 +149,8 @@ impl Engine {
             // popup now. A surface moves among the others as the frame's
             // tiles before it change in number, and comes back as a new one.
             for (si, spec) in specs.into_iter().enumerate() {
-                let spec = zoom::surface(spec, zoom);
+                let screen = self.outs[oi].info.size;
+                let spec = zoom::centred(zoom::surface(spec, zoom), screen);
                 let surf = match old.next() {
                     Some(surf) if stays(surf.keeps(&spec), spec.layer, &mut fresh) => {
                         self.reshape_one(surf, spec)

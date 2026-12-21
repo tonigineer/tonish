@@ -7,8 +7,75 @@
 
 use smithay_client_toolkit::shell::wlr_layer::Anchor;
 
-use super::outputs::zone_side;
+use super::outputs::{geometry, zone_side};
 use crate::app::{PopupSpec, SurfaceSpec, WindowSpec};
+
+/// Where a layer surface lands on its monitor, in logical pixels, as the
+/// compositor places it: [`lands`] gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landing {
+    /// The surface's top left corner, its band included.
+    pub at: (i32, i32),
+    /// How far its box lies in from that corner, past the band.
+    pub band: (i32, i32),
+    /// Its box's width and height.
+    pub size: (i32, i32),
+}
+
+/// Where the layer surface `spec`, in the app's pixels, lands on a monitor
+/// `screen` large in logical pixels at `zoom`, as the engine asks for it
+/// and the compositor places it, for an app that draws over it on another
+/// surface, such as the popup, and has to meet what it draws to the pixel.
+/// Another program's surface keeping room on the same edge moves it
+/// without this knowing.
+pub fn lands(spec: &SurfaceSpec, screen: (f32, f32), zoom: f32) -> Landing {
+    let spec = centred(surface(spec.clone(), zoom), screen);
+    let g = geometry(&spec);
+    let (st, sr, sb, sl) = spec.shade;
+    let a = spec.anchor;
+    let (top, right, bottom, left) = g.margin;
+    // The surface's start and length along one axis: from the edge it is
+    // anchored to, across the room between both, or centred, which
+    // `centred` makes whole.
+    let along = |start: Anchor, end: Anchor, screen: f32, size: u32, near: i32, far: i32| {
+        let screen = screen.round() as i32;
+        match (a.contains(start), a.contains(end), size) {
+            (true, true, 0) => (near, screen - near - far),
+            (true, _, n) => (near, n as i32),
+            (false, true, n) => (screen - far - n as i32, n as i32),
+            (false, false, n) => ((screen - n as i32) / 2, n as i32),
+        }
+    };
+    let (x, w) = along(Anchor::LEFT, Anchor::RIGHT, screen.0, g.size.0, left, right);
+    let (y, h) = along(Anchor::TOP, Anchor::BOTTOM, screen.1, g.size.1, top, bottom);
+    Landing {
+        at: (x, y),
+        band: (sl as i32, st as i32),
+        size: (w - (sl + sr) as i32, h - (st + sb) as i32),
+    }
+}
+
+/// `spec`, zoomed already, with one more logical pixel of band at the far
+/// end of an axis the compositor centres it along, on a monitor `screen`
+/// large, where the room it leaves there is odd. Half a pixel from the
+/// middle, wlroots places it on the pixel before and Hyprland 0.57 on the
+/// one after on a monitor at the origin, and what the app draws against it
+/// on another surface lands a pixel off on one of them.
+pub(super) fn centred(spec: SurfaceSpec, screen: (f32, f32)) -> SurfaceSpec {
+    let a = spec.anchor;
+    let (st, sr, sb, sl) = spec.shade;
+    let odd = |start: Anchor, end: Anchor, screen: f32, size: u32, near: u32, far: u32| {
+        let centred = !a.contains(start) && !a.contains(end) && size > 0;
+        centred && (screen.round() as i64 - i64::from(size + near + far)) % 2 != 0
+    };
+    let (w, h) = spec.size;
+    let right = sr + u32::from(odd(Anchor::LEFT, Anchor::RIGHT, screen.0, w, sl, sr));
+    let bottom = sb + u32::from(odd(Anchor::TOP, Anchor::BOTTOM, screen.1, h, st, sb));
+    SurfaceSpec {
+        shade: (st, right, bottom, sl),
+        ..spec
+    }
+}
 
 fn edge(at: i32, zoom: f32) -> i32 {
     (at as f32 * zoom).round() as i32
@@ -268,6 +335,55 @@ mod tests {
         assert_eq!(zoomed.through, Some((0, 37, 125, 25)));
         let (_, y, _, h) = zoomed.through.unwrap();
         assert_eq!(y + h, zoomed.size.1 as i32);
+    }
+
+    /// The room either side of a bar 601 long on a monitor 1920 wide is
+    /// 659.5: the band at its far end grows by one, and it lands on 659
+    /// on every compositor.
+    #[test]
+    fn a_centred_surface_with_odd_room_gets_a_pixel_more_band_at_its_far_end() {
+        let bar = |w: u32| SurfaceSpec {
+            shade: (7, 7, 11, 7),
+            ..spec(Anchor::TOP, (w, 44), (8, 0, 0, 0))
+        };
+        let screen = (1920.0, 1080.0);
+        assert_eq!(centred(bar(601), screen).shade, (7, 8, 11, 7));
+        assert_eq!(centred(bar(600), screen), bar(600));
+        let spanning = SurfaceSpec {
+            anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
+            ..bar(0)
+        };
+        assert_eq!(centred(spanning.clone(), screen), spanning);
+    }
+
+    /// A bar 600 long and 44 deep, 8 from the top, behind a band of 7 and
+    /// 11 below: the surface 614 by 62 from 653 across and 1 down, its box
+    /// 7 in from that.
+    #[test]
+    fn a_surface_lands_where_the_compositor_places_it() {
+        let bar = |w: u32| SurfaceSpec {
+            shade: (7, 7, 11, 7),
+            ..spec(Anchor::TOP, (w, 44), (8, 0, 0, 0))
+        };
+        let screen = (1920.0, 1080.0);
+        let landing = Landing {
+            at: (653, 1),
+            band: (7, 7),
+            size: (600, 44),
+        };
+        assert_eq!(lands(&bar(600), screen, 1.0), landing);
+        let odd = Landing {
+            at: (652, 1),
+            size: (601, 44),
+            ..landing
+        };
+        assert_eq!(lands(&bar(601), screen, 1.0), odd);
+        // At 1.25, 750 by 55 from 10 down, behind a band of 9 and 14.
+        let zoomed = lands(&bar(600), screen, 1.25);
+        assert_eq!(
+            (zoomed.at, zoomed.band, zoomed.size),
+            ((576, 1), (9, 9), (750, 55))
+        );
     }
 
     #[test]

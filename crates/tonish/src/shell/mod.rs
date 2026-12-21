@@ -31,6 +31,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use engine::renderer::Point;
 use engine::{On, Output, OutputId, Redraw, SurfaceId};
 use tracing::{info, warn};
 
@@ -267,6 +268,42 @@ impl Monitor {
 
     pub fn panel(&self, surface: SurfaceId) -> Option<&Panel> {
         self.screen.panel(self.size(), surface)
+    }
+
+    /// The monitor's own scale, exactly, from its mode: `Output::scale`
+    /// rounds a fractional one up.
+    pub fn own_scale(&self) -> f32 {
+        let o = &self.output;
+        (o.mode)
+            .filter(|_| o.size.0 > 0.0)
+            .map_or(o.scale as f32, |((w, _), _)| w as f32 / o.size.0)
+    }
+
+    /// Where `panel`'s surface lands, as the compositor places it.
+    pub fn landing(&self, panel: &Panel) -> engine::Landing {
+        let spec = panel.surface(self.size());
+        engine::lands(&spec, self.output.size, self.config.scale)
+    }
+
+    /// Where `panel`'s box shows on the monitor, by its top-left and
+    /// bottom-right corners, in tonish's pixels: what the popup draws
+    /// against it, or of it, meets what its own surface draws to the
+    /// physical pixel. [`Panel::rect`] has it on a whole pixel of tonish's,
+    /// which at a zoom lands up to half a logical pixel off, and the
+    /// compositor places a surface, and the engine its box inside it, each
+    /// on a whole physical pixel: at a scale of 1.25, a box at 10 logical
+    /// pixels, behind a band of 9, starts on the 12th rather than at 12.5,
+    /// and a badge hung from 12.5 would leave a sliver of the bar's line
+    /// above it.
+    pub fn shows(&self, panel: &Panel) -> [Point; 2] {
+        let l = self.landing(panel);
+        let (scale, zoom) = (self.own_scale(), self.config.scale);
+        let start = |at: i32, band: i32| {
+            ((at as f32 * scale).round() + (band as f32 * scale).round()) / (scale * zoom)
+        };
+        let (x, y) = (start(l.at.0, l.band.0), start(l.at.1, l.band.1));
+        let (w, h) = (l.size.0 as f32 / zoom, l.size.1 as f32 / zoom);
+        [Point::new(x, y), Point::new(x + w, y + h)]
     }
 
     /// The widget named `name` on the panel that is surface `surface`.

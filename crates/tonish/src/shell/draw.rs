@@ -175,14 +175,20 @@ impl Shell {
         };
         let mut layers = liquid::Layers::default();
         let mut bars = Vec::new();
+        // Where the hovers the bars grow into show, for what they say.
+        let mut islands = Vec::new();
         for &p in &cards {
             // A hover is no liquid, which would give it a bridge, a wobble
             // and a grip, and draw the bar's body on the popup: a plain
-            // card, drawn below.
-            if p.is_passive() {
+            // card, drawn below. One the bar grows into is the bar, which
+            // only the liquid draws, and has none of those as its island.
+            if p.is_passive() && !p.grows_bar() {
                 continue;
             }
             let pose = p.pose();
+            if p.grows_bar() {
+                islands.push((p.id(), liquid::drawn_box(&p.edge, &look, &pose)));
+            }
             let own = p.bar();
             let bar = own.filter(|_| body(p)).map(reaching);
             let edge = match bar {
@@ -214,8 +220,10 @@ impl Shell {
         };
         // The hovers' badges before the liquid, so that the panel a click on
         // the widget opens grows out of the bar over its badge and the
-        // badge's shadow, which fold back into the bar under it.
+        // badge's shadow, which fold back into the bar under it. What a hover
+        // the bar grows into says comes after the liquid, on it.
         let look = m.config.hover;
+        let mut on_islands = Vec::new();
         let em = m.config.font.size * look.size;
         let open = (self.others.iter().map(|o| (&o.card, o.content)))
             .chain((self.popup.iter()).map(|p| (p, self.content)));
@@ -236,6 +244,10 @@ impl Shell {
                 }
             });
             if let Some(h) = h {
+                if let Some(&(_, shows)) = islands.iter().find(|(id, _)| *id == p.id()) {
+                    on_islands.push((p, name, h, shows));
+                    continue;
+                }
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
                 // Its line runs on from the bar's, in the bar's colours:
                 // on its card, the widget's own colour takes the accent's
@@ -257,10 +269,34 @@ impl Shell {
             let Some(panel) = m.panel(s) else {
                 continue;
             };
-            let (x, y) = panel.origin(size);
+            // Where its own surface shows them, laid out at the size the
+            // engine gives that surface, to the pixel, since they stand in
+            // for those as they are, rather than fade from them.
+            let [at, end] = m.shows(panel);
             let from = paint.scene.shapes.len();
-            panel.draw_contents(paint.scene, panel.size(size), Point::new(x, y), &mut pen);
+            let shown = (end.x - at.x, end.y - at.y);
+            panel.draw_contents(paint.scene, shown, at, &mut pen);
             paint.scene.fade(from, 1.0 - gone);
+        }
+        // Under the bar's widgets, laid out at the hover's own size, so that
+        // the island no longer than the bar holds it in its middle, and faded
+        // in as a drop's text is.
+        for (p, name, h, shows) in on_islands {
+            let own = Own::of(name, &m.config);
+            let held = own.measure(pen.fonts, |fonts| hover::size(&h, fonts, em));
+            let (length, depth) = liquid::along_across(p.edge.side, held);
+            let [a, b] = p.rest_rect().map(|q| p.edge.local((q.x, q.y)));
+            let (middle, far) = ((a.0 + b.0) / 2.0, a.1.max(b.1));
+            let holds = (p.edge).rect(
+                (middle - length / 2.0, far - depth),
+                (middle + length / 2.0, far),
+            );
+            let fade = smoothstep(hover::DROP_TEXT.0, hover::DROP_TEXT.1, p.pose().grow);
+            let before = paint.scene.set_window(Some(Window::new(shows)));
+            own.on_card(&mut pen, |pen| {
+                hover::draw(&h, paint.scene, pen, holds, em, fade, &look);
+            });
+            paint.scene.set_window(before);
         }
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));

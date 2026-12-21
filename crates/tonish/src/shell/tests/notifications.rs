@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use engine::{Anchor, Drawn, Layer};
+use engine::{Anchor, Layer};
 use jiff::Zoned;
 use renderer::{Point, Rgba};
 
@@ -282,12 +282,6 @@ fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
 /// at its shipped width of 380, which the bar becomes.
 const SHORT: &str = r#"return { widgets = { left = {}, center = { "notifications" }, right = {} },
     bar = { length = 300 } }"#;
-
-const FRAME: Drawn = Drawn {
-    took: Duration::ZERO,
-    waited: Duration::ZERO,
-    gpu: false,
-};
 
 /// The column's frame on DP-1 at `time`, where it is listed, shown and
 /// told to the shell as shown: the colour it shows at `at` on the monitor.
