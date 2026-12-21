@@ -8,7 +8,7 @@ use engine::{Button, On, OutputId, Paint, SurfaceId, SurfaceSpec};
 use jiff::Zoned;
 use tracing::debug;
 
-use super::{Content, Extra, Piece, Shell};
+use super::{Content, Extra, HANDING_BACK, Piece, Shell};
 use crate::config::Rule;
 use crate::hud;
 use crate::icons::symbols::Symbols;
@@ -71,11 +71,7 @@ impl Shell {
         let c = self.column.as_ref().filter(|c| c.output == output)?;
         let m = self.monitors.get(&output)?;
         let bell = self.widget_on(output, NAME);
-        let surface = bell.map(|b| b.surface).or_else(|| {
-            let pieces = m.screen.pieces(m.size());
-            let i = pieces.iter().position(|p| matches!(p, Piece::Panel(_)))?;
-            Some(SurfaceId(i))
-        })?;
+        let surface = self.column_bar(output)?;
         let look = c.look();
         let rest = c.rest();
         let place = self.place(output, surface, (look.width(), rest.max(1.0)))?;
@@ -84,6 +80,74 @@ impl Shell {
         let bell = bell.map(|b| edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0);
         let middle = column::along(m.config.notifications.from, bell, edge.straight);
         Some(Hang::round(edge, middle, look, rest))
+    }
+
+    /// The bar the column hangs from on monitor `output`: the one that
+    /// holds the bell, or else the monitor's first.
+    fn column_bar(&self, output: OutputId) -> Option<SurfaceId> {
+        let m = self.monitors.get(&output)?;
+        let bell = self.widget_on(output, NAME);
+        bell.map(|b| b.surface).or_else(|| {
+            let pieces = m.screen.pieces(m.size());
+            let i = pieces.iter().position(|p| matches!(p, Piece::Panel(_)))?;
+            Some(SurfaceId(i))
+        })
+    }
+
+    /// Whether the column draws the bar that is surface `surface` of
+    /// monitor `output` in its place, as the bar's island, which the bar's
+    /// own surface leaves to it.
+    pub(super) fn column_carries(&self, output: OutputId, surface: SurfaceId) -> bool {
+        self.column_carrying == Some((output, surface))
+    }
+
+    /// The column's surface or a bar's has shown a frame: once the column
+    /// has shown the bar it is the island of, the bar's own surface lets it,
+    /// and once that surface shows the bar again, the column, back in the
+    /// bar, goes.
+    pub(super) fn column_drew(&mut self, output: OutputId, surface: SurfaceId) {
+        if (self.column_handing_back).is_some_and(|(bar, _)| bar == (output, surface)) {
+            self.column_handing_back = None;
+            self.redraw_column();
+            return;
+        }
+        let on = On::Surface(output, surface);
+        if self.on_column(on).is_none() || self.column_carrying.is_some() {
+            return;
+        }
+        if !(self.column.as_ref()).is_some_and(|c| c.output == output && c.grows_bar()) {
+            return;
+        }
+        if let Some(bar) = self.column_bar(output) {
+            self.column_carrying = Some((output, bar));
+            self.redraw_also(On::Surface(output, bar));
+        }
+    }
+
+    /// The bar the column carries draws itself again, and the column waits
+    /// for that frame before it goes, or [`HANDING_BACK`] at the latest, so
+    /// that no frame shows neither.
+    fn column_hands_back(&mut self, now: Instant) {
+        if let Some(bar) = self.column_carrying.take() {
+            self.column_handing_back = Some((bar, now + HANDING_BACK));
+            self.redraw_also(On::Surface(bar.0, bar.1));
+        }
+    }
+
+    /// The column, back in the bar, goes, unless it waits for the bar it
+    /// carried to show itself again. Returns whether it went.
+    fn column_goes(&mut self) -> bool {
+        let now = Instant::now();
+        self.column_hands_back(now);
+        if (self.column_handing_back).is_some_and(|(_, until)| until > now) {
+            return false;
+        }
+        self.column_handing_back = None;
+        if let Some(c) = self.column.take() {
+            c.ids().into_iter().for_each(server::shelve);
+        }
+        self.reshape = true;
+        true
     }
 
     /// How far the column moves out of the way of the open panels that
@@ -293,13 +357,16 @@ impl Shell {
         for &id in &ended {
             server::shelve(id);
         }
-        // A monitor whose bar went has nowhere to hang it from.
+        // A monitor whose bar went has nowhere to hang it from, nor a bar to
+        // wait for.
         let output = c.output;
-        if gone || self.column_hang(output).is_none() {
-            if let Some(c) = self.column.take() {
-                c.ids().into_iter().for_each(server::shelve);
-            }
-            self.reshape = true;
+        let lost = self.column_hang(output).is_none();
+        if lost {
+            self.column_hands_back(Instant::now());
+            self.column_handing_back = None;
+        }
+        if gone || lost {
+            self.column_goes();
         } else if !ended.is_empty() {
             self.column_resized();
             self.redraw_column();
@@ -331,8 +398,11 @@ impl Shell {
         self.column.as_ref().and_then(Column::due)
     }
 
+    /// While it waits for the bar to show itself again, too, so that it
+    /// goes at [`HANDING_BACK`] at the latest.
     pub(super) fn column_moving(&self) -> bool {
         (self.column.as_ref()).is_some_and(|c| c.moving() || c.draining())
+            || self.column_handing_back.is_some()
     }
 
     /// While only its time drains, the column takes fewer frames than a
@@ -347,15 +417,21 @@ impl Shell {
     }
 
     /// Its frame, stepped to the frame's time first. Once the last section
-    /// has gone back into the bar, its surface goes.
+    /// has gone back into the bar, and the bar back to its own length, its
+    /// surface goes. Hung anywhere but as the bar's island, it gives the
+    /// bar back to the bar's own surface at once.
     pub(super) fn draw_column(&mut self, out: OutputId, paint: &mut Paint) {
+        let hang = self.column_hang(out);
         let Some(c) = self.column.as_mut().filter(|c| c.output == out) else {
             return;
         };
+        let island = hang.is_some_and(|h| h.island(c.look()).is_some());
+        c.islands(island);
         c.step(paint.time);
-        if c.gone() {
-            self.column = None;
-            self.reshape = true;
+        if !island {
+            self.column_hands_back(Instant::now());
+        }
+        if self.column.as_ref().is_some_and(Column::gone) && self.column_goes() {
             return;
         }
         self.column_resized();

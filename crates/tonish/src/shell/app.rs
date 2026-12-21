@@ -875,6 +875,7 @@ impl App for Shell {
                 if self.handing_back.len() < before {
                     self.reap();
                 }
+                self.column_drew(output, surface);
             }
             On::Window => {}
         }

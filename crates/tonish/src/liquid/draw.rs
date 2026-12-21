@@ -90,7 +90,7 @@ impl Look {
         let ri = e.inverse_radius;
         let half = Pose::hanging(0.0, size, edge.side).length(edge.side) / 2.0 + e.border;
         let middle = (s.ends.0 + s.ends.1) / 2.0;
-        let past = half - (s.ends.1 - s.ends.0) / 2.0;
+        let past = s.overhang(2.0 * half);
         // Longer than the bar, the card stretches it to its own length as it
         // lets go of being its island. Shorter, it squares off the bar's
         // corners, as far as its concave corners need, so that from a card
@@ -573,20 +573,7 @@ pub fn add(
             Pass::Shadow => 0.0,
         };
         if let Some((be, s, body)) = body.as_ref().filter(|_| pass != Pass::Shadow) {
-            // Its curves in their own colour, and the bar's over the rest:
-            // two parts meeting along a cut would leave a seam there.
-            match s.curves.filter(|&c| fill && c != color) {
-                Some(curves) => {
-                    shapes.push(Box::new(bar_body(be, s, body, inset, deep, false, curves)));
-                    shapes.push(Box::new(bar_body(be, s, body, inset, deep, true, color)));
-                }
-                None => shapes.push(Box::new(bar_body(be, s, body, inset, deep, false, color))),
-            }
-            if fill {
-                for curve in bar_curves(be, s, body, b) {
-                    shapes.push(Box::new(curve));
-                }
-            }
+            bar_pass(be, s, body, (inset, deep), fill, b, color, shapes);
         }
         // The fill's concave corners grow by the inset, but only where
         // there is room for a corner at all: where the edge's straight part
@@ -667,8 +654,7 @@ pub fn add(
         let shadow = look.shadow;
         let (offset, softness, color) = (shadow.offset(), shadow.softness, shadow.color());
         if let Some((be, s, body)) = body.as_ref().filter(|(_, s, _)| s.casts) {
-            let whole = bar_body(be, s, body, 0.0, f32::INFINITY, false, color);
-            (layers.shadows).push(Box::new(whole.shadow(offset, softness, color)));
+            (layers.shadows).push(bar_shadow(be, s, body, &shadow));
         }
         let mut cast = Vec::new();
         layer(Pass::Shadow, color, &mut cast);
@@ -1228,6 +1214,106 @@ fn bar_curves(edge: &Edge, s: &Bar, body: &Body, border: f32) -> Vec<Fillet> {
             })
         })
         .collect()
+}
+
+/// The bar's body as [`bar_shapes`] gives it, in the order a surface lays
+/// them: every shadow under every line, and every line under every fill.
+pub(crate) struct BarShapes {
+    pub shadow: Option<Box<dyn Shape>>,
+    pub line: Vec<Box<dyn Shape>>,
+    pub fill: Vec<Box<dyn Shape>>,
+}
+
+/// The bar that `edge` describes, its ends along the edge at `ends` and
+/// the corners there on the edge rounded `rounded`, as something other
+/// than a card draws it in the bar's place on a surface of its own: the
+/// notifications' column, which grows the bar into itself as a card's
+/// island does. Its line is `line` wide in `outline`, and its shadow is
+/// the one it casts on its own surface. None where `edge` describes no
+/// bar.
+pub(crate) fn bar_shapes(
+    edge: &Edge,
+    (ends, rounded): ((f32, f32), (f32, f32)),
+    line: f32,
+    shadow: &config::Shadow,
+    fill: Rgba,
+    outline: Rgba,
+) -> Option<BarShapes> {
+    let s = edge.bar?;
+    let body = Body {
+        ends,
+        rounded,
+        back: s.back,
+        blend: s.hangs.map_or(0.0, |(_, r)| r),
+    };
+    let mut lines = Vec::new();
+    if line > 0.0 {
+        bar_pass(
+            edge,
+            &s,
+            &body,
+            (0.0, line),
+            false,
+            line,
+            outline,
+            &mut lines,
+        );
+    }
+    let mut fills = Vec::new();
+    bar_pass(
+        edge,
+        &s,
+        &body,
+        (line, f32::INFINITY),
+        true,
+        line,
+        fill,
+        &mut fills,
+    );
+    Some(BarShapes {
+        shadow: (shadow.casts() && s.casts).then(|| bar_shadow(edge, &s, &body, shadow)),
+        line: lines,
+        fill: fills,
+    })
+}
+
+/// The bar's body in one of a surface's passes, `inset` in from its
+/// outside and `deep` across: its curves in the frame's colour where they
+/// have one, and the bar's over the rest, since two parts meeting along a
+/// cut would leave a seam there; and on the fill, its curves into what it
+/// hangs from, round a line `border` wide.
+#[allow(clippy::too_many_arguments)]
+fn bar_pass(
+    edge: &Edge,
+    s: &Bar,
+    body: &Body,
+    (inset, deep): (f32, f32),
+    fill: bool,
+    border: f32,
+    color: Rgba,
+    shapes: &mut Vec<Box<dyn Shape>>,
+) {
+    match s.curves.filter(|&c| fill && c != color) {
+        Some(curves) => {
+            shapes.push(Box::new(bar_body(
+                edge, s, body, inset, deep, false, curves,
+            )));
+            shapes.push(Box::new(bar_body(edge, s, body, inset, deep, true, color)));
+        }
+        None => shapes.push(Box::new(bar_body(edge, s, body, inset, deep, false, color))),
+    }
+    if fill {
+        for curve in bar_curves(edge, s, body, border) {
+            shapes.push(Box::new(curve));
+        }
+    }
+}
+
+/// The shadow the bar's whole body casts.
+fn bar_shadow(edge: &Edge, s: &Bar, body: &Body, shadow: &config::Shadow) -> Box<dyn Shape> {
+    let color = shadow.color();
+    let whole = bar_body(edge, s, body, 0.0, f32::INFINITY, false, color);
+    Box::new(whole.shadow(shadow.offset(), shadow.softness, color))
 }
 
 // ── The edges across its corners ─────────────────────────────────────────────

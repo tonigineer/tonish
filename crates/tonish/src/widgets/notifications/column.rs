@@ -27,8 +27,8 @@ use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::landing;
-use crate::liquid::Edge;
 use crate::liquid::badge::{self, Badge, into_edge};
+use crate::liquid::{self, Bar, Edge};
 use crate::motion::{Spring, smoothstep};
 use crate::units::ago;
 use crate::widgets::hover::DROP_TEXT;
@@ -84,6 +84,9 @@ pub(crate) struct Look {
     shown: usize,
     popout: Motion,
     fold: Motion,
+    /// The bar's growth into it, where it is the bar's island, on the
+    /// motion a panel's island takes.
+    reaching: Motion,
     /// Its width at the shipped text size.
     across: f32,
     /// The most lines of a body that show.
@@ -111,6 +114,7 @@ impl Look {
             shown: c.notifications.shown as usize,
             popout: anim.popout,
             fold: anim.fold,
+            reaching: anim.paced(liquid::REACHING),
             across: c.notifications.width,
             lines: c.notifications.lines as usize,
             pictures: c.notifications.pictures,
@@ -184,6 +188,14 @@ pub(crate) struct Column {
     sections: Vec<Section>,
     /// How much of the "+N more" pill shows.
     more: Spring,
+    /// How far the bar it hangs from has grown into it, from the bar's ends
+    /// at 0 to its sides at 1, where it is the bar's island
+    /// ([`Hang::island`]): out while a section is, and back once the last
+    /// has closed up.
+    island: Spring,
+    /// Whether it is the bar's island where it hangs now, as the shell
+    /// tells it.
+    islands: bool,
     look: Look,
     /// Since when the pointer has been on the column, which holds every
     /// section, and where it is.
@@ -206,6 +218,8 @@ impl Column {
             output,
             sections: Vec::new(),
             more: Spring::new(0.0),
+            island: Spring::new(0.0),
+            islands: false,
             look,
             held: None,
             pointer: None,
@@ -399,8 +413,23 @@ impl Column {
         rest != std::mem::replace(&mut self.listed, rest)
     }
 
+    /// Whether it hangs as the bar's island now, as [`Hang::island`] has
+    /// it where the shell hangs it.
+    pub(crate) fn islands(&mut self, island: bool) {
+        self.islands = island;
+    }
+
+    /// Whether the bar it is the island of grows into it, or has, for the
+    /// shell to leave the bar to it.
+    pub(crate) fn grows_bar(&self) -> bool {
+        self.islands && self.island.target > 0.0
+    }
+
     /// Steps it to `time`, the time of the frame it is drawn in. Sections
-    /// that have closed up go.
+    /// that have closed up go. The bar it is the island of grows into it
+    /// while any section is left, and draws back only once the last has
+    /// closed up: drawn back under a section still closing, the bar would
+    /// leave the section's top corners beside its ends.
     pub(crate) fn step(&mut self, time: Instant) {
         let dt = (self.drawn).map_or(1.0 / 60.0, |t| time.duration_since(t).as_secs_f32());
         for s in &mut self.sections {
@@ -409,12 +438,22 @@ impl Column {
         self.more.step(dt);
         self.sections
             .retain(|s| !(s.going && s.spring.settled() && s.spring.target == 0.0));
+        let out = self.islands && (!self.sections.is_empty() || self.more.value > 0.0);
+        let target = if out { 1.0 } else { 0.0 };
+        if self.island.target != target {
+            let m = self.look.reaching;
+            self.island.aim(target, m.stiffness, m.damping);
+        }
+        self.island.step(dt);
         self.drawn = self.moving().then_some(time);
     }
 
-    /// Whether a section moves, for its frames.
+    /// Whether a section moves, or the bar grows into it or draws back, for
+    /// its frames.
     pub(crate) fn moving(&self) -> bool {
-        self.sections.iter().any(|s| !s.spring.settled()) || !self.more.settled()
+        self.sections.iter().any(|s| !s.spring.settled())
+            || !self.more.settled()
+            || !self.island.settled()
     }
 
     /// Whether a section shows its time draining, which takes frames of
@@ -425,9 +464,39 @@ impl Column {
             && (self.sections.iter()).any(|s| s.lasts.is_some() && s.spring.value > 0.0)
     }
 
-    /// Back in the bar, for its surface to go.
+    /// Along the bar `bar` that it is the island of, hanging as `hang`
+    /// says and `deep` down its stack, where the bar's ends are now, and
+    /// how round its corners there on its edge: its ends go from its own to
+    /// the column's sides with its line as far as the bar has grown into
+    /// it, and the column, as long, hangs from all of it. Its corners square
+    /// off as the column comes out past them, as the corners of a panel's
+    /// island go from the bar's to the panel's: round over a column that
+    /// hangs from all of the bar, they would leave a notch beside it.
+    fn grown(&self, hang: &Hang, bar: &Bar, deep: f32) -> ((f32, f32), (f32, f32)) {
+        let (s, w, b) = (hang.start, self.look.width(), self.look.border);
+        let k = self.island.value.clamp(0.0, 1.0);
+        let mix = |a: f32, z: f32| a + (z - a) * k;
+        let corner = |r: f32| {
+            if r > 0.0 {
+                r * smoothstep(r, 0.0, deep)
+            } else {
+                0.0
+            }
+        };
+        (
+            (mix(bar.ends.0, s - b), mix(bar.ends.1, s + w + b)),
+            (corner(bar.rounded.0), corner(bar.rounded.1)),
+        )
+    }
+
+    /// Back in the bar, and the bar back to its own length, for its
+    /// surface to go.
     pub(crate) fn gone(&self) -> bool {
-        self.sections.is_empty() && self.more.settled() && self.more.target == 0.0
+        self.sections.is_empty()
+            && self.more.settled()
+            && self.more.target == 0.0
+            && self.island.settled()
+            && self.island.target == 0.0
     }
 
     /// How deep the column is at rest, as its surface is: every section
@@ -569,7 +638,6 @@ impl Hang {
     pub(crate) fn round(edge: Edge, middle: f32, look: &Look, rest: f32) -> Hang {
         let (lo, hi) = edge.straight;
         let inv = look.beside();
-        let edge = Edge { bar: None, ..edge };
         let start = if matches!(edge.side, Side::Below | Side::Above) {
             let (w, half) = (look.width(), look.width() / 2.0);
             let (first, last) = (lo + half + inv, hi - half - inv);
@@ -665,6 +733,18 @@ impl Hang {
 
     fn flat(&self) -> bool {
         matches!(self.edge.side, Side::Below | Side::Above)
+    }
+
+    /// The bar it hangs from, where the column is longer than it and the
+    /// bar becomes the column, as it becomes a panel longer than it: hung
+    /// from a bar along the top or the bottom, which the shell has the
+    /// column draw in its place. Such a column hangs from the bar's middle
+    /// already, as [`liquid::Look::bar_dock`] has the edge run straight
+    /// along the column alone. Down a side, the column runs along the bar,
+    /// and rarely past it.
+    pub(crate) fn island(&self, look: &Look) -> Option<Bar> {
+        let length = look.width() + 2.0 * look.border;
+        (self.edge.bar).filter(|s| !self.free && self.flat() && s.overhang(length) > 0.0)
     }
 
     /// The column's box from `from` to `to` down its stack, across its
@@ -767,6 +847,24 @@ impl Hang {
                 (s + rest + out(inv, true), w + out(b, true)),
             )
         };
+        // As the bar's island, it draws the bar too, from its ends at rest to
+        // the column's sides, and so covers the bar's box whatever the bar's
+        // growth into it: no frame shows the surface resized as it grows.
+        let rect = match self.island(look) {
+            Some(bar) => {
+                let curve = bar.hangs.map_or(0.0, |(_, r)| r) + 1.0;
+                let back = bar.thickness + bar.past + 1.0;
+                let [q0, q1] = self
+                    .edge
+                    .rect((bar.ends.0 - curve, -back), (bar.ends.1 + curve, 0.0));
+                let [p0, p1] = rect;
+                [
+                    Point::new(p0.x.min(q0.x), p0.y.min(q0.y)),
+                    Point::new(p1.x.max(q1.x), p1.y.max(q1.y)),
+                ]
+            }
+            None => rect,
+        };
         landing::covering(rect, look.zoom)
     }
 
@@ -784,7 +882,7 @@ impl Hang {
                 edge: e.edge - across,
                 straight: (e.straight.0 - along, e.straight.1 - along),
                 screen: size,
-                bar: None,
+                bar: e.bar.map(|s| s.along(-along)),
                 ..*e
             },
             start: self.start - along,
@@ -947,6 +1045,16 @@ pub(crate) fn draw_hung(
     let fitted = hang.edges(look, deep);
     let e = fitted.outside();
     let outline = e.line_color(pen.theme);
+    // As the bar's island, the column is as long as the bar has grown into
+    // it, and hangs from all of the bar's edge, which runs straight along it.
+    let island = hang.island(look).map(|bar| column.grown(&hang, &bar, deep));
+    let edge = match island {
+        Some((ends, rounded)) => Edge {
+            straight: (ends.0 + rounded.0, ends.1 - rounded.1),
+            ..hang.edge
+        },
+        None => hang.edge,
+    };
     let card = if hang.free {
         // Touching no edge, it has its line all round, as a pinned panel has.
         let rect = hang.stack(look, 0.0, deep);
@@ -961,17 +1069,39 @@ pub(crate) fn draw_hung(
             radii: fitted.radii,
         }
     } else {
-        let badge = hang.badge(look, deep, &e);
-        let cover = -hang.edge.overlap;
-        badge.shadow(scene, &hang.edge, &look.shadow);
-        badge.draw(scene, &hang.edge, e.border, cover, fill, outline);
+        let badge = match island {
+            // Hung from all of the bar, it has no concave corners into it.
+            Some((ends, _)) => Badge {
+                blend: 0.0,
+                ..Badge::lined(&e, (ends.0 + e.border, ends.1 - e.border), 0.0, deep)
+            },
+            None => hang.badge(look, deep, &e),
+        };
+        let cover = -edge.overlap;
+        match island {
+            Some(bar) => draw_island(scene, look, &edge, bar, &badge, deep, fill, outline),
+            None => {
+                badge.shadow(scene, &edge, &look.shadow);
+                badge.draw(scene, &edge, e.border, cover, fill, outline);
+            }
+        }
         Fill::Badge {
             badge,
-            edge: hang.edge,
+            edge,
             inset: e.border,
             cover,
         }
     };
+    // What it holds, cut to it while the bar grows into it, narrower than
+    // its sections.
+    let narrowed = island.map(|(ends, _)| {
+        let far = deep + e.border + time_left::outside(&look.time_left);
+        clip(
+            scene,
+            edge.rect((ends.0 + e.border, 0.0), (ends.1 - e.border, far)),
+            [0.0; 4],
+        )
+    });
     let card = hang.card(card, e);
     let [_, end] = hang.stack(look, 0.0, deep);
     let tops = tops(column);
@@ -1039,6 +1169,48 @@ pub(crate) fn draw_hung(
             lit == Some(Hit::More),
         );
         scene.set_window(before);
+    }
+    if let Some(before) = narrowed {
+        scene.set_window(before);
+    }
+}
+
+/// The bar it is the island of grown into the column, its ends and the
+/// corners there as [`Column::grown`] has them in `bar`, and the column's
+/// `badge`, `deep` down its stack, as one shape. Every shadow goes under
+/// every line, and every line under every fill, so that no line crosses the
+/// other's fill where they meet. Closed up, the column draws nothing of its
+/// own: its sliver over the bar's line would show as a line of the bar's
+/// colour under the bar's own.
+#[allow(clippy::too_many_arguments)]
+fn draw_island(
+    scene: &mut Scene,
+    look: &Look,
+    edge: &Edge,
+    bar: ((f32, f32), (f32, f32)),
+    badge: &Badge,
+    deep: f32,
+    fill: Rgba,
+    outline: Rgba,
+) {
+    let b = look.border;
+    let Some(shapes) = liquid::bar_shapes(edge, bar, b, &look.shadow, fill, outline) else {
+        return;
+    };
+    let shows = deep > 0.0;
+    if let Some(shadow) = shapes.shadow {
+        scene.shapes.push(shadow);
+    }
+    if shows {
+        badge.shadow(scene, edge, &look.shadow);
+    }
+    scene.shapes.extend(shapes.line);
+    if shows && b > 0.0 {
+        scene.push(badge.liquid(edge, 0.0, -b, outline));
+    }
+    scene.shapes.extend(shapes.fill);
+    if shows {
+        scene.push(badge.liquid(edge, b, -edge.overlap, fill));
     }
 }
 
@@ -1693,6 +1865,219 @@ mod tests {
         assert!(testing::shaded(px), "beside the column: {px:?}");
         assert_eq!(pixel(&p, Point::new(start + 1.0, inv + 2.0)), rgb(fill));
         assert_eq!(size.1, c.rest().ceil());
+    }
+
+    // ── As the bar's island ──────────────────────────────────────────────────
+
+    /// A bar 300 long in the middle of the top of the monitor, from 810 to
+    /// 1110, 44 thick, on the monitor's edge with its back square there, and
+    /// its corners on its edge rounded 12: shorter than the column at the
+    /// shipped width.
+    const SHORT: Bar = Bar {
+        ends: (810.0, 1110.0),
+        rounded: (12.0, 12.0),
+        back: (0.0, 0.0),
+        past: 0.0,
+        thickness: 44.0,
+        hangs: Some((44.0, 0.0)),
+        curves: None,
+        reach: (0.0, 0.0),
+        sides: [None, None],
+        casts: true,
+    };
+
+    /// As [`SHORT`], floating 8 off the monitor's top, with its back's
+    /// corners rounded 12.
+    const FLOATING: Bar = Bar {
+        back: (12.0, 12.0),
+        thickness: 36.0,
+        hangs: None,
+        ..SHORT
+    };
+
+    /// The column with `notes` as [`column_in`] has it under `config`,
+    /// hanging from the middle of bar `s`, which has grown into it as far as
+    /// `island`.
+    fn islanded(config: &Config, notes: Vec<Notification>, s: Bar, island: f32) -> (Column, Hang) {
+        let (mut c, hang) = column_in(config, notes);
+        let edge = Edge {
+            straight: s.straight(),
+            bar: Some(s),
+            ..hang.edge
+        };
+        c.island.value = island;
+        let hang = Hang::round(edge, 960.0, &c.look, c.rest());
+        (c, hang)
+    }
+
+    /// Its line included, as `bar_dock` measures a card: from a bar just
+    /// shorter than that, and centred on the bar's middle.
+    #[test]
+    fn a_column_longer_than_its_bar_would_be_its_island() {
+        let (c, hang) = islanded(&bordered(2.0), vec![staying(1, "Hi")], SHORT, 0.0);
+        assert_eq!(hang.island(&c.look), Some(SHORT));
+        assert_eq!(hang.start, 960.0 - c.look.width() / 2.0);
+        let w = c.look.width();
+        let just = Bar {
+            ends: (960.0 - w / 2.0 - 1.0, 960.0 + w / 2.0 + 1.0),
+            ..SHORT
+        };
+        let (c, hang) = islanded(&bordered(2.0), vec![staying(1, "Hi")], just, 0.0);
+        assert_eq!(
+            hang.island(&c.look),
+            Some(just),
+            "a bar shorter by its line"
+        );
+    }
+
+    /// As long as the column with its line, or longer, the bar stays a bar.
+    #[test]
+    fn a_column_shorter_than_its_bar_is_no_island() {
+        let (c, _) = column_in(&bordered(2.0), vec![staying(1, "Hi")]);
+        let w = c.look.width();
+        for ends in [
+            (960.0 - w / 2.0 - 2.0, 960.0 + w / 2.0 + 2.0),
+            (200.0, 1720.0),
+        ] {
+            let s = Bar { ends, ..SHORT };
+            let (c, hang) = islanded(&bordered(2.0), vec![staying(1, "Hi")], s, 0.0);
+            assert_eq!(hang.island(&c.look), None, "{ends:?}");
+        }
+    }
+
+    /// Free of the bar below an open card, it is a box of its own.
+    #[test]
+    fn a_column_below_a_card_is_no_island() {
+        let (c, hang) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 0.0);
+        assert_eq!(hang.below(80.0).island(&c.look), None);
+    }
+
+    /// Down a side, it runs along the bar rather than past its ends.
+    #[test]
+    fn down_a_side_the_column_is_no_island() {
+        let (c, top) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 0.0);
+        let down = Edge {
+            side: Side::Right,
+            straight: (390.0, 690.0),
+            ..top.edge
+        };
+        let side = Hang::round(down, 540.0, &c.look, c.rest());
+        assert_eq!(side.island(&c.look), None);
+    }
+
+    /// Grown all the way, the fill runs from the monitor's top, where the
+    /// bar's back is, down to the column, and from one of the column's sides
+    /// to the other, beside the bar's ends too.
+    #[test]
+    fn as_the_island_the_column_reaches_back_over_the_whole_bar() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 1.0);
+        let (_, p, on) = picture(&c, &hang, fill, 1.0);
+        let [(a0, a1), _] = reach(&c, &on);
+        let moved = on.edge.straight.0 - hang.edge.straight.0;
+        assert!(a0 + 20.0 < SHORT.ends.0 + moved && SHORT.ends.1 + moved < a1 - 20.0);
+        for across in [-43.5, -22.0, -0.5, 0.5] {
+            for along in [a0 + 1.0, (a0 + a1) / 2.0, a1 - 1.0] {
+                let at = on.edge.at(along, across);
+                assert_eq!(pixel(&p, at), rgb(fill), "{at:?}");
+            }
+        }
+    }
+
+    /// Halfway down the bar, its ends lie at the bar's own at 0, halfway to
+    /// the column's sides at a half, and at those sides at 1.
+    #[test]
+    fn the_island_s_bar_ends_move_from_the_bar_s_to_the_column_s_sides() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        for k in [0.0, 0.5, 1.0] {
+            let (c, hang) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, k);
+            let (_, p, on) = picture(&c, &hang, fill, 1.0);
+            let moved = on.edge.straight.0 - hang.edge.straight.0;
+            let (s, w) = (on.start, c.look.width());
+            let mix = |a: f32, z: f32| a + (z - a) * k;
+            let ends = (
+                mix(SHORT.ends.0 + moved, s),
+                mix(SHORT.ends.1 + moved, s + w),
+            );
+            for (inside, outside) in [(ends.0 + 2.0, ends.0 - 2.0), (ends.1 - 2.0, ends.1 + 2.0)] {
+                let (i, o) = (on.edge.at(inside, -22.0), on.edge.at(outside, -22.0));
+                assert_eq!(pixel(&p, i), rgb(fill), "{i:?} at {k}");
+                assert_ne!(pixel(&p, o), rgb(fill), "{o:?} at {k}");
+            }
+        }
+    }
+
+    /// Grown all the way, the bar's back keeps its own corners, square on
+    /// the monitor's edge and round where it floats, and the column's far
+    /// side its own round ones.
+    #[test]
+    fn the_island_keeps_the_bar_s_back_corners_and_the_column_s_far_ones() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        for (s, round) in [(SHORT, false), (FLOATING, true)] {
+            let (c, hang) = islanded(&Config::default(), vec![staying(1, "Hi")], s, 1.0);
+            let (_, p, on) = picture(&c, &hang, fill, 1.0);
+            let [(a0, a1), (_, c1)] = reach(&c, &on);
+            let back = -s.thickness + 1.0;
+            for along in [a0 + 1.0, a1 - 1.0] {
+                let corner = pixel(&p, on.edge.at(along, back));
+                assert_eq!(
+                    corner == rgb(fill),
+                    !round,
+                    "back at {along}, round: {round}"
+                );
+                let far = on.edge.at(along, c1 - 1.0);
+                assert_ne!(pixel(&p, far), rgb(fill), "{far:?}, round: {round}");
+            }
+            for at in [on.edge.at(a0 + 14.0, back), on.edge.at(a0 + 14.0, c1 - 1.0)] {
+                assert_eq!(pixel(&p, at), rgb(fill), "{at:?}, round: {round}");
+            }
+        }
+    }
+
+    /// Down the bar's ends grown to the column's sides and on down the
+    /// column's, outside the fill, and none between the bar and the column.
+    #[test]
+    fn with_a_border_the_line_runs_round_the_island() {
+        let t = Theme::builtin();
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = islanded(&bordered(2.0), vec![staying(1, "Hi")], SHORT, 1.0);
+        let (_, p, on) = picture(&c, &hang, fill, 1.0);
+        let [(a0, a1), _] = reach(&c, &on);
+        let mut sides = sides(&c, &on, false);
+        sides.push((on.edge.at(a0 - 1.0, -22.0), on.edge.at(a0 + 1.0, -22.0)));
+        sides.push((on.edge.at(a1 + 1.0, -22.0), on.edge.at(a1 - 1.0, -22.0)));
+        for (line, inside) in sides {
+            assert_eq!(pixel(&p, line), rgb(t.outline), "{line:?}");
+            assert_eq!(pixel(&p, inside), rgb(fill), "{inside:?}");
+        }
+        for across in [-3.0, -1.5, -0.5, 0.5, 1.5, 3.0] {
+            for along in [a0 + 3.0, (a0 + a1) / 2.0, a1 - 3.0] {
+                let at = on.edge.at(along, across);
+                assert_eq!(pixel(&p, at), rgb(fill), "{at:?}");
+            }
+        }
+    }
+
+    /// Its surface covers the bar's box and the column's at every step of
+    /// the growth, at one size, so that no frame shows it resized.
+    #[test]
+    fn the_surface_keeps_its_size_while_the_island_grows() {
+        let config = bordered(2.0);
+        let (c, hang) = islanded(&config, vec![staying(1, "Hi")], SHORT, 0.0);
+        let first = surface(&c, &hang);
+        let [p0, p1] = hang.surface_box(&c.look, c.rest());
+        assert!(p0.y <= 0.0, "{p0:?}");
+        for i in 0..=10 {
+            let k = i as f32 / 10.0;
+            let (c, hang) = islanded(&config, vec![staying(1, "Hi")], SHORT, k);
+            assert_eq!(surface(&c, &hang), first, "at {k}");
+            let deep = c.depth();
+            let ((e0, e1), _) = c.grown(&hang, &SHORT, deep);
+            assert!(
+                p0.x <= e0 && e1 <= p1.x,
+                "{e0} to {e1} at {k}, in {p0:?} to {p1:?}"
+            );
+        }
     }
 
     // ── Its shadow ───────────────────────────────────────────────────────────

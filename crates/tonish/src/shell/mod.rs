@@ -213,6 +213,13 @@ pub struct Shell {
     /// when that surface has drawn, and then at the latest, for one that
     /// never draws.
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
+    /// The bar whose surface draws nothing because the notifications'
+    /// column, which has shown a frame as its island, draws it in its place.
+    column_carrying: Option<(OutputId, SurfaceId)>,
+    /// The bar, and until when, that the column, back in it, waits for to
+    /// show itself again before it goes, as `handing_back` has it for a
+    /// card.
+    column_handing_back: Option<((OutputId, SurfaceId), Instant)>,
     /// The press a widget holds on to, until the button goes up.
     holding: Option<hold::Holding>,
     /// The widgets no bar holds whose panels their threads were last told
@@ -391,6 +398,8 @@ impl Shell {
             away: None,
             rebuild: None,
             carrying: Vec::new(),
+            column_carrying: None,
+            column_handing_back: None,
             handing_back: Vec::new(),
             holding: None,
             unheld_followed: Vec::new(),

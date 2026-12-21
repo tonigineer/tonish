@@ -70,7 +70,8 @@ impl Shell {
             match piece {
                 Piece::Tile(_) | Piece::Corner(..) if bare => {}
                 Piece::Tile(tile) => frame(paint.scene, &[*tile], tile.rect[0]),
-                Piece::Panel(_) if self.carried(out, surface) => {}
+                Piece::Panel(_)
+                    if self.carried(out, surface) || self.column_carries(out, surface) => {}
                 Piece::Panel(p) => {
                     if let Some(l) = &layout {
                         let (x, y) = p.origin(size);

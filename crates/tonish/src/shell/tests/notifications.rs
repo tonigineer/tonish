@@ -6,8 +6,9 @@
 
 use std::time::Duration;
 
-use engine::{Anchor, Layer};
+use engine::{Anchor, Drawn, Layer};
 use jiff::Zoned;
+use renderer::{Point, Rgba};
 
 use super::*;
 use crate::shell::hover::HOVER;
@@ -273,6 +274,164 @@ fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
         let alone = fill_alone(&shown, rows, 2.0 * scale, fill);
         assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
     }
+}
+
+// ── As the bar's island ──────────────────────────────────────────────────────
+
+/// The bell alone in the middle of a bar 300 long, shorter than the column
+/// at its shipped width of 380, which the bar becomes.
+const SHORT: &str = r#"return { widgets = { left = {}, center = { "notifications" }, right = {} },
+    bar = { length = 300 } }"#;
+
+const FRAME: Drawn = Drawn {
+    took: Duration::ZERO,
+    waited: Duration::ZERO,
+    gpu: false,
+};
+
+/// The column's frame on DP-1 at `time`, where it is listed, shown and
+/// told to the shell as shown: the colour it shows at `at` on the monitor.
+fn column_frame(shell: &mut Shell, time: Instant, at: (f32, f32)) -> Option<[u8; 4]> {
+    let spec = spec(shell, DP1, "notifications")?;
+    let on = on(shell, DP1, "notifications");
+    let size = (spec.size.0 as f32, spec.size.1 as f32);
+    let mut scene = Scene::new();
+    let mut paint = Paint {
+        scene: &mut scene,
+        size,
+        scale: 1.0,
+        time,
+    };
+    let On::Surface(_, si) = on else {
+        unreachable!("the column is a surface");
+    };
+    shell.draw(DP1, si, &mut paint);
+    shell.drew(on, FRAME);
+    let p = renderer::snapshot::Picture::paint(size, 1.0, &scene.shapes);
+    let (x, y) = (at.0 - spec.margin.3 as f32, at.1 - spec.margin.0 as f32);
+    let inside = (0.0..size.0).contains(&x) && (0.0..size.1).contains(&y);
+    Some(if inside {
+        crate::testing::at(&p.px, p.w as usize, (x as usize, y as usize))
+    } else {
+        [0; 4]
+    })
+}
+
+/// Whether `px` is the opaque colour `c`.
+fn is(px: [u8; 4], c: Rgba) -> bool {
+    px == [c.r, c.g, c.b, 255]
+}
+
+/// DP-1's bar on the monitor, as its surface lies.
+fn bar_box(shell: &mut Shell) -> [Point; 2] {
+    let surface = panel_surface(shell);
+    let m = &shell.monitors[&DP1];
+    m.panel(surface).unwrap().rect(m.size())
+}
+
+/// From the monitor's top, over the whole bar, and out past the bar's ends
+/// to the column's sides in the bar's colour.
+#[test]
+fn on_a_short_bar_a_notification_takes_the_bar_s_place() {
+    let mut shell = serving(SHORT);
+    let [b0, b1] = bar_box(&mut shell);
+    assert!(b1.x - b0.x < 380.0, "{b0:?} to {b1:?}");
+    sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.5);
+    let hang = shell.column_hang(DP1).unwrap();
+    assert!(hang.island(column(&mut shell).look()).is_some());
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    assert!(s.margin.0 <= 0, "{:?}", s.margin);
+    let (x0, x1) = (s.margin.3 as f32, (s.margin.3 + s.size.0 as i32) as f32);
+    assert!(x0 <= b0.x && b1.x <= x1, "{x0} to {x1}");
+    let fill = shell.theme.surface;
+    let middle = (b1.y - b0.y) / 2.0;
+    for x in [b0.x - 20.0, (b0.x + b1.x) / 2.0, b1.x + 20.0] {
+        let px = column_frame(&mut shell, Instant::now(), (x, middle)).unwrap();
+        assert!(is(px, fill), "{x}: {px:?}");
+    }
+}
+
+/// The column's first frame draws the bar's body over them, and once it
+/// has shown, the bar's own surface draws nothing, its widgets included.
+#[test]
+fn the_bar_s_widgets_are_gone_from_the_column_s_first_frame_as_its_island() {
+    let mut shell = serving(SHORT);
+    let bar = panel_on(&mut shell);
+    let [b0, b1] = bar_box(&mut shell);
+    let bell = ((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+    sent(&mut shell, note("Hi"));
+    // Until the column has shown, the bar draws itself.
+    assert!(!paint(&mut shell, bar).shapes.is_empty());
+    let px = column_frame(&mut shell, Instant::now(), bell).unwrap();
+    assert!(is(px, shell.theme.surface), "over the bell: {px:?}");
+    assert!(redraws(&mut shell, bar));
+    assert!(paint(&mut shell, bar).shapes.is_empty());
+}
+
+/// Shrunk back to its own length, the bar draws itself again, and the
+/// column goes once that frame has shown.
+#[test]
+fn the_bar_comes_back_once_the_last_notification_has_closed() {
+    let mut shell = serving(SHORT);
+    let bar = panel_on(&mut shell);
+    sent(&mut shell, note("Hi"));
+    column_frame(&mut shell, Instant::now(), (0.0, 0.0));
+    play_column(&mut shell, DP1, 1.0);
+    assert!(paint(&mut shell, bar).shapes.is_empty());
+    column(&mut shell).age(Duration::from_secs(5));
+    shell.to_redraw();
+    assert!(column(&mut shell).ids().is_empty());
+    play_column(&mut shell, DP1, 1.5);
+    assert!(shell.column.is_some(), "it waits for the bar");
+    assert!(redraws(&mut shell, bar));
+    assert!(!paint(&mut shell, bar).shapes.is_empty());
+    shell.drew(bar, FRAME);
+    play_column(&mut shell, DP1, 0.1);
+    assert!(shell.column.is_none());
+    assert_eq!(spec(&mut shell, DP1, "notifications"), None);
+}
+
+/// Frame by frame, as the engine shows each surface's frames, from the
+/// notification coming out to the column going: at every frame either the
+/// bar's surface shows the bar or the column's shows it in its place.
+#[test]
+fn no_frame_shows_neither_the_bar_nor_its_island() {
+    let mut shell = serving(SHORT);
+    let bar = panel_on(&mut shell);
+    let [b0, b1] = bar_box(&mut shell);
+    let at = ((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+    let fill = shell.theme.surface;
+    let mut bar_shows = !paint(&mut shell, bar).shapes.is_empty();
+    let mut column_shows = false;
+    sent(&mut shell, note("Hi"));
+    let start = Instant::now();
+    for i in 0..600 {
+        if i == 90 {
+            column(&mut shell).age(Duration::from_secs(5));
+        }
+        let due = match shell.to_redraw() {
+            Redraw::Everything => true,
+            Redraw::Surfaces(ons) => ons.contains(&bar),
+            Redraw::Nothing => false,
+        };
+        let time = start + Duration::from_secs_f32(i as f32 / 60.0);
+        column_shows = match column_frame(&mut shell, time, at) {
+            Some(px) => is(px, fill),
+            None => false,
+        };
+        assert!(bar_shows || column_shows, "after the column's frame {i}");
+        if due {
+            bar_shows = !paint(&mut shell, bar).shapes.is_empty();
+            assert!(bar_shows || column_shows, "after the bar's frame {i}");
+            shell.drew(bar, FRAME);
+        }
+        if i > 90 && shell.column.is_none() {
+            break;
+        }
+    }
+    assert!(shell.column.is_none());
+    assert!(bar_shows && !column_shows);
 }
 
 // ── Its time ─────────────────────────────────────────────────────────────────

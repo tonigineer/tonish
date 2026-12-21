@@ -133,7 +133,7 @@ pub(crate) fn shake(w: f32, wobble: &Wobble) -> (f32, f32) {
 /// about a tenth of a second, without overshooting. The bar's island lets
 /// go into the bar and a card on the same motion, since a hand on the grip
 /// starts both.
-const REACHING: Motion = Motion {
+pub(crate) const REACHING: Motion = Motion {
     stiffness: 400.0,
     damping: 1.0,
 };

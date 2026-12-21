@@ -86,6 +86,23 @@ impl Bar {
     pub(super) fn behind(&self) -> f32 {
         self.hangs.map_or(self.thickness, |(from, _)| from)
     }
+
+    /// How far something `length` long along the edge, its line included,
+    /// reaches past each of the bar's ends from the bar's middle. Past them,
+    /// the bar becomes it, as [`Dock::island`] has it for a card.
+    pub fn overhang(&self, length: f32) -> f32 {
+        (length - (self.ends.1 - self.ends.0)) / 2.0
+    }
+
+    /// Moved `by` along its edge, as its edge's `straight` moves on a
+    /// surface whose corner is `by` along the monitor.
+    pub fn along(&self, by: f32) -> Bar {
+        Bar {
+            ends: (self.ends.0 + by, self.ends.1 + by),
+            sides: self.sides.map(|s| s.map(|(x, r)| (x + by, r))),
+            ..*self
+        }
+    }
 }
 
 /// An edge a card can hang from, and where along it its middle may hang:

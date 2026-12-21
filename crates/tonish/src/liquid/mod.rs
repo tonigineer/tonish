@@ -25,9 +25,12 @@ pub(crate) use card::{
     ARRIVE, ARRIVE_AFTER, BOND, BREAK_WOBBLE, HANG, HANG_KICK, LANDED, LANDING_WOBBLE, LEAVE,
     RECOIL, shake, squash,
 };
-pub(crate) use draw::drawn_box;
+// For the notifications' column, which becomes the bar's island as a card
+// does, on the same motion.
+pub(crate) use card::REACHING;
 pub use draw::{Layers, Look, add, draw};
 pub(crate) use draw::{Span, flare, wave};
+pub(crate) use draw::{bar_shapes, drawn_box};
 pub use edge::{Bar, Dock, Edge};
 pub(crate) use edge::{along_across, flush_at, rest};
 pub use pose::Pose;
