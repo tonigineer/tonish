@@ -1,15 +1,17 @@
-//! The battery, as UPower has it: on the bar, a ring filled to its level
-//! round a small battery filled as far, or round a bolt while it charges,
-//! with the level, the time left or to full, or both beside it, as
-//! `battery.level` and `battery.time` say, or the ring alone; the ring and
-//! the text in the scheme's bad colour below `battery.alert` on battery,
-//! and a battery struck through without UPower or a battery. On its panel,
+//! The battery, as UPower has it: on the bar, a battery filled to its
+//! level, with a bolt over it while it charges, and the level, the time
+//! left or to full, or both beside it, as `battery.level` and
+//! `battery.time` say, or the battery alone; the fill and the text in the
+//! scheme's bad colour below `battery.alert` on battery, and a battery
+//! struck through without UPower or a battery. On its panel,
 //! the level with the charge limit marked, the last day as a graph, the
 //! state, the power drawn, the battery's health and its limit, the power
 //! mode's three stops, and the other devices' batteries.
 //!
-//! The bar's ring and the panel are the user's picks from sketches of
-//! each, the ring whatever `widgets.meter_style` says. The charge limit is
+//! The bar's battery and the panel are the user's picks from sketches of
+//! each, the battery tonish's own whatever the icon set, since a set's
+//! battery has a level drawn in already, which a fill can't go over, and
+//! whatever `widgets.meter_style` says. The charge limit is
 //! only shown: setting it goes through polkit and changes how the firmware
 //! charges.
 
@@ -23,10 +25,9 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, RoundedRect, Scene};
 
-use super::meter::{self, Paints, RING_PICTURE, RING_ROOM};
 use super::sheet;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
-use crate::config::{self, MeterStyle};
+use crate::config;
 use crate::fonts::{Family, Fonts};
 use crate::icons::symbols::{BATTERY_INSIDE, Symbol, Symbols};
 use crate::panel::Orientation;
@@ -38,10 +39,15 @@ pub(crate) use upower::{changed, follow, follow_history};
 
 pub const NAME: &str = "battery";
 
-/// Along the bar at the shipped size: between the ring and the text, and
-/// at either end.
+/// Along the bar at the shipped size: between the battery and the text,
+/// and at either end.
 const GAP: f32 = 4.0;
 const ROOM: f32 = 6.0;
+/// The charging bolt over the battery, and the bolt in the bar's colour
+/// under it, which edges it so that it reads over the fill, as shares of
+/// the icons' box.
+const BOLT: f32 = 0.54;
+const BOLT_EDGE: f32 = 0.64;
 /// The texts the bar can show with the switches as they are, at their
 /// widest, whose room it keeps whatever it shows, so that the bar's parts
 /// don't move as the text changes. The time alone has the level stand in
@@ -59,11 +65,8 @@ fn widest(level: bool, time: bool) -> &'static [&'static str] {
 pub struct Battery {
     size: f32,
     k: f32,
-    /// The icons' box, which the ring goes round, and their line and unit
-    /// in it, which the ring is drawn with.
+    /// The icons' box, which the battery fills.
     side: f32,
-    line: f32,
-    unit: f32,
     orientation: Orientation,
     /// The text's room along the bar, before the zoom: the widest it shows.
     text_w: f32,
@@ -73,7 +76,7 @@ pub struct Battery {
     time: bool,
 }
 
-/// What the bar writes beside the ring: the level, as "79%", and the time
+/// What the bar writes beside the battery: the level, as "79%", and the time
 /// left or to full, as "3:42", each where its switch is on, the level
 /// first. With the time alone, the level stands in where there is no time
 /// to tell, as while the limit holds it; with neither, there is no text.
@@ -141,17 +144,15 @@ impl Battery {
             .map(|t| fonts.measure(Family::Sans, t, size))
             .fold(0.0, f32::max)
             .ceil();
-        let ring = symbols.side + 2.0 * RING_ROOM;
+        let side = symbols.side;
         let across = match fit.orientation {
-            Orientation::Horizontal => ring.max(size * super::LINE),
-            Orientation::Vertical => ring.max(text_w),
+            Orientation::Horizontal => side.max(size * super::LINE),
+            Orientation::Vertical => side.max(text_w),
         };
         Self {
             size,
             k: fit.scale(across),
-            side: symbols.side,
-            line: symbols.line(symbols.side),
-            unit: symbols.unit(symbols.side),
+            side,
             orientation: fit.orientation,
             text_w,
             alert: settings.alert,
@@ -161,20 +162,14 @@ impl Battery {
     }
 
     pub(crate) fn across(&self) -> f32 {
-        let ring = self.ring();
         match self.orientation {
-            Orientation::Horizontal => ring.max(self.size * super::LINE) * self.k,
-            Orientation::Vertical => ring.max(self.text_w) * self.k,
+            Orientation::Horizontal => self.side.max(self.size * super::LINE) * self.k,
+            Orientation::Vertical => self.side.max(self.text_w) * self.k,
         }
     }
 
     fn g(&self, v: f32) -> f32 {
         grown(self.size, v)
-    }
-
-    /// The ring's room, before the zoom: the icons' box, and room round it.
-    fn ring(&self) -> f32 {
-        self.side + 2.0 * RING_ROOM
     }
 
     fn read(&self) -> Option<Read> {
@@ -191,30 +186,30 @@ impl Battery {
             )
     }
 
-    /// Whether the switches leave any text beside the ring.
+    /// Whether the switches leave any text beside the battery.
     fn writes(&self) -> bool {
         self.level || self.time
     }
 
-    /// The middles of the ring and of the text, the ring first along the
-    /// bar, the ring's middle at `center` where there is no text.
+    /// The middles of the battery and of the text, the battery first along
+    /// the bar, its middle at `center` where there is no text.
     fn places(&self, center: Point) -> (Point, Point) {
-        let (k, ring) = (self.k, self.ring() * self.k);
+        let (k, side) = (self.k, self.side * self.k);
         let start = -self.length() / 2.0 + ROOM * k;
         match self.orientation {
             Orientation::Horizontal => {
                 let x = center.x + start;
-                let text = x + ring + (GAP + self.text_w / 2.0) * k;
+                let text = x + side + (GAP + self.text_w / 2.0) * k;
                 (
-                    Point::new(x + ring / 2.0, center.y),
+                    Point::new(x + side / 2.0, center.y),
                     Point::new(text, center.y),
                 )
             }
             Orientation::Vertical => {
                 let y = center.y + start;
-                let text = y + ring + (GAP + self.size * super::LINE / 2.0) * k;
+                let text = y + side + (GAP + self.size * super::LINE / 2.0) * k;
                 (
-                    Point::new(center.x, y + ring / 2.0),
+                    Point::new(center.x, y + side / 2.0),
                     Point::new(center.x, text),
                 )
             }
@@ -228,7 +223,7 @@ impl Widget for Battery {
     }
 
     /// The same with a battery or without, and whatever the text, so that
-    /// the bar keeps its layout; only the ring's where the switches leave
+    /// the bar keeps its layout; only the battery's where the switches leave
     /// no text, which would otherwise leave a hole in the bar.
     fn length(&self) -> f32 {
         let text = match self.orientation {
@@ -236,7 +231,7 @@ impl Widget for Battery {
             Orientation::Horizontal => GAP + self.text_w,
             Orientation::Vertical => GAP + self.size * super::LINE,
         };
-        (2.0 * ROOM + self.ring() + text) * self.k
+        (2.0 * ROOM + self.side + text) * self.k
     }
 
     /// Nothing until UPower is first read, which a struck-through battery a
@@ -246,16 +241,16 @@ impl Widget for Battery {
             return;
         };
         let k = self.k;
-        let (ring_at, text_at) = self.places(center);
+        let (icon_at, text_at) = self.places(center);
         let theme = pen.theme;
         let rest = pen.icons.rest(theme);
         let b = match read {
             Ok(b) => b,
             Err(_) => {
-                pen.icon(
+                pen.own_icon(
                     scene,
                     Symbol::BatteryOff,
-                    ring_at,
+                    icon_at,
                     self.side * k,
                     rest.faded(0.5),
                 );
@@ -268,34 +263,13 @@ impl Widget for Battery {
         } else {
             (rest, theme.primary, theme.on_surface.alpha(0.9))
         };
-        let share = b.percentage / 100.0;
-        let half = self.ring() * k / 2.0;
-        let room = [
-            Point::new(ring_at.x - half, ring_at.y - half),
-            Point::new(ring_at.x + half, ring_at.y + half),
-        ];
-        let lines = (self.line * k, self.unit * k);
-        let paints = Paints { icon, fill };
-        meter::draw(
-            scene,
-            MeterStyle::Ring,
-            room,
-            false,
-            Some(share),
-            lines,
-            paints,
-        );
-        let side = self.side * k * RING_PICTURE;
+        let side = self.side * k;
+        pen.own_icon(scene, Symbol::Battery, icon_at, side, icon);
+        fill_inside(scene, icon_at, side, b.percentage / 100.0, fill);
         if b.state == State::Charging {
-            pen.icon(scene, Symbol::Bolt, ring_at, side, icon);
-        } else {
-            pen.icon(scene, Symbol::Battery, ring_at, side, icon);
-            // Only where the battery is tonish's own, whose inside is
-            // where [`BATTERY_INSIDE`] says: a set's battery has a level
-            // drawn in already, and the ring tells it.
-            if pen.icons.set.draws_own(Symbol::Battery) {
-                fill_inside(scene, ring_at, side, share, icon);
-            }
+            let edge = theme.surface;
+            pen.icon(scene, Symbol::Bolt, icon_at, side * BOLT_EDGE, edge);
+            pen.icon(scene, Symbol::Bolt, icon_at, side * BOLT, icon);
         }
         let Some(text) = bar_text(&b, self.level, self.time) else {
             return;
@@ -331,7 +305,7 @@ impl Widget for Battery {
     }
 
     /// The level and the time in words, which the bar shows only as the
-    /// ring and its figure.
+    /// battery's fill and its figure.
     fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let b = match upower::battery() {

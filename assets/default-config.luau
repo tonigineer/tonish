@@ -1193,14 +1193,14 @@ local settings: Settings = {
         logout = "",
     },
 
-    -- The battery, "battery" in `widgets`: on the bar, a ring filled to
-    -- the battery's level round a small battery, or round a bolt while it
-    -- charges, with the level, the time left or to full, or both beside
-    -- it, as `level` and `time` say; on its panel, the level with the
-    -- limit marked, the last day as a graph, the state, the power drawn,
-    -- the battery's health and its limit, the power mode, and the
-    -- batteries of other devices, such as a mouse. It needs
-    -- UPower, and shows a battery struck through without it or a battery.
+    -- The battery, "battery" in `widgets`: on the bar, a battery filled
+    -- to its level, with a bolt over it while it charges, and the level,
+    -- the time left or to full, or both beside it, as `level` and `time`
+    -- say; on its panel, the level with the limit marked, the last day as
+    -- a graph, the state, the power drawn, the battery's health and its
+    -- limit, the power mode, and the batteries of other devices, such as a
+    -- mouse. It needs UPower, and shows a battery struck through without
+    -- it or a battery.
     -- `tonish msg battery` prints the level and the time.
     battery = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
@@ -1216,19 +1216,19 @@ local settings: Settings = {
             hover = HoverForm.Shell,
         },
 
-        -- The level in percent, from 5 to 50, below which the ring and the
+        -- The level in percent, from 5 to 50, below which the fill and the
         -- text turn the scheme's bad colour while the machine runs on the
         -- battery.
         alert = 15,
 
-        -- The level beside the ring, as 79%, before the time where both
+        -- The level beside the battery, as 79%, before the time where both
         -- are on.
         level = false,
 
-        -- The time left, or to full while it charges, beside the ring, as
+        -- The time left, or to full while it charges, beside the battery, as
         -- 3:42. With `level` off, the level stands in where there is no
         -- time to tell, as while the charge limit holds it. With both off,
-        -- the ring stands alone.
+        -- the battery stands alone.
         time = true,
     },
 

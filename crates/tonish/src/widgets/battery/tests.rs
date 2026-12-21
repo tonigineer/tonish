@@ -1,9 +1,7 @@
-//! The battery: what UPower's answers make of it, the ring and the text on
-//! the bar, and the panel's level, graph, rows, stops and devices. UPower
+//! The battery: what UPower's answers make of it, the battery and the text
+//! on the bar, and the panel's level, graph, rows, stops and devices. UPower
 //! is what a test has the widget read, and the power mode the tests'
 //! stand-in daemon, which switches at once.
-
-use std::f32::consts::FRAC_PI_2;
 
 use renderer::{Point, Rgba, Scene};
 
@@ -13,6 +11,7 @@ use super::upower::{
 };
 use super::*;
 use crate::config::Config;
+use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, drawn};
 use crate::testing::{until, with_pen, written_in};
 use crate::widgets::powermode::{self, Mode};
@@ -130,7 +129,7 @@ fn says(w: &Battery, scene: &Scene, text: &str) -> bool {
     written_in(scene, Family::Sans, text, w.size * w.k).is_some_and(|at| !at.is_empty())
 }
 
-/// The ring's reading: the one shape in the scheme's accent, or its bad
+/// The battery's fill: the one shape in the scheme's accent, or its bad
 /// colour.
 fn reading(scene: &Scene, color: Rgba) -> Option<&dyn renderer::Shape> {
     (scene.shapes.iter())
@@ -138,12 +137,19 @@ fn reading(scene: &Scene, color: Rgba) -> Option<&dyn renderer::Shape> {
         .find(|s| s.color() == color)
 }
 
-/// The point `a` radians round the ring's middle line, clockwise from
-/// the right on the screen.
-fn round_ring(w: &Battery, a: f32) -> Point {
+/// How many shapes, other than the text, reach past the icons' box: a
+/// ring round the battery would.
+fn outside_the_icon(w: &Battery, scene: &Scene) -> usize {
     let (at, _) = w.places(center());
-    let r = w.ring() * w.k / 2.0 - 0.9 * w.line * w.k;
-    Point::new(at.x + r * a.cos(), at.y + r * a.sin())
+    let half = w.side * w.k / 2.0 + 0.5;
+    let ink = with_pen(|pen| pen.theme.on_surface.alpha(0.9));
+    (scene.shapes.iter())
+        .filter(|s| s.color() != ink)
+        .map(|s| s.bounds())
+        .filter(|[p0, p1]| {
+            p0.x < at.x - half || p0.y < at.y - half || p1.x > at.x + half || p1.y > at.y + half
+        })
+        .count()
 }
 
 /// The panel drawn at the top left of its surface, the pointer nowhere.
@@ -266,41 +272,38 @@ fn without_a_battery_the_reading_says_so() {
 
 // ── On the bar ───────────────────────────────────────────────────────────────
 
-/// Filled clockwise from the bottom to 79 %, the battery in it filled as
-/// far, and the time beside it.
+/// Filled from the left to 79 %, in the accent, with nothing round it,
+/// and the time beside it.
 #[test]
-fn on_battery_the_ring_holds_the_level_and_the_time_stands_beside_it() {
+fn on_battery_the_battery_is_filled_to_its_level() {
     let w = widget(Some(Ok(sample())));
     let (scene, icons) = on_bar(&w);
-    let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
-    assert_eq!(symbols, [Symbol::Battery]);
+    let (icon_at, text_at) = w.places(center());
+    let side = w.side * w.k;
+    let symbols: Vec<_> = icons.iter().map(|d| (d.symbol, d.set)).collect();
+    assert_eq!(symbols, [(Symbol::Battery, IconSet::Tonish)]);
+    assert_eq!((icons[0].center, icons[0].side), (icon_at, side));
     let primary = with_pen(|pen| pen.theme.primary);
-    let ring = reading(&scene, primary).expect("the ring's reading");
-    for (a, read) in [
-        (FRAC_PI_2 + 0.1, true),
-        (FRAC_PI_2 + 0.75 * std::f32::consts::TAU, true),
-        (FRAC_PI_2 + 0.85 * std::f32::consts::TAU, false),
-    ] {
-        assert_eq!(ring.distance(round_ring(&w, a)) < 0.0, read, "at {a}");
-    }
-    assert!(says(&w, &scene, "3:42"));
-    // The inside, as far across as the level.
-    let rest = with_pen(|pen| pen.icons.rest(pen.theme));
-    let [left, _, right, _] = BATTERY_INSIDE;
-    let side = w.side * w.k * RING_PICTURE;
+    let [p0, p1] = reading(&scene, primary).expect("the fill").bounds();
+    let [left, top, right, bottom] = BATTERY_INSIDE;
+    let at = |v: f32| (v - 12.0) * side / 24.0;
     let full = (right - left) * side / 24.0;
-    let fill = (scene.shapes.iter())
-        .filter(|s| s.color() == rest)
-        .map(|s| s.bounds())
-        .find(|[p0, p1]| ((p1.x - p0.x) - 0.79 * full).abs() < 0.01);
-    assert!(fill.is_some(), "the inside filled to 79%");
-    let (_, text_at) = w.places(center());
-    let (ring_at, _) = w.places(center());
-    assert!(text_at.x > ring_at.x, "the text after the ring");
+    assert!(
+        (p0.x - (icon_at.x + at(left))).abs() < 0.01,
+        "from the left"
+    );
+    assert!(((p1.x - p0.x) - 0.79 * full).abs() < 0.01, "to 79%");
+    assert!((p0.y - (icon_at.y + at(top))).abs() < 0.01);
+    assert!((p1.y - (icon_at.y + at(bottom))).abs() < 0.01);
+    assert_eq!(outside_the_icon(&w, &scene), 0, "no ring");
+    assert!(says(&w, &scene, "3:42"));
+    assert!(text_at.x > icon_at.x, "the text after the battery");
 }
 
+/// The bar's own colour under the bolt edges it, so that it reads over
+/// the fill, which still shows the level.
 #[test]
-fn charging_the_ring_holds_a_bolt() {
+fn charging_a_bolt_sits_over_the_battery() {
     let charging = Read {
         state: State::Charging,
         to_full: 25 * 60,
@@ -308,9 +311,62 @@ fn charging_the_ring_holds_a_bolt() {
     };
     let w = widget(Some(Ok(charging)));
     let (scene, icons) = on_bar(&w);
-    let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
-    assert_eq!(symbols, [Symbol::Bolt]);
+    let (icon_at, _) = w.places(center());
+    let side = w.side * w.k;
+    let (rest, surface, primary) = with_pen(|pen| {
+        (
+            pen.icons.rest(pen.theme),
+            pen.theme.surface,
+            pen.theme.primary,
+        )
+    });
+    let drawn: Vec<_> = icons.iter().map(|d| (d.symbol, d.color, d.side)).collect();
+    assert_eq!(
+        drawn,
+        [
+            (Symbol::Battery, rest, side),
+            (Symbol::Bolt, surface, side * BOLT_EDGE),
+            (Symbol::Bolt, rest, side * BOLT),
+        ]
+    );
+    assert!(icons.iter().all(|d| d.center == icon_at), "one middle");
+    assert!(
+        reading(&scene, primary).is_some(),
+        "the fill under the bolt"
+    );
+    assert_eq!(outside_the_icon(&w, &scene), 0, "no ring");
     assert!(says(&w, &scene, "0:25"), "the time to full");
+}
+
+/// A set's own battery has a level drawn into it, so the bar draws
+/// tonish's, which the fill fits, in the set's style; the bolt is the
+/// set's.
+#[test]
+fn every_icon_set_draws_the_battery_filled() {
+    let charging = Read {
+        state: State::Charging,
+        ..sample()
+    };
+    let w = widget(Some(Ok(charging)));
+    for set in IconSet::ALL {
+        let (scene, icons, primary) = with_pen(|pen| {
+            pen.icons.set = set;
+            let mut scene = Scene::new();
+            let ((), icons) = drawn(|| w.draw(&mut scene, center(), pen));
+            (scene, icons, pen.theme.primary)
+        });
+        let sets: Vec<_> = icons.iter().map(|d| (d.symbol, d.set)).collect();
+        assert_eq!(
+            sets,
+            [
+                (Symbol::Battery, IconSet::Tonish),
+                (Symbol::Bolt, set),
+                (Symbol::Bolt, set),
+            ],
+            "{set:?}"
+        );
+        assert!(reading(&scene, primary).is_some(), "{set:?}'s fill");
+    }
 }
 
 /// UPower has no time while the limit holds it, so the level stands in
@@ -325,7 +381,7 @@ fn held_at_the_limit_it_shows_the_percentage() {
 /// The level first, then the time, as the hover has them; held at the
 /// limit, the level alone, with no second level standing in.
 #[test]
-fn with_the_level_and_the_time_on_both_stand_beside_the_ring() {
+fn with_the_level_and_the_time_on_both_stand_beside_the_battery() {
     let settings = config::BatterySettings {
         level: true,
         ..Config::default().battery
@@ -351,9 +407,9 @@ fn with_the_level_alone_the_time_is_left_out() {
 }
 
 /// No text and none of its room, across the bar and down a side, the
-/// ring in the widget's middle.
+/// battery in the widget's middle.
 #[test]
-fn with_both_off_the_ring_stands_alone_and_the_widget_is_as_long_as_it() {
+fn with_both_off_the_battery_stands_alone_and_the_widget_is_as_long_as_it() {
     let settings = config::BatterySettings {
         level: false,
         time: false,
@@ -362,7 +418,7 @@ fn with_both_off_the_ring_stands_alone_and_the_widget_is_as_long_as_it() {
     for read in [sample(), held()] {
         let w = widget_with(&settings, Some(Ok(read.clone())));
         let (scene, icons) = on_bar(&w);
-        assert_eq!(icons.len(), 1, "the battery in the ring");
+        assert_eq!(icons.len(), 1, "the battery alone");
         for text in ["79%", "80%", "3:42", "79% 3:42"] {
             assert!(!says(&w, &scene, text), "{text} at {}%", read.percentage);
         }
@@ -374,10 +430,10 @@ fn with_both_off_the_ring_stands_alone_and_the_widget_is_as_long_as_it() {
         let w = with_pen(|pen| {
             Battery::new(&settings, &symbols, crate::fonts::SHIPPED, fit, pen.fonts)
         });
-        let ring = (2.0 * ROOM + w.ring()) * w.k;
-        assert!((w.length() - ring).abs() < 1e-4, "{orientation:?}");
-        let (ring_at, _) = w.places(center());
-        let off = (ring_at.x - center().x).hypot(ring_at.y - center().y);
+        let alone = (2.0 * ROOM + w.side) * w.k;
+        assert!((w.length() - alone).abs() < 1e-4, "{orientation:?}");
+        let (icon_at, _) = w.places(center());
+        let off = (icon_at.x - center().x).hypot(icon_at.y - center().y);
         assert!(off < 1e-4, "{orientation:?} off by {off}");
     }
 }
@@ -394,7 +450,13 @@ fn below_the_alert_level_it_takes_the_bad_colour() {
     let w = widget(Some(Ok(low.clone())));
     let (scene, icons) = on_bar(&w);
     assert_eq!(icons[0].color, bad);
-    assert!(reading(&scene, bad).is_some());
+    let [left, _, right, _] = BATTERY_INSIDE;
+    let full = (right - left) * w.side * w.k / 24.0;
+    let [p0, p1] = reading(&scene, bad).expect("the fill").bounds();
+    assert!(
+        ((p1.x - p0.x) - 0.12 * full).abs() < 0.01,
+        "the fill to 12%"
+    );
     assert!(reading(&scene, primary).is_none());
     let charging = Read {
         state: State::Charging,
@@ -404,6 +466,7 @@ fn below_the_alert_level_it_takes_the_bad_colour() {
     let (scene, icons) = on_bar(&w);
     assert_eq!(icons[0].color, rest);
     assert!(reading(&scene, bad).is_none());
+    assert!(reading(&scene, primary).is_some(), "the fill in the accent");
     let above = Read {
         percentage: 16.0,
         ..low
@@ -462,7 +525,7 @@ fn without_upower_it_shows_a_battery_struck_through() {
         let (scene, icons) = on_bar(&w);
         let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
         assert_eq!(symbols, [Symbol::BatteryOff], "{missing:?}");
-        assert_eq!(scene.shapes.len(), 1, "no ring and no text: {missing:?}");
+        assert_eq!(scene.shapes.len(), 1, "no fill and no text: {missing:?}");
     }
     assert_eq!(
         widget(Some(Err(Missing::NoBattery))).show(&Zoned::now()),

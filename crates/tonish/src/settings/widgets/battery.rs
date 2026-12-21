@@ -22,7 +22,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
             Row {
                 path: "battery.level",
-                about: "The level, as 79%, beside the ring.",
+                about: "The level, as 79%, beside the battery.",
                 when: None,
                 set: |c, v| c.battery.level = *v == Value::Bool(true),
                 label: "Level",
@@ -40,7 +40,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
             Row {
                 path: "battery.alert",
-                about: "Below this level, on battery, the ring and the text show in the bad colour.",
+                about: "Below this level, on battery, the fill and the text show in the bad colour.",
                 when: None,
                 set: |c, v| c.battery.alert = v.number(),
                 label: "Alert",

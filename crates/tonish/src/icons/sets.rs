@@ -137,12 +137,6 @@ impl IconSet {
         }
     }
 
-    /// Whether it draws `symbol` as tonish's own, whose parts lie where
-    /// tonish drew them, as a widget that draws over them needs.
-    pub fn draws_own(self, symbol: Symbol) -> bool {
-        self.drawing(symbol) == Own
-    }
-
     pub(super) fn drawing(self, symbol: Symbol) -> Drawing {
         match self {
             IconSet::Tonish => Own,

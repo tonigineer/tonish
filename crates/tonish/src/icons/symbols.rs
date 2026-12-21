@@ -1565,8 +1565,37 @@ impl Symbols {
         side: f32,
         color: Rgba,
     ) {
+        self.draw_in(self.set, scene, pen, symbol, center, side, color);
+    }
+
+    /// As [`Symbols::draw`], but tonish's own drawing in the style whatever
+    /// the set, as [`Drawing::Own`] draws it, for a widget that draws over
+    /// its parts where tonish put them.
+    pub fn draw_own(
+        &self,
+        scene: &mut Scene,
+        pen: &Pen,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
+        self.draw_in(IconSet::Tonish, scene, pen, symbol, center, side, color);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_in(
+        &self,
+        set: IconSet,
+        scene: &mut Scene,
+        pen: &Pen,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
         let icon = Icon {
-            set: self.set,
+            set,
             symbol,
             style: self.style,
         };
@@ -1574,7 +1603,7 @@ impl Symbols {
         DRAWN.with_borrow_mut(|drawn| {
             if let Some(drawn) = drawn {
                 drawn.push(Drawn {
-                    set: self.set,
+                    set,
                     style: self.style,
                     symbol,
                     center,

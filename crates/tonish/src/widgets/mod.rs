@@ -189,6 +189,20 @@ impl Pen<'_> {
         self.icons.draw(scene, self, symbol, center, side, color);
     }
 
+    /// As [`Pen::icon`], tonish's own drawing whatever the set, as
+    /// [`Symbols::draw_own`] draws it.
+    pub fn own_icon(
+        &self,
+        scene: &mut Scene,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
+        self.icons
+            .draw_own(scene, self, symbol, center, side, color);
+    }
+
     /// `text` in the sans-serif font, `size` to the em, its middle at
     /// `center`. Nothing without the font.
     pub fn text(&mut self, scene: &mut Scene, text: &str, center: Point, size: f32, color: Rgba) {
