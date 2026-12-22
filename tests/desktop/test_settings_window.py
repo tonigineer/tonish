@@ -736,11 +736,18 @@ def test_the_sound_area_s_tabs_lead_to_the_indicator_s_and_the_line_s_previews(
     desktop,
 ):
     opened(desktop)
-    # Floating at the size of its own, 980 by 700, the window shows the
-    # Sound part alone as the area shows, the previews further down.
+    # Floating at 980 by 800, 100 taller than a size of its own: once the
+    # Fullscreen Line tab has glided its part up, the line's preview, at the
+    # part's end below its Brightness colour row, starts 719 down the
+    # window, past the room's end at 686 at 700 high and 67 inside it at
+    # 800. The Indicator's preview, at its part's start, lies below the room
+    # as the area shows, from 887 down, so that its tab brings it into sight.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "floating", "enable")
     desktop.settings_sized(980, 700, seen)
+    seen = len(desktop.logged())
+    desktop.swaymsg(WINDOW, "resize", "set", "980", "800")
+    desktop.settings_sized(980, 800, seen)
     show(desktop, "Sound")
     # The Indicator tab glides its preview into sight, and the Fullscreen
     # Line tab the line's, which each play the indicator coming out and its

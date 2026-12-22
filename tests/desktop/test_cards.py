@@ -148,7 +148,8 @@ def test_a_hover_casts_its_shadow(desktop):
 
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
-# for the clock's panel, which it becomes, from 740 to 1180 and 295 deep.
+# for the clock's panel, which it becomes, from 740 to 1180: the bar's row,
+# 44 deep with the clock on it, at its top, and the panel's 295 below it.
 # BESIDE_SHORT, left of it, is bare once the short bar shows, and on the
 # shipped bar clear of its widgets, as the settings window's tests count on
 # where they right-click.
@@ -177,8 +178,8 @@ def test_a_panel_takes_the_place_of_a_bar_shorter_than_it(desktop, gap):
     desktop.assert_color((x + 20, gap + 2), SURFACE)
     if gap:
         desktop.assert_color((x + 20, gap - 2), SURFACE, present=False)
-    desktop.assert_color((x + 20, gap + 293), SURFACE)
-    desktop.assert_color((x + 20, gap + 299), SURFACE, present=False)
+    desktop.assert_color((x + 20, gap + 44 + 293), SURFACE)
+    desktop.assert_color((x + 20, gap + 44 + 299), SURFACE, present=False)
 
 
 def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
@@ -242,18 +243,18 @@ def test_a_panel_docked_beside_a_short_bar_leaves_no_pocket(desktop):
 # A bar 400 long, from 760 to 1160, which hangs from a frame 8 wide, with the
 # clock at its start and the system's figures at its end, the memory's last.
 # The system's panel, 440 wide and 246 deep, is too long for the bar, which
-# becomes it: from 740 to 1180, and from the frame's inside at 8 down to 254,
-# rather than below the bar's edge at 44. Right of its heading, its top is
-# empty down to 26 but for its grip in the middle, where the memory's icon and
-# meter are on the bar. The band's figures are named from 26 down, once the
-# system has read twice, a second after it joins the bar: MEMORY stops short
-# of them, so that it holds whether the test looks before or after.
+# becomes it: from 740 to 1180, and from the frame's inside at 8, beside the
+# bar's ends as well as under it. At its top it keeps the bar's row, down to
+# the bar's edge at 44, with the clock and the system's figures on it where
+# they were on the bar, the memory's icon and meter last, in MEMORY; what the
+# panel holds starts below the row and runs down to 290.
 ISLAND = (
     'return { widgets = { left = { "clock" }, center = {}, right = { "system" } },'
     " bar = { length = 400, inverse_radius = 14 },"
     " frame = { width = 8, inverse_radius = 16 } }"
 )
 ON_SYSTEM = (1054, 22)
+# 200 down from the island's top, 164 into what the panel holds.
 IN_ISLAND = (740 + EMPTY[0], 8 + EMPTY[1])
 # For `opened`: left of the bar, on the shipped one's plain surface, and the
 # bar's middle, between the clock and the system's figures.
@@ -265,9 +266,10 @@ def test_on_a_bar_shorter_than_a_panel_the_bar_becomes_the_panel(desktop):
     """The system's panel draws as its readings come, so it is never still:
     each pixel is waited for, until the panel has settled."""
     opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND, ISLAND_MOVED)
-    # Down to 254, which hung from the bar's edge would be 290.
-    desktop.wait_for_color((960, 250), SURFACE)
-    desktop.wait_for_color((960, 262), SURFACE, present=False)
+    # Down to 290, the bar's row of 36 below the frame's 8 and the panel's
+    # 246 under the row.
+    desktop.wait_for_color((960, 286), SURFACE)
+    desktop.wait_for_color((960, 298), SURFACE, present=False)
     # Beside the bar's ends, where the frame's top runs, and down its sides.
     for y in (20, 40, 100):
         desktop.wait_for_color((744, y), SURFACE)
@@ -276,11 +278,14 @@ def test_on_a_bar_shorter_than_a_panel_the_bar_becomes_the_panel(desktop):
     desktop.wait_for_color((1184, 100), SURFACE, present=False)
 
 
-def test_the_widgets_come_back_when_the_island_closes(desktop):
-    """What the bar holds is gone while the island is open, under the empty
-    part of the panel's top, and there again once the island has folded."""
+def test_the_bar_s_widgets_stay_on_the_island_s_row(desktop):
+    """What the bar holds stays where it was while the island is open, on
+    the bar's row at the island's top, and as the island folds back into
+    the bar."""
     opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND, ISLAND_MOVED)
-    assert wait_for(lambda: desktop.covered(MEMORY, SURFACE)), "the memory's figure"
+    assert not wait_for(lambda: desktop.covered(MEMORY, SURFACE), 1.0), (
+        "the memory's figure"
+    )
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", seconds=5)
     assert not desktop.covered(MEMORY, SURFACE)
@@ -358,14 +363,17 @@ def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypa
 
 def test_a_message_hangs_a_panel_without_its_widget_from_the_bar(desktop):
     """From the middle of the bar of the monitor the pointer is on, as it
-    would from the clock in CLOCK, and a click elsewhere folds it, as it
-    does any panel on the bar."""
+    would from the clock in CLOCK. A message comes from a key, so the panel
+    takes no grab, and a click elsewhere on the bar folds it, as it does any
+    panel on the bar."""
     desktop.configure(
         'return { widgets = { left = { "os" }, center = {}, right = {} } }'
     )
     desktop.move(100, 22)
     assert desktop.msg("clock", "open") == ""
+    desktop.wait_for_log("popup opened")
     desktop.wait_for_color(INSIDE, SURFACE)
-    desktop.wait_for_log("popup grabbed")
-    desktop.click(1500, 400, "BTN_LEFT")
+    desktop.assert_not_logged("popup grabbed", seconds=0.5)
+    # On the bar, clear of the os widget's logo at its start.
+    desktop.click(1500, 22, "BTN_LEFT")
     desktop.wait_for_color(INSIDE, SURFACE, present=False)
