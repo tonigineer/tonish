@@ -1,8 +1,7 @@
 //! The meters the system and GPU widgets draw on the bar, in the look
 //! `widgets.meter_style` gives every one, sized from the icons beside them:
 //! as tall as an icon's ink rather than its box, and as thick as a few of
-//! its lines, so that a meter reads as one of the icons; and the battery's
-//! ring, which is one of them whatever the style. The panels keep
+//! its lines, so that a meter reads as one of the icons. The panels keep
 //! `sheet::draw_meter`, since their meters stand beside text rather than
 //! an icon.
 

@@ -476,7 +476,8 @@ impl Shell {
         // the popup draws it on a panel's island: the bar's first frame of
         // its own after the hand-back shows what the column's last did.
         // Handing the bar back, it still shows them until the bar's own
-        // surface does: without them, its last frame flashed an empty bar.
+        // surface does: without them, its last frame would flash an empty
+        // bar.
         let handing_back = self.column_handing_back.map(|(bar, _)| bar);
         let carried = (self.column_carrying.or(handing_back))
             .filter(|&(o, _)| o == out)

@@ -466,8 +466,8 @@ pub fn add(
         None => card_box,
     };
     // The edge kicked as the bridge breaks or joins, or as the card docks,
-    // shows only as it springs out. The bar's island has nothing between it and the bar to kick or
-    // set waves running.
+    // shows only as it springs out. The bar's island has nothing between it
+    // and the bar to kick or set waves running.
     let height = card.bounce.max(0.0) * (1.0 - island);
     let bulge = (shown && height > 0.05).then_some(Bulge {
         center: card.foot,

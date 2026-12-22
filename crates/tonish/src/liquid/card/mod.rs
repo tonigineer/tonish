@@ -92,7 +92,7 @@ pub(crate) const LEAVE: Motion = Motion::within(0.08);
 /// How far the bar's island has grown when what it holds starts to arrive:
 /// out of the bar's row far enough that what shows of it is more than a
 /// sliver, and early enough that the island is never empty at its full
-/// size, as it was a fifth of a second after it grew out.
+/// size, as it would be a fifth of a second after it grew out.
 const ISLAND_SHOWS: f32 = 0.35;
 
 /// How far the bar's island is still grown as what the bar holds starts to
@@ -780,8 +780,8 @@ impl Card {
     /// island takes, which its size and the row's own keep in step with, so
     /// that the row goes back to the bar as the island draws back, and what
     /// it holds stays its size and in its place below the row. On a resize's
-    /// slower motion, the row lagged behind the card being pulled off, and
-    /// what it holds slid up as the row caught up.
+    /// slower motion, the row would lag behind the card being pulled off,
+    /// and what it holds would slide up as the row caught up.
     fn follow_row(&mut self, island: bool, at_once: bool) {
         let row = if island { self.bar_row } else { 0.0 };
         let by = row - self.row.target;
@@ -920,10 +920,11 @@ impl Card {
         for s in self.springs_mut() {
             s.step(dt);
         }
-        // Under a hand, what it holds stays where the hand holds it as the
-        // bar's row leaves it: its middle moves by half of what the row gives
-        // up, as its size does by all of it. Its far side then stays put, and
-        // its near side goes with the row.
+        // Under a hand, as the bar's row leaves it, its middle moves by half
+        // of what the row gives up, as its size does by all of it, and the
+        // hold's offset from the middle by as much the other way, so that
+        // the hand keeps its hold. Its near side then stays put, and its far
+        // side comes in by the row's depth.
         if let Some((_, from)) = &mut self.held {
             let by = (self.row.value - row) / 2.0;
             *from -= by;

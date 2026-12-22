@@ -392,9 +392,9 @@ impl Meter {
 
 impl Showing {
     /// Coming out on monitor `output` in `form`, holding `kinds`, its
-    /// levels' box as [`Look::measure`] has it, on a monitor `width` wide in tonish's
-    /// pixels, as `anim`, the motion the monitor plays, has the panels come
-    /// out, and staying as long as `config` says, from `now`. Its meters
+    /// levels' box as [`Look::measure`] has it, on a monitor `width` wide
+    /// in tonish's pixels, as `anim`, the motion the monitor plays, has the
+    /// panels come out, and staying as long as `config` says, from `now`. Its meters
     /// start at the levels `before` the change and ease to the levels `now`:
     /// started at the levels now, a single press, the most common change,
     /// would show the line already at its end.

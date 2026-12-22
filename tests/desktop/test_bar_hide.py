@@ -30,7 +30,7 @@ def test_bar_hide_gives_windows_the_whole_edge_and_reveal_gives_the_room_back(
 
 
 def test_with_a_frame_bar_hide_keeps_the_frame_s_room(desktop):
-    """Inside the frame, the bar thins into the frame's edge along the top,
+    """Inside the frame, the bar hides into the frame's edge along the top,
     which anything thinner would leave a step in."""
     desktop.configure("return { frame = { width = 8 } }")
     desktop.wait_for_workspaces([below(BAR, 8)] * 2)

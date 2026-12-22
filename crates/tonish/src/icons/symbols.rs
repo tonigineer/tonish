@@ -1569,7 +1569,7 @@ impl Symbols {
     }
 
     /// As [`Symbols::draw`], but tonish's own drawing in the style whatever
-    /// the set, as [`Drawing::Own`] draws it, for a widget that draws over
+    /// the set, as `Drawing::Own` draws it, for a widget that draws over
     /// its parts where tonish put them.
     pub fn draw_own(
         &self,

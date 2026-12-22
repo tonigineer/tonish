@@ -251,8 +251,8 @@ impl Shell {
 
     /// Brings the hover of widget `name` on monitor `output`'s bar out
     /// under it without the pointer, as
-    /// [`Widget::announcement`](crate::widgets::Widget::announcement) has it, to
-    /// say that what the widget shows changed. It takes the place of
+    /// [`Widget::announcement`](crate::widgets::Widget::announcement) has it,
+    /// to say that what the widget shows changed. It takes the place of
     /// another hover, but never comes over a card the user opened, which
     /// matters more, as [`Shell::show_hover`] waits for one, nor over a
     /// window in fullscreen, whose bar is under it: switching to such a

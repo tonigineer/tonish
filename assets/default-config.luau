@@ -1232,9 +1232,9 @@ local settings: Settings = {
             hover = HoverForm.Shell,
         },
 
-        -- The level in percent, from 5 to 50, below which the fill and the
-        -- text turn the scheme's bad colour while the machine runs on the
-        -- battery.
+        -- The level in percent, from 5 to 50, below which the battery, its
+        -- fill and the text turn the scheme's bad colour while the machine
+        -- runs on the battery.
         alert = 15,
 
         -- The level beside the battery, as 79%, before the time where both

@@ -1466,10 +1466,10 @@ pub struct BatterySettings {
     /// colour, while it runs on the battery.
     #[serde(deserialize_with = "battery_alert")]
     pub alert: f32,
-    /// The level in percent beside the ring, before the time where both
+    /// The level in percent beside the battery, before the time where both
     /// are on.
     pub level: bool,
-    /// The time left or to full beside the ring. With `level` off, the
+    /// The time left or to full beside the battery. With `level` off, the
     /// level stands in where UPower tells no time.
     pub time: bool,
 }

@@ -1142,12 +1142,12 @@ impl Panel {
                 length / 2.0 - all / 2.0 + taken(0..k) + half
             }
         };
-        // Against its edge, it rides with its inner edge as it thins, which
+        // Against its edge, it rides with its inner edge as it hides, which
         // its back stays behind on the sides where the fill starts at the
         // back, as if it slid out from behind the monitor's edge. Off it,
         // where the body folds into its own back, it stays where it rests,
-        // and the body grows round it: riding there, it slid across the
-        // body with the popout's bounce.
+        // and the body grows round it: riding there, it would slide across
+        // the body with the popout's bounce.
         let ride = match self.side() {
             _ if self.folds_round() => 0.0,
             Side::Below | Side::Right => self.thickness - self.drawn_thickness(),

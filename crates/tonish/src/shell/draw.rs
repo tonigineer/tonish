@@ -15,8 +15,8 @@ use crate::widgets::{Pen, hover, launcher, sheet};
 
 /// A card going to another widget's place: what it held fades out as what
 /// it holds now fades in, over this stretch of the way, as one crossfade,
-/// so that the card is never empty half way, as it was for two frames
-/// while the one faded out before the other faded in.
+/// so that the card is never empty half way, as it would be for two
+/// frames if the one faded out before the other faded in.
 const CROSSFADE: (f32, f32) = (0.25, 0.65);
 
 impl Shell {

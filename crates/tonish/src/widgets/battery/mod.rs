@@ -1,8 +1,8 @@
 //! The battery, as UPower has it: on the bar, a battery filled to its
 //! level, with a bolt over it while it charges, and the level, the time
 //! left or to full, or both beside it, as `battery.level` and
-//! `battery.time` say, or the battery alone; the fill and the text in the
-//! scheme's bad colour below `battery.alert` on battery, and a battery
+//! `battery.time` say, or the battery alone; the battery, its fill and
+//! the text in the scheme's bad colour below `battery.alert` on battery, and a battery
 //! struck through without UPower or a battery. On its panel,
 //! the level with the charge limit marked, the last day as a graph, the
 //! state, the power drawn, the battery's health and its limit, the power

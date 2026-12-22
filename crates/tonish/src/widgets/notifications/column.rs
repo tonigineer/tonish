@@ -466,8 +466,8 @@ impl Column {
     /// that have folded go. The bar it is the island of grows into it
     /// while any section stays, and draws back over the last of the fold of
     /// the last to go ([`DRAWS_BACK`]), on the motion the sections fold on:
-    /// waiting for the section's spring to settle, it held an empty island
-    /// out. Drawn back, only a section that stays brings it out again, and
+    /// waiting for the section's spring to settle, it would hold an empty
+    /// island out. Drawn back, only a section that stays brings it out again, and
     /// not one ringing about its fold. With the bar hidden, nothing of the
     /// bar shows to grow or draw back: the column is the bar's island at
     /// once, and stops being one once nothing of it is out.
@@ -479,7 +479,7 @@ impl Column {
         self.more.step(dt);
         // Gone once it has folded, rather than once its spring has settled:
         // the fold may ring about 0, and grown back past it, the section
-        // stood as an empty sliver under the bar.
+        // would stand as an empty sliver under the bar.
         self.sections.retain(|s| {
             !(s.going && s.spring.target == 0.0 && (s.spring.settled() || s.spring.value <= 0.0))
         });
