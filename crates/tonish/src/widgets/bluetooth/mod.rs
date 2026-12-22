@@ -372,17 +372,22 @@ impl Widget for Bluetooth {
     }
 
     fn show(&self, _now: &Zoned) -> String {
-        match self.bt() {
-            Some(b) if !b.powered() => "off".into(),
-            Some(b) => {
-                let names: Vec<String> = b.connected().map(|d| d.name.clone()).collect();
+        let b = match bluez::bt() {
+            Some(Ok(b)) => b,
+            Some(Err(_)) => return "no BlueZ".into(),
+            None => return "not read yet".into(),
+        };
+        match &b.adapter {
+            None => "no adapter".into(),
+            Some(a) if !a.powered => "off".into(),
+            Some(_) => {
+                let names: Vec<&str> = b.connected().map(|d| d.name.as_str()).collect();
                 if names.is_empty() {
                     "on".into()
                 } else {
-                    names.join(", ")
+                    format!("on: {}", names.join(", "))
                 }
             }
-            None => "no Bluetooth".into(),
         }
     }
 
@@ -577,6 +582,36 @@ mod tests {
         assert_eq!(figures(&b), Some([off.clone(), off]));
         b.adapter = None;
         assert_eq!(figures(&b), None);
+    }
+
+    /// Before BlueZ is first read, as BlueZ has it, and when it can't be
+    /// reached.
+    #[test]
+    fn show_says_whether_it_is_on_and_what_is_connected() {
+        let config = Config::default();
+        let symbols = Symbols::from_config(&config);
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let w = Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit);
+        assert_eq!(w.show(&Zoned::now()), "not read yet");
+        let shows = |bt| {
+            bluez::read_as(bt);
+            w.show(&Zoned::now())
+        };
+        let mut b = bluez::sample();
+        assert_eq!(shows(Ok(b.clone())), "on: Headphones");
+        b.devices[1].connected = true;
+        let two = "on: Headphones, Wireless Controller";
+        assert_eq!(shows(Ok(b.clone())), two);
+        for d in &mut b.devices {
+            d.connected = false;
+        }
+        assert_eq!(shows(Ok(b.clone())), "on");
+        b.adapter.as_mut().unwrap().powered = false;
+        assert_eq!(shows(Ok(b.clone())), "off");
+        b.adapter = None;
+        assert_eq!(shows(Ok(b)), "no adapter");
+        let unknown = "org.freedesktop.DBus.Error.ServiceUnknown";
+        assert_eq!(shows(Err(unknown.into())), "no BlueZ");
     }
 
     /// The band alone, with nothing under it.

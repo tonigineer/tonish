@@ -92,6 +92,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// Bluetooth on the bar: print whether it is on and what is connected, or open, close or toggle its panel
+    Bluetooth {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// The power mode on the bar: print the active mode, open, close or toggle its panel, or switch to the next mode or to one by name, and print it
     Powermode {
         #[arg(value_enum, default_value_t)]
@@ -607,6 +612,7 @@ impl Message {
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
             Message::Battery { action } => format!("battery {}", action.name()),
+            Message::Bluetooth { action } => format!("bluetooth {}", action.name()),
             Message::Powermode { action } => format!("powermode {}", action.name()),
             Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
@@ -779,6 +785,7 @@ mod tests {
             messages.push(Message::Disks { action });
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
+            messages.push(Message::Bluetooth { action });
             messages.push(Message::Launcher { action });
         }
         for &action in NzxtAction::value_variants() {
