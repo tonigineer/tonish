@@ -94,6 +94,11 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 /// Whether the widget is wanted, on a bar or by a card that shows its
 /// panel, as the last follow said.
 static HELD: AtomicBool = AtomicBool::new(false);
+/// Where each monitor tonish set since the shell last asked was before the
+/// first of those sets. The shell keeps no level of a monitor before its
+/// first reading, so without this a set that comes with it, as a message
+/// that starts the thread does, would look like a first reading.
+static SET_FROM: Mutex<Vec<(String, f32)>> = Mutex::new(Vec::new());
 static START: Once = Once::new();
 static JOBS: Mutex<Jobs> = Mutex::new(Jobs {
     names: Vec::new(),
@@ -195,6 +200,11 @@ pub(crate) fn set(name: &str, share: f32) {
         if value == level.current {
             return;
         }
+        let mut from = lock(&SET_FROM);
+        if !from.iter().any(|(n, _)| n == name) {
+            from.push((name.to_owned(), level.share()));
+        }
+        drop(from);
         level.current = value;
         value
     };
@@ -221,6 +231,12 @@ pub(crate) fn step(name: &str, by: f32) -> bool {
 /// The monitors as last read.
 pub(crate) fn monitors() -> Vec<Monitor> {
     lock(&STATE).clone()
+}
+
+/// Where each monitor tonish set since this was last asked was before it
+/// set it, as a share of its most.
+pub(crate) fn set_from() -> Vec<(String, f32)> {
+    std::mem::take(&mut lock(&SET_FROM))
 }
 
 /// Whether the levels changed since this was last asked, which the shell

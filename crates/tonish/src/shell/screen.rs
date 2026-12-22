@@ -78,7 +78,7 @@ impl Screen {
     }
 
     /// The bar: the first panel along an edge, as the frame takes it, and
-    /// the one panel that thins.
+    /// the one panel that hides.
     pub fn bar(&self) -> Option<&Panel> {
         self.panels.iter().find(|p| p.along_edge())
     }
@@ -124,7 +124,7 @@ impl Screen {
 
     /// The room kept for windows along each edge, in tonish's pixels, in
     /// CSS's order (top, right, bottom, left), with the bar at its own
-    /// depth, as it keeps it unless it has thinned to its strip.
+    /// depth, as it keeps it unless it has hidden.
     pub fn room(&self) -> [f32; 4] {
         EDGES.map(|edge| self.kept(edge, true))
     }
@@ -197,6 +197,7 @@ impl Piece<'_> {
                     margin: (p0.y as i32, 0, 0, p0.x as i32),
                     shade: (0, 0, 0, 0),
                     input: false,
+                    through: None,
                     gpu: false,
                 }
             }
@@ -210,6 +211,7 @@ impl Piece<'_> {
                 margin: (0, 0, 0, 0),
                 shade: (0, 0, 0, 0),
                 input: false,
+                through: None,
                 gpu: false,
             },
             // On the top layer, which goes under a fullscreen window by
@@ -233,6 +235,7 @@ impl Piece<'_> {
                     margin: (0, 0, 0, 0),
                     shade: (0, 0, 0, 0),
                     input: false,
+                    through: None,
                     gpu: false,
                 }
             }

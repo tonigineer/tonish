@@ -76,7 +76,7 @@ impl Card {
         !self.closing()
             && !self.passive
             && !self.bare
-            && self.pose().on_button(&self.edge, self.button, at)
+            && self.pose().on_button(&self.edge, self.button(), at)
     }
 
     /// Whether the pointer is over the button, which lights it.

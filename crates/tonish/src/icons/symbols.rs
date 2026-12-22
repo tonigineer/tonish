@@ -30,6 +30,11 @@ use crate::widgets::Pen;
 /// units, which a badge on its corner is sized and placed from.
 pub const INK: f32 = 18.5 / 24.0;
 
+/// The inside of [`Symbol::Battery`]'s body, on its 24-unit grid: its
+/// left, top, right and bottom, clear of the boldest style's line, which
+/// the battery's widget fills from the left to the level.
+pub const BATTERY_INSIDE: [f32; 4] = [5.0, 9.25, 16.5, 14.75];
+
 /// How opaque the Duotone style's fill is, of the icon's colour, which the
 /// bar's Duotone meter fills its outline with too.
 pub const FAINT: f32 = 0.28;
@@ -117,6 +122,10 @@ pub enum Symbol {
     /// set.
     BoltOff,
     LeafOff,
+    /// A battery on its side, empty, which the battery's widget fills to
+    /// its level over [`BATTERY_INSIDE`]; and struck through, for none.
+    Battery,
+    BatteryOff,
     /// An arrow round, to look again.
     Refresh,
     /// An arrow down into a tray, to update.
@@ -199,7 +208,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 103] = [
+    pub const ALL: [Symbol; 105] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -254,6 +263,8 @@ impl Symbol {
         Symbol::GaugeOff,
         Symbol::BoltOff,
         Symbol::LeafOff,
+        Symbol::Battery,
+        Symbol::BatteryOff,
         Symbol::Refresh,
         Symbol::Install,
         Symbol::News,
@@ -523,6 +534,8 @@ impl Symbol {
             Symbol::GaugeOff => struck(gauge()),
             Symbol::BoltOff => struck(bolt()),
             Symbol::LeafOff => struck(leaf()),
+            Symbol::Battery => battery(),
+            Symbol::BatteryOff => struck(battery()),
             Symbol::Refresh => vec![line(
                 "M19.75 12a7.75 7.75 0 1 1-2.27-5.48L20 9M20 4.25V9h-4.75",
             )],
@@ -679,6 +692,17 @@ fn bolt() -> Vec<Part> {
     vec![shape(Outline::Path(
         "M13.25 2.75 4.5 13.75h6.75l-1 7.5 9.25-11.25h-6.75Z",
     ))]
+}
+
+/// The body as a line in every style, so that the solid styles leave its
+/// inside open for the widget's fill, and the terminal at its right end.
+fn battery() -> Vec<Part> {
+    vec![
+        line(
+            "M5.25 7h11a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-11a2.5 2.5 0 0 1-2.5-2.5v-5a2.5 2.5 0 0 1 2.5-2.5Z",
+        ),
+        shape(rect(19.75, 10.0, 1.5, 4.0, 0.75)),
+    ]
 }
 
 fn leaf() -> Vec<Part> {
@@ -1541,8 +1565,37 @@ impl Symbols {
         side: f32,
         color: Rgba,
     ) {
+        self.draw_in(self.set, scene, pen, symbol, center, side, color);
+    }
+
+    /// As [`Symbols::draw`], but tonish's own drawing in the style whatever
+    /// the set, as `Drawing::Own` draws it, for a widget that draws over
+    /// its parts where tonish put them.
+    pub fn draw_own(
+        &self,
+        scene: &mut Scene,
+        pen: &Pen,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
+        self.draw_in(IconSet::Tonish, scene, pen, symbol, center, side, color);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_in(
+        &self,
+        set: IconSet,
+        scene: &mut Scene,
+        pen: &Pen,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
         let icon = Icon {
-            set: self.set,
+            set,
             symbol,
             style: self.style,
         };
@@ -1550,7 +1603,7 @@ impl Symbols {
         DRAWN.with_borrow_mut(|drawn| {
             if let Some(drawn) = drawn {
                 drawn.push(Drawn {
-                    set: self.set,
+                    set,
                     style: self.style,
                     symbol,
                     center,

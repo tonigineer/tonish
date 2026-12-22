@@ -23,7 +23,7 @@ pub enum Message {
     Redraw,
     /// Show or hide the figures in the top left corner: frames a second, CPU, memory and the GPU
     Hud,
-    /// The bar on the focused monitor: print whether it is shown, hidden or revealed, or reveal it, thin it to its strip or toggle between the two
+    /// The bar on the focused monitor: print whether it is shown, hidden or revealed, or reveal it, hide it or toggle between the two
     Bar {
         #[arg(value_enum, default_value_t)]
         action: BarAction,
@@ -86,6 +86,16 @@ pub enum Message {
     Brightness {
         #[arg(value_enum, default_value_t)]
         action: BrightnessAction,
+    },
+    /// The battery on the bar: print its level and the time left or to full, or open, close or toggle its panel
+    Battery {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// Bluetooth on the bar: print whether it is on and what is connected, or open, close or toggle its panel
+    Bluetooth {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
     },
     /// The power mode on the bar: print the active mode, open, close or toggle its panel, or switch to the next mode or to one by name, and print it
     Powermode {
@@ -155,7 +165,7 @@ pub enum BarAction {
     Show,
     /// Bring the bar out: over a maximised window, until hide or toggle or the window is no longer maximised; elsewhere with its room back
     Reveal,
-    /// Thin the bar to its strip, keeping only the strip's room, until reveal or toggle, or until a window is maximised or no longer
+    /// Hide the bar into its edge, keeping no room, until reveal or toggle, or until a window is maximised or no longer
     Hide,
     /// Do whichever of reveal and hide the bar isn't, and print which
     Toggle,
@@ -601,6 +611,8 @@ impl Message {
             Message::Layout => "layout".into(),
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
+            Message::Battery { action } => format!("battery {}", action.name()),
+            Message::Bluetooth { action } => format!("bluetooth {}", action.name()),
             Message::Powermode { action } => format!("powermode {}", action.name()),
             Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
@@ -773,6 +785,7 @@ mod tests {
             messages.push(Message::Disks { action });
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
+            messages.push(Message::Bluetooth { action });
             messages.push(Message::Launcher { action });
         }
         for &action in NzxtAction::value_variants() {

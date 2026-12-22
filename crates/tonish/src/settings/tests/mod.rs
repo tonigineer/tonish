@@ -131,9 +131,14 @@ fn written(scene: &Scene, text: &str, size: f32) -> Option<Vec<[Point; 2]>> {
 }
 
 /// Whether the first box lies inside the second, give or take a text's
-/// [`OVERHANG`](crate::testing::OVERHANG) at its end.
+/// [`OVERHANG`](crate::testing::OVERHANG) at its end, and up to a pixel
+/// across: a text's box is the whole pixels it is set on, which may
+/// lie up to a pixel from where it was laid out. With Noto Sans, the name
+/// GPU sits at 216 to 233 in its box of 215.4986 to 232.4986.
 fn inside([c, d]: [Point; 2], [a, b]: [Point; 2]) -> bool {
-    c.x >= a.x && d.x <= b.x + crate::testing::OVERHANG && c.y >= a.y && d.y <= b.y
+    const SET: f32 = 1.0;
+    let across = c.y >= a.y - SET && d.y <= b.y + SET;
+    c.x >= a.x && d.x <= b.x + crate::testing::OVERHANG && across
 }
 
 /// A press at `at` on the window, which has changed nothing.

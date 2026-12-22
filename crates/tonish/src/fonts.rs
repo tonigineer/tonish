@@ -957,6 +957,29 @@ pub(crate) fn fontconfig_runs() -> bool {
     Command::new("fc-match").arg("--version").output().is_ok()
 }
 
+/// For the tests of what kitty takes: a family fontconfig spaces as
+/// mono, which is the one it stands monospace for where that one is. A
+/// machine's stand-in may carry no spacing, as Noto Sans Mono of
+/// noto-fonts 2026.12.01 doesn't, and kitty then passes it over too.
+/// `None` where fontconfig has no such family, or doesn't run.
+#[cfg(test)]
+pub(crate) fn a_monospaced_family() -> Option<String> {
+    if monospaced("monospace") == Ok(true) {
+        return shows("monospace").ok();
+    }
+    let out = Command::new("fc-list")
+        .args([":spacing=100", "family"])
+        .output()
+        .ok()?;
+    let mut names: Vec<String> = (String::from_utf8_lossy(&out.stdout).lines())
+        .filter_map(|l| l.split(',').next())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort();
+    names.into_iter().find(|n| monospaced(n) == Ok(true))
+}
+
 /// For the tests that load faces: `N` families whose regular faces are
 /// each a file of their own, so that one's face going leaves the others',
 /// or `None` where fontconfig names fewer, or doesn't run.
@@ -1566,20 +1589,25 @@ mod tests {
         assert!(shows("  ").is_err());
     }
 
-    /// As kitty takes them: the family the machine's fontconfig stands
-    /// monospace for is monospaced, by its name too, and the one it stands
-    /// sans-serif for, which a family it has none of falls back on, has no
-    /// spacing.
+    /// As kitty takes them: a family fontconfig spaces as mono is
+    /// monospaced, padded too; monospace is as the family fontconfig
+    /// stands it for; and the one it stands sans-serif for, which a family
+    /// it has none of falls back on, has no spacing.
     #[test]
-    fn monospace_is_monospaced_and_sans_serif_is_not() {
+    fn a_family_spaced_as_mono_is_monospaced_and_sans_serif_is_not() {
         if !fontconfig_runs() {
             return;
         }
-        let (mono, sans) = (shows("monospace").unwrap(), shows("sans-serif").unwrap());
+        let Some(mono) = a_monospaced_family() else {
+            return;
+        };
         let padded = format!(" {mono} ");
-        for family in ["monospace", &mono, &padded] {
+        for family in [&mono, &padded] {
             assert_eq!(monospaced(family), Ok(true), "{family}");
         }
+        let stand_in = shows("monospace").unwrap();
+        assert_eq!(monospaced("monospace"), monospaced(&stand_in), "{stand_in}");
+        let sans = shows("sans-serif").unwrap();
         for family in ["sans-serif", &sans, "serif", "No Such Family Anywhere"] {
             assert_eq!(monospaced(family), Ok(false), "{family}");
         }

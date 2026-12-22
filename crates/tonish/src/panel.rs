@@ -13,6 +13,7 @@ use crate::frame::Frame;
 use crate::hang::{self, Edges};
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
+use crate::widgets::sheet::clip;
 use crate::widgets::stats::Meters;
 use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget};
 
@@ -28,22 +29,22 @@ const CAPSULE_EDGE: f32 = 2.0;
 /// Logical pixels along the panel between two components.
 pub const GAP: f32 = 4.0;
 
-/// How thick the bar's strip is inside its line, in tonish's pixels: room
-/// for the workspaces' dots, and an edge the pointer finds at the
-/// monitor's edge, which takes little from a window.
-pub const STRIP: f32 = 6.0;
+/// How deep the surface a hidden bar leaves at the monitor's edge is, in
+/// tonish's pixels: an edge that shows nothing and that a pointer pushed to
+/// the monitor's edge finds, as the sound's edge is, too thin to take a
+/// click meant for a window.
+pub const EDGE: f32 = 2.0;
 
-/// How far the bar has thinned to its strip, which `Shell::thin` writes
-/// from what the bar's hiding asks. Its default is the bar as the layout
-/// makes it.
+/// How far the bar has hidden, which `Shell::thin` writes from what the
+/// bar's hiding asks. Its default is the bar as the layout makes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Thinning {
-    /// It keeps only the strip's room for windows.
+    /// It keeps only the hidden bar's room for windows.
     pub room: bool,
-    /// Its surface is only as deep as the strip.
+    /// Its surface is only the hidden bar's edge.
     pub surface: bool,
-    /// How far it is drawn toward the strip, from 0, its own thickness, to
-    /// 1, the strip's, on a surface of either depth.
+    /// How far it is drawn toward hidden, from 0, its own thickness, to 1,
+    /// the hidden depth, on a surface of either depth.
     pub drawn: f32,
 }
 
@@ -75,9 +76,9 @@ pub struct Panel {
     /// The frame it sits inside, which draws its body and keeps its room,
     /// so that the two curve into each other.
     pub frame: Option<Frame>,
-    /// Only the bar's ever thins. The room it keeps changes apart from its
-    /// surface, so that a peek over a window, which keeps the strip's room,
-    /// lays no window out again.
+    /// Only the bar's ever hides. The room it keeps changes apart from its
+    /// surface, so that a peek over a window, which keeps the hidden bar's
+    /// room, lays no window out again.
     pub thinning: Thinning,
 }
 
@@ -161,6 +162,7 @@ pub enum Component {
     Updates(crate::widgets::updates::Updater),
     Notifications(crate::widgets::notifications::Bell),
     Power(crate::widgets::power::Power),
+    Battery(crate::widgets::battery::Battery),
     PowerMode(crate::widgets::powermode::PowerMode),
     Nzxt(crate::widgets::nzxt::Nzxt),
     Gamemode(crate::widgets::gamemode::Gamemode),
@@ -283,6 +285,7 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "updates" => config.updates.capsule,
         "notifications" => config.notifications.capsule,
         "power" => config.power.capsule,
+        "battery" => config.battery.capsule,
         "powermode" => config.powermode.capsule,
         "nzxt" => config.nzxt.capsule,
         "gamemode" => config.gamemode.capsule,
@@ -339,6 +342,13 @@ fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> 
             size,
             fit,
             crate::widgets::power::least_height(config, fonts),
+        ))),
+        "battery" => Some(Component::Battery(crate::widgets::battery::Battery::new(
+            &config.battery,
+            symbols,
+            size,
+            fit,
+            fonts,
         ))),
         "powermode" => Some(Component::PowerMode(
             crate::widgets::powermode::PowerMode::new(symbols, size, fit),
@@ -531,22 +541,22 @@ impl Panel {
         }
     }
 
-    /// Across, its surface's depth: its own, or the strip's while its
-    /// surface is thinned. Cards, the notifications' column and the frame
-    /// hang from where it ends.
+    /// Across, its surface's depth: its own, or the hidden bar's edge while
+    /// its surface is the edge's. Cards, the notifications' column and the
+    /// frame hang from where it ends.
     pub fn depth(&self) -> f32 {
         if self.thinning.surface {
-            self.strip_depth()
+            self.edge_depth()
         } else {
             self.own_depth()
         }
     }
 
-    /// Across, the room it keeps for windows: its own depth, or the
-    /// strip's while it keeps only that.
+    /// Across, the room it keeps for windows: its own depth, or the hidden
+    /// depth while it keeps only that.
     pub fn room_depth(&self) -> f32 {
         if self.thinning.room {
-            self.strip_depth()
+            self.hidden_depth()
         } else {
             self.own_depth()
         }
@@ -561,42 +571,67 @@ impl Panel {
         (self.thickness + self.edges.border + self.back_line()).floor()
     }
 
-    /// Across, its strip's [`STRIP`] and its line, on whole pixels as
-    /// [`Panel::own_depth`] is. Against a frame, at least the frame's edge,
-    /// which a thinner strip would leave a step in; never deeper than the
-    /// panel itself.
-    pub fn strip_depth(&self) -> f32 {
+    /// Across, how deep it is drawn once hidden, on whole pixels as
+    /// [`Panel::own_depth`] is: nothing, or against a frame without a gap,
+    /// the frame's edge, which is its body there and which anything less
+    /// would leave a step in; never deeper than the panel itself.
+    pub fn hidden_depth(&self) -> f32 {
         let frame = (self.frame)
             .filter(|_| self.gap == 0.0)
             .map_or(0.0, |f| f.inner_edge());
-        let strip = (STRIP + self.edges.border + self.back_line()).max(frame);
-        strip.floor().min(self.own_depth())
+        frame.floor().min(self.own_depth())
+    }
+
+    /// Across, its surface's depth once hidden: the hidden depth, and at
+    /// least [`EDGE`], which brings it back.
+    fn edge_depth(&self) -> f32 {
+        self.hidden_depth().max(EDGE).min(self.own_depth())
+    }
+
+    /// Hidden all the way into its edge, with no frame to keep its body: its
+    /// surface lies on the monitor's edge whatever its gap, where a pointer
+    /// pushed against the edge finds it rather than a line some pixels in.
+    fn gone(&self) -> bool {
+        self.thinning.surface && self.frame.is_none()
+    }
+
+    /// How far its surface lies from its edge: past its gap and the frame,
+    /// or not at all once it has gone.
+    fn off_edge(&self) -> f32 {
+        if self.gone() {
+            0.0
+        } else {
+            self.inset() + self.gap
+        }
     }
 
     /// Across, how deep it is drawn now, its line included, on its way
-    /// between its own depth and the strip's.
+    /// between its own depth and the hidden one.
     fn drawn_depth(&self) -> f32 {
         let own = self.own_depth();
-        own + (self.strip_depth() - own) * self.thinning.drawn
+        own + (self.hidden_depth() - own) * self.thinning.drawn
     }
 
     /// Its thickness inside its line as it is drawn now: thinner by as much
-    /// as it is drawn less deep.
+    /// as it is drawn less deep, and none once only its line is left, which
+    /// folds away last.
     fn drawn_thickness(&self) -> f32 {
-        self.thickness - (self.own_depth() - self.drawn_depth())
+        (self.thickness - (self.own_depth() - self.drawn_depth())).max(0.0)
     }
 
-    /// What it draws of its components: every one, but drawn all the way
-    /// to its strip, the workspaces alone, as dots.
+    /// What it draws of its components: every one, and none once hidden.
     pub fn shown_components(&self) -> impl Iterator<Item = &Component> {
-        let thinned = self.thinning.drawn >= 1.0;
-        (self.components.iter()).filter(move |c| !thinned || matches!(c, Component::Workspaces(_)))
+        let hidden = self.thinning.drawn >= 1.0;
+        (self.components.iter()).filter(move |_| !hidden)
     }
 
     /// Whether `at` on its surface is on it as it is drawn now: while it
-    /// thins or grows, its surface reaches past it, and takes the pointer
-    /// there all the same.
+    /// hides or grows, its surface reaches past it, and takes the pointer
+    /// there all the same. Hidden, the whole edge it leaves is.
     pub fn on_drawn(&self, at: (f32, f32)) -> bool {
+        if self.thinning.surface {
+            return true;
+        }
         let across = self.orientation.across(at);
         match self.side() {
             Side::Below | Side::Right => across < self.drawn_depth(),
@@ -605,15 +640,15 @@ impl Panel {
     }
 
     /// The depth of its surface `size` large, which it is drawn on: the
-    /// strip's where the surface is nearer that than its own. The first
-    /// frame after [`Thinning::surface`] has changed comes at the size from
-    /// before, until the compositor has the surface's new one, and a frame
-    /// drawn for the size the panel asks for would show the whole bar for
-    /// it, or the strip at the wrong end.
+    /// hidden edge's where the surface is nearer that than its own. The
+    /// first frame after [`Thinning::surface`] has changed comes at the
+    /// size from before, until the compositor has the surface's new one,
+    /// and a frame drawn for the size the panel asks for would show the
+    /// whole bar for it.
     fn surface_depth(&self, size: (f32, f32)) -> f32 {
-        let (own, strip) = (self.own_depth(), self.strip_depth());
-        if self.orientation.across(size) < (own + strip) / 2.0 {
-            strip
+        let (own, edge) = (self.own_depth(), self.edge_depth());
+        if self.orientation.across(size) < (own + edge) / 2.0 {
+            edge
         } else {
             own
         }
@@ -756,7 +791,7 @@ impl Panel {
         let centre = |total: i32, length: i32| ((total - length) / 2) as f32;
         let (x, y) = (centre(sw, w), centre(sh, h));
         // On whole pixels, as `surface` gives the margin.
-        let g = (self.inset() + self.gap).floor();
+        let g = self.off_edge().floor();
         match self.anchor {
             Anchor::Top => (x, g),
             Anchor::Bottom => (x, (sh - h) as f32 - g),
@@ -802,7 +837,7 @@ impl Panel {
             (None, true) => self.room_depth() as i32,
             (None, false) => 0,
         };
-        let g = (self.gap + self.inset()) as i32;
+        let g = self.off_edge() as i32;
         let ends = if self.spans() { self.inset() as i32 } else { 0 };
         let (x, y) = self.origin(screen);
         let (x, y) = if placed {
@@ -826,6 +861,7 @@ impl Panel {
             margin,
             shade: self.shade(anchor, margin),
             input: true,
+            through: None,
             // Inside a frame, its body is part of the frame's shape, which
             // the CPU draws.
             gpu: self.frame.is_none(),
@@ -846,18 +882,35 @@ impl Panel {
 
     pub fn draw(&self, scene: &mut Scene, size: (f32, f32), pen: &mut Pen) {
         let t = pen.theme;
-        if self.frame.is_none() {
+        // Hidden, it leaves only an edge that shows nothing, shadow and all.
+        if self.frame.is_none() && self.drawn_depth() > 0.0 {
             // Spanning, its ends lie on the monitor's sides, and touching its
             // edge, its back on that edge: its line runs past them, where the
             // surface cuts it off.
             let (side, hangs) = (self.side(), self.hangs());
-            let whole = hang::grown(self.fill(size), side, hangs, self.edges.border);
+            let away = match side {
+                Side::Below => Point::new(0.0, 1.0),
+                Side::Above => Point::new(0.0, -1.0),
+                Side::Right => Point::new(1.0, 0.0),
+                Side::Left => Point::new(-1.0, 0.0),
+            };
+            // Once only its line is left, the line folds into the edge
+            // too, rather than stay a border's width deep around a fill of
+            // none until the bar has gone.
+            let past = (self.own_depth() - self.drawn_depth() - self.thickness).max(0.0);
+            let whole = hang::grown(self.fill(size), side, hangs, self.edges.border)
+                .map(|p| Point::new(p.x - away.x * past, p.y - away.y * past));
             // Fitted to how thick it is drawn, as `layout` fits them to its
-            // thickness: on the strip, a shorter bar's concave corners
-            // would hang past it, and round corners overlap.
+            // thickness: as it folds, a shorter bar's concave corners would
+            // hang past it, and round corners overlap.
             let edges = (self.edges).fit(self.drawn_thickness(), side).outside();
-            if self.shadow.casts() {
-                hang::shadow(scene, whole, side, hangs, edges, 0.0, &self.shadow);
+            // Its last pixels fade their shadow with them: at full strength
+            // under a body less than a pixel deep, the shadow alone would
+            // show as a thin bar along the edge.
+            let reach = self.shadow.reach(away).max(1) as f32;
+            let shadow = self.shadow.faded(self.drawn_depth() / reach);
+            if shadow.casts() {
+                hang::shadow(scene, whole, side, hangs, edges, 0.0, &shadow);
             }
             hang::draw(
                 scene,
@@ -870,44 +923,15 @@ impl Panel {
                 self.edges.line_color(t),
             );
         }
-        // The widgets fade out early as it thins, and in late as it grows,
-        // once there is room for them, and the workspaces' dots the other
-        // way round, as the sketch the user chose has them.
-        let thinned = self.thinning.drawn;
-        let shown = smoothstep(0.45, 1.0, 1.0 - thinned);
+        // The widgets fade out early as it hides, and in late as it grows,
+        // once there is room for them.
+        let shown = smoothstep(0.45, 1.0, 1.0 - self.thinning.drawn);
         if shown > 0.0 {
             let from = scene.shapes.len();
             self.draw_contents(scene, size, Point::new(0.0, 0.0), pen);
             if shown < 1.0 {
                 scene.fade(from, shown);
             }
-        }
-        let dots = 1.0 - smoothstep(0.0, 0.45, 1.0 - thinned);
-        if dots > 0.0 {
-            self.draw_strip(scene, size, dots, pen);
-        }
-    }
-
-    /// What the strip shows, on a surface `size` large, at `fade`: the
-    /// workspaces' dots, where the workspaces are on the bar, in the middle
-    /// of the strip across.
-    fn draw_strip(&self, scene: &mut Scene, size: (f32, f32), fade: f32, pen: &mut Pen) {
-        let strip = self.thickness - (self.own_depth() - self.strip_depth());
-        let across = match self.side() {
-            Side::Below | Side::Right => self.fill_start(size) + strip / 2.0,
-            Side::Above | Side::Left => {
-                self.edges.border + (self.surface_depth(size) - self.strip_depth()) + strip / 2.0
-            }
-        };
-        for (k, c) in self.components.iter().enumerate() {
-            let Component::Workspaces(w) = c else {
-                continue;
-            };
-            let along = self.orientation.along(self.middle(k, size));
-            let (x, y) = self.orientation.size(along, across);
-            self.as_own(k, pen, |pen| {
-                w.draw_strip(scene, Point::new(x, y), fade, pen);
-            });
         }
     }
 
@@ -919,6 +943,12 @@ impl Panel {
         // late in its closing, so that the field's edge never runs into a
         // widget at its full strength.
         let shown = field.map_or(1.0, |f| 1.0 - smoothstep(0.05, 0.45, f.opened));
+        // Resting while the body folds round them, they would show past it.
+        let outer = (self.folds_round() && self.thinning.drawn > 0.0).then(|| {
+            let [p0, p1] = self.fill(size);
+            let at = |p: Point| Point::new(origin.x + p.x, origin.y + p.y);
+            clip(scene, [at(p0), at(p1)], [0.0; 4])
+        });
         // The field last, so that it lies over what it covers.
         let order = (0..self.components.len())
             .filter(|&k| field.is_none_or(|f| f.k != k))
@@ -948,6 +978,9 @@ impl Panel {
                     }
                 }
             });
+        }
+        if let Some(outer) = outer {
+            scene.set_window(outer);
         }
     }
 
@@ -1109,14 +1142,38 @@ impl Panel {
                 length / 2.0 - all / 2.0 + taken(0..k) + half
             }
         };
-        // Riding with its inner edge as it thins, which its back stays
-        // behind on the sides where the fill starts at the back.
+        // Against its edge, it rides with its inner edge as it hides, which
+        // its back stays behind on the sides where the fill starts at the
+        // back, as if it slid out from behind the monitor's edge. Off it,
+        // where the body folds into its own back, it stays where it rests,
+        // and the body grows round it: riding there, it would slide across
+        // the body with the popout's bounce.
         let ride = match self.side() {
+            _ if self.folds_round() => 0.0,
             Side::Below | Side::Right => self.thickness - self.drawn_thickness(),
             Side::Above | Side::Left => 0.0,
         };
         self.orientation
-            .size(along, self.fill_start(size) + self.thickness / 2.0 - ride)
+            .size(along, self.rest_start(size) + self.thickness / 2.0 - ride)
+    }
+
+    /// Off its edge, its body folds into its own back as it hides, round
+    /// components that stay where they rest, rather than into the
+    /// monitor's edge with them.
+    fn folds_round(&self) -> bool {
+        !self.touches()
+    }
+
+    /// Where its fill starts across its surface, `size` large, as
+    /// [`Panel::fill_start`] gives it, but where it rests off its edge
+    /// however thin it is drawn.
+    fn rest_start(&self, size: (f32, f32)) -> f32 {
+        match self.side() {
+            Side::Above | Side::Left if self.folds_round() => {
+                self.edges.border + (self.surface_depth(size) - self.own_depth())
+            }
+            _ => self.fill_start(size),
+        }
     }
 
     /// The part component `k` is in: one without one, as in a panel made by
@@ -1175,6 +1232,7 @@ impl Component {
             Component::Updates(u) => u.across(),
             Component::Notifications(b) => b.across(),
             Component::Power(p) => p.across(),
+            Component::Battery(b) => b.across(),
             Component::PowerMode(p) => p.across(),
             Component::Nzxt(n) => n.across(),
             Component::Gamemode(g) => g.across(),
@@ -1200,6 +1258,7 @@ impl Component {
             Component::Updates(u) => u.length(),
             Component::Notifications(b) => b.length(),
             Component::Power(p) => p.length(),
+            Component::Battery(b) => b.length(),
             Component::PowerMode(p) => p.length(),
             Component::Nzxt(n) => n.length(),
             Component::Gamemode(g) => g.length(),
@@ -1226,6 +1285,7 @@ impl Component {
             Component::Updates(u) => Some(u),
             Component::Notifications(b) => Some(b),
             Component::Power(p) => Some(p),
+            Component::Battery(b) => Some(b),
             Component::PowerMode(p) => Some(p),
             Component::Nzxt(n) => Some(n),
             Component::Gamemode(g) => Some(g),
@@ -1254,6 +1314,7 @@ impl Component {
             Component::Updates(u) => u.draw(scene, center, pen),
             Component::Notifications(b) => b.draw(scene, center, pen),
             Component::Power(p) => p.draw(scene, center, pen),
+            Component::Battery(b) => b.draw(scene, center, pen),
             Component::PowerMode(p) => p.draw(scene, center, pen),
             Component::Nzxt(n) => n.draw(scene, center, pen),
             Component::Gamemode(g) => g.draw(scene, center, pen),

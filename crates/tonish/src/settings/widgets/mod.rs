@@ -3,6 +3,7 @@
 //! widget from where its settings are. The Bar area's editor, which holds
 //! every widget at once, is `arrange/`.
 
+pub(super) mod battery;
 pub(super) mod bluetooth;
 pub(super) mod brightness;
 pub(super) mod clock;

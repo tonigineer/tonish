@@ -118,9 +118,9 @@ fn accent() -> Rgba {
 
 // ── The indicator's ──────────────────────────────────────────────────────────
 
-/// At rest, the speakers and the microphone, each by its icon, hang from
-/// the preview's edge, at the made-up levels rather than the sound as it
-/// is, here the output muted.
+/// At rest, the speakers, the microphone and the sun, each by its icon,
+/// hang from the preview's edge, at the made-up levels rather than the
+/// sound as it is, here the output muted.
 #[test]
 fn the_indicator_s_preview_draws_the_box_from_the_example_levels() {
     sound::stand_in((0.1, true), (0.3, true));
@@ -129,7 +129,7 @@ fn the_indicator_s_preview_draws_the_box_from_the_example_levels() {
     let (_, icons, _) = rested(&mut s, FLOATING, &config, Instant::now());
     let symbols: Vec<_> = icons_in(&s, &p, &icons).iter().map(|(s, _)| *s).collect();
     assert!(
-        matches!(symbols[..], [Symbol::Speaker(_), Symbol::Mic]),
+        matches!(symbols[..], [Symbol::Speaker(_), Symbol::Mic, Symbol::Sun]),
         "{symbols:?}"
     );
     let [_, b] = area_of(&s, &p);
@@ -250,7 +250,7 @@ fn the_indicator_s_preview_is_as_wide_as_the_box_and_its_room() {
         let (mut s, p) = preview_shown(FLOATING, INDICATOR, &config);
         drawn_at(&mut s, FLOATING, &config, Instant::now());
         let look = indicator::Look::new(&config);
-        let (across, _) = with_pen(|pen| look.measure(pen.fonts));
+        let (across, _) = with_pen(|pen| look.measure(pen.fonts, look.kinds(true, true).len()));
         let [a, b] = area_of(&s, &p);
         assert_eq!(a.x, p.group[0].x + p.m.inset(), "{scale} {frame}");
         let wide = frame + across + 160.0;

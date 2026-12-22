@@ -1,6 +1,7 @@
 //! The Sound area: the sound widget's part, the indicator's two, which are
 //! no widget's: the box of levels that comes out of the right edge as the
-//! volume changes, and the line it becomes over a fullscreen window; and
+//! volume or the brightness changes, and the line it becomes over a
+//! fullscreen window; and
 //! the video's, which plays sound as much as pictures.
 
 use super::*;
@@ -55,7 +56,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         // nothing.
                         Row {
                             path: "sound.indicator",
-                            about: "Shows the levels at the right edge when the volume changes.",
+                            about: "Shows the levels at the right edge when one changes.",
                             when: None,
                             set: |c, v| c.sound.indicator = *v == Value::Bool(true),
                             label: "Indicator",
@@ -70,6 +71,15 @@ pub(in crate::settings) const AREA: Area = Area {
                             label: "Right Edge",
                             control: Control::Toggle,
                             get: |c| Value::Bool(c.sound.edge),
+                        },
+                        Row {
+                            path: "sound.edge_delay",
+                            about: "How long the pointer rests on the edge first.",
+                            when: Some(|c| c.sound.indicator && c.sound.edge),
+                            set: |c, v| c.sound.edge_delay = v.number(),
+                            label: "Edge Delay",
+                            control: slider(0.05, 2.0, 0.05, "s"),
+                            get: |c| Value::Number(c.sound.edge_delay),
                         },
                         Row {
                             path: "sound.indicator_duration",
@@ -106,7 +116,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                         Row {
                             path: "sound.indicator_scale",
-                            about: "",
+                            about: "Of all of it, its padding too.",
                             when: Some(|c| c.sound.indicator),
                             set: |c, v| c.sound.indicator_scale = v.number(),
                             label: "Size",
@@ -156,6 +166,18 @@ pub(in crate::settings) const AREA: Area = Area {
                             get: |c| Value::Text(config::paint_text(c.sound.input_color)),
                         },
                         Row {
+                            path: "sound.brightness_color",
+                            about: "",
+                            when: Some(|c| c.sound.indicator),
+                            set: |c, v| {
+                                c.sound.brightness_color = config::parse_paint(v.text())
+                                    .unwrap_or(c.sound.brightness_color)
+                            },
+                            label: "Brightness",
+                            control: Control::Paint("good"),
+                            get: |c| Value::Text(config::paint_text(c.sound.brightness_color)),
+                        },
+                        Row {
                             path: "sound.amplified_color",
                             about: "",
                             when: Some(|c| c.sound.indicator),
@@ -166,6 +188,38 @@ pub(in crate::settings) const AREA: Area = Area {
                             label: "Past 100 %",
                             control: Control::Paint("alert"),
                             get: |c| Value::Text(config::paint_text(c.sound.amplified_color)),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Shows",
+                    rows: &[
+                        Row {
+                            path: "sound.indicator_output",
+                            about: "The output's volume.",
+                            when: None,
+                            set: |c, v| c.sound.indicator_output = *v == Value::Bool(true),
+                            label: "Output",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.sound.indicator_output),
+                        },
+                        Row {
+                            path: "sound.indicator_input",
+                            about: "The input's volume.",
+                            when: None,
+                            set: |c, v| c.sound.indicator_input = *v == Value::Bool(true),
+                            label: "Input",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.sound.indicator_input),
+                        },
+                        Row {
+                            path: "sound.indicator_brightness",
+                            about: "The monitor's, where tonish can set it.",
+                            when: None,
+                            set: |c, v| c.sound.indicator_brightness = *v == Value::Bool(true),
+                            label: "Brightness",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.sound.indicator_brightness),
                         },
                     ],
                 },
@@ -292,6 +346,18 @@ pub(in crate::settings) const AREA: Area = Area {
                             label: "Input",
                             control: Control::Paint("second"),
                             get: |c| Value::Text(config::paint_text(c.sound.line_input_color)),
+                        },
+                        Row {
+                            path: "sound.line_brightness_color",
+                            about: "",
+                            when: Some(line_shows),
+                            set: |c, v| {
+                                c.sound.line_brightness_color = config::parse_paint(v.text())
+                                    .unwrap_or(c.sound.line_brightness_color)
+                            },
+                            label: "Brightness",
+                            control: Control::Paint("good"),
+                            get: |c| Value::Text(config::paint_text(c.sound.line_brightness_color)),
                         },
                         Row {
                             path: "sound.line_amplified_color",

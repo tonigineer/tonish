@@ -270,17 +270,21 @@ mod tests {
     }
 
     /// After the colours, with bold and italic following it, as kitty.conf
-    /// may name faces of another family for them, for monospace and the
-    /// family the machine's fontconfig stands it for. A change of the
-    /// family alone writes the file again.
+    /// may name faces of another family for them, for a family fontconfig
+    /// spaces as mono, and for monospace where it stands for such a family.
+    /// A change of the family alone writes the file again.
     #[test]
     fn kitty_takes_tonish_s_font_where_it_is_monospaced() {
         if !fonts::fontconfig_runs() {
             return;
         }
-        let mono = fonts::shows("monospace").unwrap();
+        let Some(mono) = fonts::a_monospaced_family() else {
+            return;
+        };
+        let generic = fonts::monospaced("monospace") == Ok(true);
+        let families = [generic.then_some("monospace"), Some(mono.as_str())];
         let home = home("kitty-font", Some(""));
-        for family in ["monospace", mono.as_str()] {
+        for family in families.into_iter().flatten() {
             assert!(put_in_font(&home, &[], family).0, "{family}");
             let want = [
                 format!("font_family {family}"),

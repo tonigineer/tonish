@@ -34,6 +34,8 @@ use crate::widgets::sound::indicator::{self, Form, LineLook, Look, Showing};
 const FROM: f32 = 0.4;
 const TO: f32 = 0.65;
 const INPUT: f32 = 0.8;
+/// The brightness the preview shows, where the settings switch it on.
+const BRIGHTNESS: f32 = 0.75;
 
 /// Over and under the indicator's box in the middle of its stretch of edge,
 /// enough for its place to show; the least room at either end of the
@@ -145,7 +147,10 @@ impl Previews {
     /// font. The test notification is laid out again only as what it is
     /// laid out for changes, rather than at every frame of the window.
     pub(super) fn measure(&mut self, config: &Config, fonts: &mut Fonts) {
-        self.columns = Look::new(config).measure(fonts);
+        // The example levels are all there, so it holds every level the
+        // settings switch on.
+        let look = Look::new(config);
+        self.columns = look.measure(fonts, look.kinds(true, true).len());
         self.frame = config.frame.width.max(0.0);
         let key = NoteKey::new(config);
         if self.section.as_ref().is_none_or(|(k, _)| *k != key) {
@@ -247,7 +252,8 @@ impl Settings {
         };
         let slot = &mut self.previews.replays[which as usize];
         if slot.as_ref().is_none_or(|r| r.key != key) {
-            let [from, to] = [FROM, TO].map(|output| indicator::example_levels(output, INPUT));
+            let [from, to] =
+                [FROM, TO].map(|output| indicator::example_levels(output, INPUT, BRIGHTNESS));
             // The line's springs count in pixels along it, as on a monitor
             // as wide as the picture.
             let width = b.x - a.x - 2.0 * BEZEL;

@@ -25,6 +25,19 @@ fn a_panel_closes_once_the_pointer_has_been_away_from_it_and_its_bar() {
     assert!(closing(&shell));
 }
 
+/// A message nearly always comes from a key binding, where the pointer
+/// is wherever it was.
+#[test]
+fn a_panel_opened_by_a_message_stays_while_the_pointer_is_away() {
+    let mut shell = shell_on_dp1(&clock_and("panel = { close_after = 0.1 }"));
+    assert_eq!(shell.message("clock open").text, "ok");
+    play(&mut shell, 1.0);
+    shell.moved(POPUP, (960.0, 900.0));
+    assert!(shell.wake().is_none());
+    past_100_ms(&mut shell);
+    assert!(!closing(&shell));
+}
+
 /// As sway sends it, on the bar's own surface.
 #[test]
 fn a_panel_stays_while_the_pointer_rests_on_its_bar() {

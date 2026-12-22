@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use engine::{Anchor, Layer};
 use jiff::Zoned;
+use renderer::{Point, Rgba};
 
 use super::*;
 use crate::shell::hover::HOVER;
@@ -273,6 +274,285 @@ fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
         let alone = fill_alone(&shown, rows, 2.0 * scale, fill);
         assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
     }
+}
+
+// ── As the bar's island ──────────────────────────────────────────────────────
+
+/// The bell alone in the middle of a bar 300 long, shorter than the column
+/// at its shipped width of 380, which the bar becomes.
+const SHORT: &str = r#"return { widgets = { left = {}, center = { "notifications" }, right = {} },
+    bar = { length = 300 } }"#;
+
+/// The column's frame on DP-1 at `time`, where it is listed, shown and
+/// told to the shell as shown: the colour it shows at `at` on the monitor.
+fn column_frame(shell: &mut Shell, time: Instant, at: (f32, f32)) -> Option<[u8; 4]> {
+    let (scene, spec) = column_drawn(shell, DP1, time)?;
+    let size = (spec.size.0 as f32, spec.size.1 as f32);
+    let p = renderer::snapshot::Picture::paint(size, 1.0, &scene.shapes);
+    let (x, y) = (at.0 - spec.margin.3 as f32, at.1 - spec.margin.0 as f32);
+    let inside = (0.0..size.0).contains(&x) && (0.0..size.1).contains(&y);
+    Some(if inside {
+        crate::testing::at(&p.px, p.w as usize, (x as usize, y as usize))
+    } else {
+        [0; 4]
+    })
+}
+
+/// Whether `px` is the opaque colour `c`.
+fn is(px: [u8; 4], c: Rgba) -> bool {
+    px == [c.r, c.g, c.b, 255]
+}
+
+/// DP-1's bar on the monitor, as its surface lies.
+fn bar_box(shell: &mut Shell) -> [Point; 2] {
+    let surface = panel_surface(shell);
+    let m = &shell.monitors[&DP1];
+    m.panel(surface).unwrap().rect(m.size())
+}
+
+/// From the monitor's top, over the whole bar, and out past the bar's ends
+/// to the column's sides in the bar's colour.
+#[test]
+fn on_a_short_bar_a_notification_takes_the_bar_s_place() {
+    let mut shell = serving(SHORT);
+    let [b0, b1] = bar_box(&mut shell);
+    assert!(b1.x - b0.x < 380.0, "{b0:?} to {b1:?}");
+    sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.5);
+    let hang = shell.column_hang(DP1).unwrap();
+    assert!(hang.island(column(&mut shell).look()).is_some());
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    assert!(s.margin.0 <= 0, "{:?}", s.margin);
+    let (x0, x1) = (s.margin.3 as f32, (s.margin.3 + s.size.0 as i32) as f32);
+    assert!(x0 <= b0.x && b1.x <= x1, "{x0} to {x1}");
+    let fill = shell.theme.surface;
+    let middle = (b1.y - b0.y) / 2.0;
+    for x in [b0.x - 20.0, (b0.x + b1.x) / 2.0, b1.x + 20.0] {
+        let px = column_frame(&mut shell, Instant::now(), (x, middle)).unwrap();
+        assert!(is(px, fill), "{x}: {px:?}");
+    }
+}
+
+/// The column's first frame draws the bar's body over them, and once it
+/// has shown, the bar's own surface draws nothing, its widgets included.
+#[test]
+fn the_bar_s_widgets_are_gone_from_the_column_s_first_frame_as_its_island() {
+    let mut shell = serving(SHORT);
+    let bar = panel_on(&mut shell);
+    let [b0, b1] = bar_box(&mut shell);
+    let bell = ((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+    sent(&mut shell, note("Hi"));
+    // Until the column has shown, the bar draws itself.
+    assert!(!paint(&mut shell, bar).shapes.is_empty());
+    let px = column_frame(&mut shell, Instant::now(), bell).unwrap();
+    assert!(is(px, shell.theme.surface), "over the bell: {px:?}");
+    assert!(redraws(&mut shell, bar));
+    assert!(paint(&mut shell, bar).shapes.is_empty());
+}
+
+/// Shrunk back to its own length, the bar draws itself again, and the
+/// column goes once that frame has shown.
+#[test]
+fn the_bar_comes_back_once_the_last_notification_has_closed() {
+    let mut shell = serving(SHORT);
+    let bar = panel_on(&mut shell);
+    sent(&mut shell, note("Hi"));
+    column_frame(&mut shell, Instant::now(), (0.0, 0.0));
+    play_column(&mut shell, DP1, 1.0);
+    assert!(paint(&mut shell, bar).shapes.is_empty());
+    column(&mut shell).age(Duration::from_secs(5));
+    shell.to_redraw();
+    assert!(column(&mut shell).ids().is_empty());
+    play_column(&mut shell, DP1, 1.5);
+    assert!(shell.column.is_some(), "it waits for the bar");
+    assert!(redraws(&mut shell, bar));
+    assert!(!paint(&mut shell, bar).shapes.is_empty());
+    shell.drew(bar, FRAME);
+    play_column(&mut shell, DP1, 0.1);
+    assert!(shell.column.is_none());
+    assert_eq!(spec(&mut shell, DP1, "notifications"), None);
+}
+
+/// On [`SHORT`], a notification out on the bar's island and at rest a
+/// second after the start, and then past its time: its section folds from
+/// the next frame, whose time is the second instant.
+fn expired() -> (Shell, Instant) {
+    let mut shell = serving(SHORT);
+    sent(&mut shell, note("Hi"));
+    let start = Instant::now();
+    for i in 0..60 {
+        column_drawn(
+            &mut shell,
+            DP1,
+            start + Duration::from_secs_f32(i as f32 / 60.0),
+        );
+    }
+    column(&mut shell).age(Duration::from_secs(5));
+    shell.to_redraw();
+    (shell, start + Duration::from_secs(1))
+}
+
+/// The fold of the last section and how far the bar has grown into the
+/// column, at each frame, from the expiry until the column goes.
+fn drawing_back() -> Vec<(Option<f32>, (f32, f32))> {
+    let (mut shell, from) = expired();
+    let mut seen = Vec::new();
+    let gone = column_frames(&mut shell, from, 120, |shell, _, _| {
+        if let Some(c) = &shell.column {
+            seen.push((c.going_out(), c.grown_into()));
+        }
+    });
+    assert!(gone, "{seen:?}");
+    seen
+}
+
+/// It takes over from the section's fold in the fold's last quarter, while
+/// the section still moves, rather than once the section has gone.
+#[test]
+fn the_island_draws_back_as_soon_as_the_last_section_has_folded() {
+    let seen = drawing_back();
+    let first = seen
+        .iter()
+        .position(|s| s.1.1 == 0.0)
+        .expect("it draws back");
+    assert!(
+        matches!(seen[first].0, Some(out) if out > 0.0 && out <= 0.25),
+        "{first}: {seen:?}"
+    );
+    assert!(
+        seen[..first]
+            .iter()
+            .all(|s| s.0.is_some_and(|out| out > 0.25)),
+        "{seen:?}"
+    );
+}
+
+/// On the fold's motion, a little at each frame, never growing back, and
+/// in about a quarter of a second, as the fold's spring passes its end
+/// rather than creeping up on it, as the liquid's reach does over twice
+/// that.
+#[test]
+fn the_island_shrinks_over_several_frames() {
+    let seen = drawing_back();
+    let grown: Vec<f32> = (seen.iter())
+        .map(|s| s.1.0)
+        .skip_while(|&g| g >= 1.0)
+        .take_while(|&g| g > 0.0)
+        .collect();
+    assert!((10..=20).contains(&grown.len()), "{seen:?}");
+    assert!(grown.windows(2).all(|g| g[1] < g[0]), "{seen:?}");
+}
+
+/// Once the bar has drawn back to its own length: waiting for its spring
+/// to settle about it, the column stayed for most of a second more.
+#[test]
+fn the_column_is_done_once_the_bar_has_drawn_back_to_its_length() {
+    let (mut shell, from) = expired();
+    let mut back = None;
+    column_frames(&mut shell, from, 120, |shell, _, _| {
+        if let Some(c) = shell.column.as_ref().filter(|_| back.is_none()) {
+            back = (c.grown_into().0 <= 0.0).then(|| c.gone());
+        }
+    });
+    assert_eq!(back, Some(true));
+}
+
+/// Where they rest on the bar, faded in a little more at each frame as the
+/// bar draws back, so that the bar's own first frame shows what the
+/// column's last did.
+#[test]
+fn the_bar_s_widgets_fade_back_in_on_the_column() {
+    let (mut shell, from) = expired();
+    let held = {
+        let mut fresh = serving(SHORT);
+        bar_holds(&mut fresh)
+    };
+    assert!(!held.is_empty());
+    let mut seen = Vec::new();
+    column_frames(&mut shell, from, 120, |shell, scene, spec| {
+        // Its last frame draws nothing: it has gone, the bar's own surface
+        // showing the bar by then.
+        if shell.column.is_none() {
+            return;
+        }
+        let (x, y) = (spec.margin.3 as f32, spec.margin.0 as f32);
+        let on = |p: Point| Point::new(p.x - x, p.y - y);
+        let held: Vec<_> = held.iter().map(|&[a, b]| [on(a), on(b)]).collect();
+        seen.push(holds(scene, &held).unwrap_or(0));
+    });
+    assert_eq!(seen[0], 0, "{seen:?}");
+    assert!(seen.is_sorted(), "{seen:?}");
+    assert!(
+        seen.iter().filter(|a| (1..255).contains(*a)).count() >= 3,
+        "{seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&255), "{seen:?}");
+}
+
+/// Frame by frame, as the engine shows each surface's frames, from the
+/// notification coming out to the column going: at every frame either the
+/// bar's surface shows the bar or the column's shows it in its place.
+#[test]
+fn no_frame_shows_neither_the_bar_nor_its_island() {
+    let mut shell = serving(SHORT);
+    let bar = panel_on(&mut shell);
+    let [b0, b1] = bar_box(&mut shell);
+    let at = ((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+    let fill = shell.theme.surface;
+    let mut bar_shows = !paint(&mut shell, bar).shapes.is_empty();
+    let mut column_shows = false;
+    sent(&mut shell, note("Hi"));
+    let start = Instant::now();
+    for i in 0..600 {
+        if i == 90 {
+            column(&mut shell).age(Duration::from_secs(5));
+        }
+        let due = match shell.to_redraw() {
+            Redraw::Everything => true,
+            Redraw::Surfaces(ons) => ons.contains(&bar),
+            Redraw::Nothing => false,
+        };
+        let time = start + Duration::from_secs_f32(i as f32 / 60.0);
+        column_shows = match column_frame(&mut shell, time, at) {
+            Some(px) => is(px, fill),
+            None => false,
+        };
+        assert!(bar_shows || column_shows, "after the column's frame {i}");
+        if due {
+            bar_shows = !paint(&mut shell, bar).shapes.is_empty();
+            assert!(bar_shows || column_shows, "after the bar's frame {i}");
+            shell.drew(bar, FRAME);
+        }
+        if i > 90 && shell.column.is_none() {
+            break;
+        }
+    }
+    assert!(shell.column.is_none());
+    assert!(bar_shows && !column_shows);
+}
+
+/// The column's surface lets presses over the bar's strip through to the
+/// bar's own, which answers them though it draws nothing: a press on the
+/// bell opens its panel, as with no notification showing.
+#[test]
+fn a_press_on_the_island_s_bar_reaches_the_bar() {
+    let mut shell = serving(SHORT);
+    sent(&mut shell, note("Hi"));
+    column_frame(&mut shell, Instant::now(), (0.0, 0.0));
+    play_column(&mut shell, DP1, 1.5);
+    let surface = panel_surface(&mut shell);
+    assert!(shell.column_carries(DP1, surface));
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    let (_, y, _, h) = s.through.expect("the bar's strip lets clicks through");
+    let [b0, b1] = bar_box(&mut shell);
+    let bell = widget_on_bar(&mut shell, NAME);
+    let bell_y = b0.y + bell.1;
+    let (h0, h1) = ((s.margin.0 + y) as f32, (s.margin.0 + y + h) as f32);
+    assert!(h0 <= bell_y && bell_y < h1, "{bell_y} in {h0} to {h1}");
+    assert!(h0 <= b0.y && b1.y <= h1, "{b0:?} to {b1:?} in {h0} to {h1}");
+    assert!(!shell.shows(Content::Widget(NAME)));
+    click_on_bar(&mut shell, NAME);
+    assert!(shell.shows(Content::Widget(NAME)));
 }
 
 // ── Its time ─────────────────────────────────────────────────────────────────

@@ -320,6 +320,12 @@ impl Shell {
             .into();
         }
         let showing = self.shows(Content::Widget(name));
+        // A message nearly always comes from a key binding, with the pointer
+        // wherever it was: away from the panel, it would fold it after
+        // `panel.close_after`, as it does a panel the pointer left.
+        if matches!(action, Action::Open | Action::Toggle) && !showing {
+            self.from_key = true;
+        }
         match action {
             Action::Open if !showing => self.open(name, size, at),
             Action::Close if showing => self.close(),

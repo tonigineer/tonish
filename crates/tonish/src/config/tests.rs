@@ -165,6 +165,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 zen: false,
                 spicetify: false,
                 libreoffice: false,
+                luciole: false,
             },
             overrides: Overrides {
                 dark: scheme,
@@ -364,10 +365,14 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             input: true,
             indicator: true,
             edge: true,
+            edge_delay: 0.15,
             indicator_duration: 1.5,
             indicator_place: IndicatorPlace::Middle,
             indicator_scale: 1.0,
             indicator_padding: 6.0,
+            indicator_output: true,
+            indicator_input: true,
+            indicator_brightness: true,
             fullscreen: SoundFullscreen::Line,
             line: SoundLine::Glow,
             line_thickness: 1.0,
@@ -376,9 +381,11 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             level_stiffness: 300.0,
             output_color: Paint::Scheme,
             input_color: Paint::Scheme,
+            brightness_color: Paint::Scheme,
             amplified_color: Paint::Scheme,
             line_output_color: Paint::Scheme,
             line_input_color: Paint::Scheme,
+            line_brightness_color: Paint::Scheme,
             line_amplified_color: Paint::Scheme,
             line_track_color: Paint::Scheme,
             line_track_opacity: 60.0,
@@ -484,6 +491,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             idle: 5.0,
             lock: String::new(),
             logout: String::new(),
+        },
+        battery: BatterySettings {
+            capsule: false,
+            look: look.clone(),
+            alert: 15.0,
+            level: false,
+            time: true,
         },
         powermode: PowerModeSettings {
             capsule: false,
@@ -632,6 +646,7 @@ fn the_shipped_file_sets_every_setting() {
         [
             "animation",
             "bar",
+            "battery",
             "bluetooth",
             "border",
             "border_color",
@@ -699,6 +714,7 @@ fn the_shipped_file_sets_every_setting() {
         "kitty",
         "lazygit",
         "libreoffice",
+        "luciole",
         "neovim",
         "qt",
         "spicetify",
@@ -761,6 +777,8 @@ fn the_shipped_file_sets_every_setting() {
         "look",
     ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
+    let battery = ["alert", "capsule", "level", "look", "time"];
+    assert_eq!(keys(&shipped.get("battery").unwrap()), battery);
     let nzxt = [
         "capsule",
         "control",
@@ -888,12 +906,17 @@ fn the_shipped_file_sets_every_setting() {
     let sound = [
         "amplified_color",
         "apps",
+        "brightness_color",
         "capsule",
         "ceilings",
         "edge",
+        "edge_delay",
         "fullscreen",
         "indicator",
+        "indicator_brightness",
         "indicator_duration",
+        "indicator_input",
+        "indicator_output",
         "indicator_padding",
         "indicator_place",
         "indicator_scale",
@@ -902,6 +925,7 @@ fn the_shipped_file_sets_every_setting() {
         "level_stiffness",
         "line",
         "line_amplified_color",
+        "line_brightness_color",
         "line_edge",
         "line_input_color",
         "line_length",
@@ -1439,6 +1463,7 @@ fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
     for value in inside {
         let sound = read(&value.to_string()).unwrap().sound;
         let got = match name {
+            "edge_delay" => sound.edge_delay,
             "indicator_duration" => sound.indicator_duration,
             "indicator_scale" => sound.indicator_scale,
             "line_thickness" => sound.line_thickness,
@@ -1457,6 +1482,11 @@ fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
         let outside = format!("{name} {value} is outside {range}");
         assert!(err.contains(&outside), "{err}");
     }
+}
+
+#[test]
+fn the_edge_s_delay_is_checked_from_0_05_to_2() {
+    checked("edge_delay", [0.05, 2.0], ["0.04", "2.1"], "0.05 to 2");
 }
 
 #[test]
@@ -1529,6 +1559,22 @@ fn the_brightness_step_runs_from_1_to_25() {
         let err = settings(&text).unwrap_err();
         assert!(err.starts_with("config.luau: brightness.step: "), "{err}");
         let outside = format!("step {step} is outside 1 to 25");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// Rounded to a whole percent, as the settings' slider sets only whole ones.
+#[test]
+fn the_battery_s_alert_runs_from_5_to_50() {
+    for (alert, kept) in [(5.0, 5.0), (12.4, 12.0), (50.0, 50.0)] {
+        let text = format!("return {{ battery = {{ alert = {alert} }} }}");
+        assert_eq!(settings(&text).unwrap().battery.alert, kept);
+    }
+    for alert in ["4", "51"] {
+        let text = format!("return {{ battery = {{ alert = {alert} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: battery.alert: "), "{err}");
+        let outside = format!("alert {alert} is outside 5 to 50");
         assert!(err.contains(&outside), "{err}");
     }
 }

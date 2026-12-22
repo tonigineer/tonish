@@ -221,3 +221,37 @@ fn colours_apply_answers_the_apps_that_are_on() {
     let job = crate::theme::apps::taken().expect("asked with none on");
     assert!(job.reload && !job.apps.gtk && !job.apps.kitty);
 }
+
+/// The clock in the middle and the Bluetooth widget at the bar's end.
+const BLUETOOTH: &str =
+    r#"return { widgets = { left = {}, center = { "clock" }, right = { "bluetooth" } } }"#;
+
+/// From its rune where a bar holds it, and from the middle of the bar
+/// where none does.
+#[test]
+fn a_message_opens_and_closes_the_bluetooth_panel() {
+    for source in [BLUETOOTH.to_owned(), clock_and("")] {
+        let mut shell = shell_on_dp1(&source);
+        let name = crate::widgets::bluetooth::NAME;
+        assert_eq!(shell.message("bluetooth open").text, "ok", "{source}");
+        assert!(shell.shows(Content::Widget(name)), "{source}");
+        play(&mut shell, 1.5);
+        assert_eq!(shell.message("bluetooth toggle").text, "closed");
+        assert_eq!(shell.message("bluetooth toggle").text, "opened");
+        assert_eq!(shell.message("bluetooth close").text, "ok");
+        assert!(!shell.shows(Content::Widget(name)), "{source}");
+    }
+}
+
+/// What BlueZ last told the widget, whether a bar holds it or not; the
+/// widget's tests go through every state.
+#[test]
+fn the_bluetooth_message_prints_what_is_connected() {
+    crate::widgets::bluetooth::stand_in();
+    for source in [BLUETOOTH.to_owned(), clock_and("")] {
+        let mut shell = shell_on_dp1(&source);
+        let on = "on: Headphones";
+        assert_eq!(shell.message("bluetooth").text, on, "{source}");
+        assert_eq!(shell.message("bluetooth show").text, on, "{source}");
+    }
+}

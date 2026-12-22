@@ -115,6 +115,11 @@ pub(in crate::settings) const AREA: Area = Area {
                         "LibreOffice",
                         "Writes its window colours as the scheme tonish, while closed. LibreOffice takes it as it starts."
                     ),
+                    app!(
+                        luciole,
+                        "Luciole",
+                        "Writes colors.toml, over one of yours. A running Luciole changes at once."
+                    ),
                 ],
             },
         ],

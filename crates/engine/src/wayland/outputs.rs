@@ -32,7 +32,7 @@ impl Engine {
         );
         let surfaces = specs
             .into_iter()
-            .map(|spec| self.layer(&wl, zoom::surface(spec, zoom)))
+            .map(|spec| self.layer(&wl, zoom::centred(zoom::surface(spec, zoom), out.size)))
             .collect();
         self.outs.push(Out {
             info: out,
@@ -98,6 +98,13 @@ impl Engine {
                     ws.set_input_region(Some(region.wl_region()));
                 }
             }
+            Clicks::Except((x, y, w, h), (hx, hy, hw, hh)) => {
+                if let Ok(region) = Region::new(&self.compositor) {
+                    region.add(x, y, w, h);
+                    region.subtract(hx, hy, hw, hh);
+                    ws.set_input_region(Some(region.wl_region()));
+                }
+            }
             Clicks::Nowhere => {
                 if let Ok(empty) = Region::new(&self.compositor) {
                     ws.set_input_region(Some(empty.wl_region()));
@@ -142,7 +149,8 @@ impl Engine {
             // popup now. A surface moves among the others as the frame's
             // tiles before it change in number, and comes back as a new one.
             for (si, spec) in specs.into_iter().enumerate() {
-                let spec = zoom::surface(spec, zoom);
+                let screen = self.outs[oi].info.size;
+                let spec = zoom::centred(zoom::surface(spec, zoom), screen);
                 let surf = match old.next() {
                     Some(surf) if stays(surf.keeps(&spec), spec.layer, &mut fresh) => {
                         self.reshape_one(surf, spec)
@@ -238,6 +246,9 @@ pub(super) enum Clicks {
     Everywhere,
     /// x, y, width and height, as wl_region takes them.
     Within(i32, i32, i32, i32),
+    /// Within the first box, but for the second, each as [`Clicks::Within`]
+    /// gives its box.
+    Except((i32, i32, i32, i32), (i32, i32, i32, i32)),
     Nowhere,
 }
 
@@ -248,7 +259,8 @@ pub(super) enum Clicks {
 /// edge in surface-local coordinates, and adds the margin to it
 /// (wlr-layer-shell's `set_exclusive_zone` and `set_margin`), so the zone
 /// grows by the band on that edge, and the room windows keep ends where it
-/// did. The surface takes the pointer only on its box.
+/// did. The surface takes the pointer only on its box, and not on the part
+/// of it [`SurfaceSpec::through`] lets clicks through.
 pub(super) fn geometry(spec: &SurfaceSpec) -> Geometry {
     let (st, sr, sb, sl) = spec.shade;
     let a = spec.anchor;
@@ -274,15 +286,13 @@ pub(super) fn geometry(spec: &SurfaceSpec) -> Geometry {
     // past the surface's end, which the compositor cuts it to.
     let unknown = i32::MAX / 4;
     let length = |n: u32| if n == 0 { unknown } else { n as i32 };
-    let input = match (spec.input, spec.shade) {
-        (false, _) => Clicks::Nowhere,
-        (true, (0, 0, 0, 0)) => Clicks::Everywhere,
-        (true, _) => Clicks::Within(
-            sl as i32,
-            st as i32,
-            length(spec.size.0),
-            length(spec.size.1),
-        ),
+    let (bl, bt) = (sl as i32, st as i32);
+    let within = (bl, bt, length(spec.size.0), length(spec.size.1));
+    let input = match (spec.input, spec.shade, spec.through) {
+        (false, _, _) => Clicks::Nowhere,
+        (true, _, Some((x, y, w, h))) => Clicks::Except(within, (x + bl, y + bt, w, h)),
+        (true, (0, 0, 0, 0), None) => Clicks::Everywhere,
+        (true, _, None) => Clicks::Within(within.0, within.1, within.2, within.3),
     };
     Geometry {
         size,
@@ -529,6 +539,7 @@ mod tests {
             margin,
             shade,
             input: true,
+            through: None,
             gpu: true,
         }
     }
@@ -547,6 +558,30 @@ mod tests {
         let g = geometry(&shaded(across, (0, 44), (0, 0, 0, 0), (0, 0, 11, 0)));
         assert_eq!(g.size, (0, 55));
         assert!(matches!(g.input, Clicks::Within(0, 0, w, 44) if w > 100_000));
+        let figures = SurfaceSpec {
+            input: false,
+            ..bar
+        };
+        assert_eq!(geometry(&figures).input, Clicks::Nowhere);
+    }
+
+    /// Cut out of the box, where the box takes the clicks, and shifted by
+    /// the band as the box is; without clicks, there is nothing to cut.
+    #[test]
+    fn a_part_let_through_is_cut_out_of_the_clicks() {
+        let strip = Some((0, 0, 600, 10));
+        let bar = SurfaceSpec {
+            through: strip,
+            ..shaded(Anchor::TOP, (600, 44), (10, 0, 0, 0), (0, 0, 0, 0))
+        };
+        let want = Clicks::Except((0, 0, 600, 44), (0, 0, 600, 10));
+        assert_eq!(geometry(&bar).input, want);
+        let banded = SurfaceSpec {
+            shade: (7, 7, 11, 7),
+            ..bar.clone()
+        };
+        let want = Clicks::Except((7, 7, 600, 44), (7, 7, 600, 10));
+        assert_eq!(geometry(&banded).input, want);
         let figures = SurfaceSpec {
             input: false,
             ..bar

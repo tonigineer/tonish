@@ -21,7 +21,6 @@ mod disks;
 mod gpus;
 #[cfg(test)]
 mod made_up;
-mod meter;
 mod pages;
 mod power;
 pub(crate) mod proc;
@@ -44,8 +43,8 @@ use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::units::{binary, binary_of, human, percent, short};
 
+pub use super::meter::Meters;
 use disks::Space;
-pub use meter::Meters;
 use sample::Filesystem;
 pub(crate) use sample::{DisksReading, GpuReading, SystemReading};
 

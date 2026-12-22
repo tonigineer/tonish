@@ -218,7 +218,7 @@ pub(in crate::settings) const AREA: Area = Area {
                     },
                     Row {
                         path: "bar.hide",
-                        about: "On Hyprland, the bar thins to a strip over a tiled window that fills the monitor.",
+                        about: "On Hyprland, the bar hides over a tiled window that fills the monitor.",
                         when: None,
                         set: |c, v| {
                             c.bar.hide = match v.text() {

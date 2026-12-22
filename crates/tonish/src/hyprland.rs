@@ -234,10 +234,10 @@ impl Desktop {
     /// each edge, less the outer gaps, with `room` in place of what tonish
     /// keeps there now where it is more: tonish's room with its bar shown,
     /// in logical pixels, in CSS's order. Judged against the room tonish
-    /// keeps now, the answer could undo itself: as the bar thins to its
-    /// strip, Hyprland keeps less room and lays the window out again, and a
-    /// read of the desktop between the two would find the window short of
-    /// the larger room. A window that fills the room the bar shown leaves
+    /// keeps now, the answer could undo itself: as the bar hides, Hyprland
+    /// keeps less room and lays the window out again, and a read of the
+    /// desktop between the two would find the window short of the larger
+    /// room. A window that fills the room the bar shown leaves
     /// fills it laid out in either.
     ///
     /// The outer gaps are Hyprland's options rather than a workspace
@@ -346,6 +346,12 @@ static URGENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static RELOADED: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// When the latest change [`GENERATION`] counts was read.
+static CHANGED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Read with the first read of the desktop and again after each reload of
+/// Hyprland's settings, which may set the animations otherwise, rather than
+/// with every read.
+static SLIDE: Mutex<Duration> = Mutex::new(Duration::ZERO);
 
 /// The monitor Hyprland has the focus on, by its connector's name.
 pub fn focused_monitor() -> Option<String> {
@@ -366,6 +372,20 @@ pub fn app_fullscreen(name: &str) -> bool {
     let desktop = lock(&DESKTOP);
     (desktop.as_ref())
         .is_some_and(|d| (d.monitors.iter()).any(|m| m.name == name && m.app_fullscreen))
+}
+
+/// The workspace monitor `name` shows under any special workspace, by
+/// its id; none outside Hyprland.
+pub fn workspace_on(name: &str) -> Option<i64> {
+    let desktop = lock(&DESKTOP);
+    Some(
+        desktop
+            .as_ref()?
+            .monitors
+            .iter()
+            .find(|m| m.name == name)?
+            .workspace,
+    )
 }
 
 /// Whether monitor `name` shows a window maximised, as
@@ -430,8 +450,15 @@ pub fn present() -> bool {
 #[cfg(test)]
 pub fn stand_in(desktop: Desktop) {
     *lock(&DESKTOP) = Some(desktop);
+    *lock(&CHANGED_AT) = Some(Instant::now());
     GENERATION.fetch_add(1, Ordering::Relaxed);
     CHANGED.store(true, Ordering::Relaxed);
+}
+
+/// Hyprland's workspace slide as `slide`, for the tests.
+#[cfg(test)]
+pub fn stand_in_slide(slide: Duration) {
+    *lock(&SLIDE) = slide;
 }
 
 /// Whether the desktop changed since this was last asked, which the shell
@@ -458,6 +485,19 @@ pub(crate) fn post(line: &str) {
 /// the latest.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
+}
+
+/// When tonish read the latest change of the desktop, a few milliseconds
+/// after Hyprland made it; none outside Hyprland.
+pub fn changed_at() -> Option<Instant> {
+    *lock(&CHANGED_AT)
+}
+
+/// How long Hyprland takes to slide one workspace out and the next in, as
+/// its `workspacesIn` animation has it; zero outside Hyprland, and where
+/// that animation is off or gives no speed.
+pub fn slide() -> Duration {
+    *lock(&SLIDE)
 }
 
 // ── Following ────────────────────────────────────────────────────────────────
@@ -529,6 +569,7 @@ fn follow_from_now() {
         }
     };
     refresh_in(&dir);
+    read_slide(&dir);
     info!("following Hyprland's monitors and workspaces");
     crate::sync::spawn("hyprland", "Hyprland's workspaces", move || {
         follow(&dir, events)
@@ -573,6 +614,7 @@ fn follow(dir: &Path, events: UnixStream) {
         let waited = match events.read_until(b'\n', &mut line) {
             Ok(0) => break,
             Ok(_) => {
+                let mut reloaded = line.starts_with(b"configreloaded>>");
                 let mut wanted = take(&String::from_utf8_lossy(&line));
                 line.clear();
                 // A switch comes as a burst, of a workspace's event, a
@@ -582,12 +624,16 @@ fn follow(dir: &Path, events: UnixStream) {
                     if events.read_until(b'\n', &mut line).is_err() {
                         break;
                     }
+                    reloaded |= line.starts_with(b"configreloaded>>");
                     wanted |= take(&String::from_utf8_lossy(&line));
                     line.clear();
                 }
                 if wanted {
                     refresh_in(dir);
                     asked = Instant::now();
+                }
+                if reloaded {
+                    read_slide(dir);
                 }
                 false
             }
@@ -694,6 +740,7 @@ fn refresh_in(dir: &Path) {
             if kept.as_ref() != Some(&desktop) {
                 debug!(desktop = %shown(&desktop), "Hyprland's desktop changed");
                 *kept = Some(desktop);
+                *lock(&CHANGED_AT) = Some(Instant::now());
                 GENERATION.fetch_add(1, Ordering::Relaxed);
                 CHANGED.store(true, Ordering::Relaxed);
                 engine::nudge();
@@ -976,6 +1023,54 @@ fn desktop_of(
         specials,
         gaps: Gaps::default(),
     })
+}
+
+fn read_slide(dir: &Path) {
+    // A classic config's bool comes as an int.
+    let enabled = (ask(dir, "j/getoption animations:enabled").ok())
+        .and_then(|a| value_of(&a))
+        .is_none_or(|v| v.same(Value::Bool(true)));
+    let slide = ask(dir, "j/animations").and_then(|a| slide_of(&a, enabled));
+    let slide = slide.unwrap_or_else(|e| {
+        warn!("cannot read Hyprland's workspace slide: {e}");
+        Duration::ZERO
+    });
+    debug!(ms = slide.as_millis(), "Hyprland's workspace slide");
+    *lock(&SLIDE) = slide;
+}
+
+/// The workspace slide's length from Hyprland's answer to `j/animations`,
+/// with its animations `enabled` or not. An animation Hyprland's config
+/// doesn't set takes its parent's, `workspacesIn` from `workspaces` and
+/// that from `global`, and Hyprland lists it as not overridden, with no
+/// speed. A speed is in tenths of a second (wiki.hypr.land,
+/// "Animations", Hyprland 0.50 to 0.57). A spring curve from Hyprland 0.57
+/// may give none, and the slide then takes no time as far as can be told.
+fn slide_of(animations: &str, enabled: bool) -> Result<Duration, String> {
+    #[derive(Deserialize)]
+    struct RawAnimation {
+        name: String,
+        #[serde(default)]
+        overridden: bool,
+        #[serde(default = "yes")]
+        enabled: bool,
+        #[serde(default)]
+        speed: f32,
+    }
+    // The animations, then the curves, which the slide's length needs not.
+    let (tree, _): (Vec<RawAnimation>, serde::de::IgnoredAny) = parse(animations)?;
+    if !enabled {
+        return Ok(Duration::ZERO);
+    }
+    let named = |name: &str| tree.iter().find(|a| a.name == name);
+    let set = (["workspacesIn", "workspaces"].into_iter())
+        .filter_map(named)
+        .find(|a| a.overridden)
+        .or_else(|| named("global"));
+    let Some(a) = set.filter(|a| a.enabled && a.speed > 0.0) else {
+        return Ok(Duration::ZERO);
+    };
+    Ok(Duration::try_from_secs_f32(a.speed / 10.0).unwrap_or_default())
 }
 
 fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
@@ -1776,6 +1871,53 @@ mod tests {
 
     /// As Hyprland 0.57.2 answers on this machine, with a gap as `css`, and
     /// as older ones give a gap, as `custom`.
+    /// Hyprland's answer to `j/animations`, the animations and then the
+    /// curves, with the workspace slide's tree as Hyprland 0.57.2 lists it
+    /// on the machine it was measured on, but where `set` names an
+    /// animation with whether it is overridden, enabled, and its speed.
+    fn animations(set: &[(&str, bool, bool, f32)]) -> String {
+        let measured = [
+            ("workspacesIn", false, true, 0.0),
+            ("workspaces", true, true, 4.0),
+            ("global", true, true, 8.0),
+            ("workspacesOut", false, true, 0.0),
+        ];
+        let tree = measured.map(|(name, overridden, enabled, speed)| {
+            let (_, overridden, enabled, speed) = (set.iter())
+                .find(|a| a.0 == name)
+                .copied()
+                .unwrap_or((name, overridden, enabled, speed));
+            format!(
+                r#"{{ "name": "{name}", "overridden": {overridden}, "bezier": "",
+                    "enabled": {enabled}, "speed": {speed:.2}, "style": "" }}"#
+            )
+        });
+        format!(r#"[[{}], [{{ "name": "easeInQuart" }}]]"#, tree.join(", "))
+    }
+
+    fn slide_ms(set: &[(&str, bool, bool, f32)], enabled: bool) -> f64 {
+        let slide = slide_of(&animations(set), enabled).unwrap();
+        (slide.as_secs_f64() * 1000.0).round()
+    }
+
+    /// `workspacesIn` takes `workspaces`'s where it isn't set, and that
+    /// `global`'s.
+    #[test]
+    fn the_workspace_slide_takes_its_speed_in_tenths_of_a_second_from_the_nearest_animation_set() {
+        assert_eq!(slide_ms(&[], true), 400.0);
+        assert_eq!(slide_ms(&[("workspacesIn", true, true, 2.5)], true), 250.0);
+        assert_eq!(slide_ms(&[("workspaces", false, true, 0.0)], true), 800.0);
+    }
+
+    /// Off everywhere, off for the workspaces, or a curve that gives no
+    /// speed, as a spring may.
+    #[test]
+    fn with_animations_off_the_slide_takes_no_time() {
+        assert_eq!(slide_ms(&[], false), 0.0);
+        assert_eq!(slide_ms(&[("workspaces", true, false, 4.0)], true), 0.0);
+        assert_eq!(slide_ms(&[("workspaces", true, true, 0.0)], true), 0.0);
+    }
+
     #[test]
     fn getoption_answers_are_read_as_values() {
         let read = |kind: &str| value_of(&format!(r#"{{"option": "o", {kind}, "set": true}}"#));

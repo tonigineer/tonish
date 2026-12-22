@@ -104,10 +104,10 @@ fn a_badge_near_the_bar_s_end_keeps_its_inverse_corners_on_the_bar() {
 }
 
 /// The bar a little longer than the badge, shorter than it with its
-/// corners: the badge from the bar's middle, its corners as round as the
-/// room left either side, 3.
+/// concave corners: the bar grows into it, from its middle, rather than
+/// the badge's corners shrinking to the room left either side.
 #[test]
-fn on_a_bar_too_short_for_it_a_badge_hangs_from_the_middle_with_smaller_corners() {
+fn on_a_bar_too_short_for_its_corners_a_hover_is_the_bar_s_island() {
     let widgets = r#"widgets = { left = {}, center = {}, right = { "clock" } }"#;
     let length = |shell: &Shell| {
         let [a, b] = shell.popup.as_ref().unwrap().rect();
@@ -116,22 +116,26 @@ fn on_a_bar_too_short_for_it_a_badge_hangs_from_the_middle_with_smaller_corners(
     let mut long = shell_on_dp1(&format!("return {{ {widgets} }}"));
     rested_on_clock(&mut long);
     play(&mut long, 1.0);
-    let room = 3.0;
-    let bar = length(&long) + 2.0 * room;
+    let bar = length(&long) + 6.0;
     let mut shell = shell_on_dp1(&format!(
         "return {{ bar = {{ length = {bar} }}, {widgets} }}"
     ));
     rested_on_clock(&mut shell);
     let scene = play(&mut shell, 1.0);
     let p = shell.popup.as_ref().unwrap();
-    let [a, b] = p.rect();
-    let (start, end) = p.edge.straight;
-    assert!(((a.x + b.x) / 2.0 - (start + end) / 2.0).abs() < 0.5);
-    let corners: Vec<f32> = (crate::testing::melted(&scene).iter())
-        .map(|m| m.radius)
-        .collect();
-    assert_eq!(corners.len(), 1, "a drop's one shape");
-    assert!((corners[0] - room).abs() < 0.5, "{corners:?}");
+    assert!(p.grows_bar());
+    assert_eq!(p.pose().island, 1.0);
+    let ends = p.edge.bar.unwrap().ends;
+    let [a, b] = drawn_box(&shell);
+    assert!(
+        (a.x - ends.0).abs() < 0.5 && (b.x - ends.1).abs() < 0.5,
+        "where the bar is, {ends:?}: {a:?} {b:?}"
+    );
+    assert!(
+        (b.x - a.x - bar).abs() < 0.5,
+        "as long as the bar: {a:?} {b:?}"
+    );
+    assert_eq!(crate::testing::melted(&scene).len(), 1, "one shape");
 }
 
 #[test]
@@ -468,4 +472,171 @@ fn a_click_keeps_the_hover_away_while_the_pointer_moves_about_its_widget() {
     shell.moved(bar(), at);
     folded_and_rested(&mut shell);
     assert!(shell.popup.is_none(), "no hover");
+}
+
+// ── A hover the bar grows into ──────────────────────────────────────────────
+
+/// A bar 160 long, from 880 to 1040, which hangs from a frame 8 wide, with
+/// the clock alone in its middle: the clock's hover, 193 long as a badge
+/// on a longer bar, is too long for it with its concave corners.
+const SHORT: &str = r#"return { widgets = { left = {}, center = { "clock" }, right = {} },
+    bar = { length = 160, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 } }"#;
+
+/// [`SHORT`] with a bar 400 long, from 760 to 1160, which the hover fits
+/// under.
+const LONG: &str = r#"return { widgets = { left = {}, center = { "clock" }, right = {} },
+    bar = { length = 400, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 } }"#;
+
+/// Settings `source`, the pointer rested on the clock as long as the hover
+/// waits, the hover's first frame drawn, as the engine shows it, with the
+/// bar's surface.
+fn rested_on_the_clock_of(source: &str) -> (Shell, On) {
+    let mut shell = shell_on_dp1(source);
+    let on = panel_on(&mut shell);
+    let at = clock(&mut shell);
+    shell.moved(on, at);
+    shell.resting.as_mut().unwrap().since = Instant::now() - HOVER;
+    shell.to_redraw();
+    assert_eq!(shell.content, Content::Hover("clock"));
+    (shell, on)
+}
+
+/// From behind the bar, where the frame holds it, to below its edge, and
+/// as long as its badge is on a bar long enough for it, rather than the
+/// badge hanging from the bar's middle past its round ends.
+#[test]
+fn a_hover_longer_than_the_bar_is_the_bar_s_island() {
+    let (mut long, _) = rested_on_the_clock_of(LONG);
+    play(&mut long, 1.0);
+    let [a, b] = long.popup.as_ref().unwrap().rect();
+    let (length, below) = (b.x - a.x, b.y);
+    let (mut shell, _) = rested_on_the_clock_of(SHORT);
+    let scene = play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.grows_bar() && p.is_passive());
+    assert_eq!(p.pose().island, 1.0);
+    let [a, b] = drawn_box(&shell);
+    assert!(a.y < 8.0, "from behind the bar: {a:?}");
+    assert!((b.y - below).abs() < 0.5, "{b:?}, not {below}");
+    assert!(
+        ((b.x - a.x) - length).abs() < 0.5,
+        "{a:?} {b:?}, not {length}"
+    );
+    assert!((a.x + b.x - 1920.0).abs() < 0.5, "in the bar's middle");
+    assert_eq!(crate::testing::melted(&scene).len(), 1, "one shape");
+    // What it says, below the bar's edge and inside the island.
+    let says = (scene.shapes.iter().map(|s| s.bounds()))
+        .filter(|[p, q]| p.y > 44.0 && q.y < b.y && p.x > a.x && q.x < b.x);
+    assert!(says.count() > 3);
+}
+
+/// Every frame from the first, with the bar's widgets at full strength,
+/// where a panel the bar grows into hides them.
+#[test]
+fn the_bar_s_widgets_stay_on_its_island_hover() {
+    let held = bar_holds(&mut shell_on_dp1(SHORT));
+    assert!(!held.is_empty());
+    let (mut shell, _) = rested_on_the_clock_of(SHORT);
+    for frame in 0..60 {
+        let scene = play(&mut shell, if frame == 0 { 0.0 } else { 1.0 / 60.0 });
+        assert_eq!(holds(&scene, &held), Some(255), "{frame}");
+    }
+}
+
+/// On the bar 400 long: a badge below the bar's edge, with the bar's
+/// surface drawing the bar under it.
+#[test]
+fn a_hover_that_fits_under_the_bar_hangs_as_a_badge() {
+    let (mut shell, on) = rested_on_the_clock_of(LONG);
+    play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    assert!(!p.grows_bar() && p.bar().is_none());
+    assert_eq!(p.pose().island, 0.0);
+    assert_eq!(p.rect()[0].y, 44.0, "on the bar's edge");
+    shell.drew(POPUP, FRAME);
+    shell.to_redraw();
+    assert!(!paint(&mut shell, on).shapes.is_empty());
+}
+
+/// Frame by frame, as the engine shows each surface's frames: the island
+/// folds back to the bar's box, from 880 to 1040 and down to the bar's
+/// edge, a little at each frame, and at every frame either the popup
+/// shows the bar's widgets or the bar's surface draws itself.
+#[test]
+fn the_island_hover_shrinks_back_into_the_bar_as_it_goes() {
+    let held = bar_holds(&mut shell_on_dp1(SHORT));
+    let (mut shell, on) = rested_on_the_clock_of(SHORT);
+    play(&mut shell, 1.0);
+    shell.drew(POPUP, FRAME);
+    assert!(redraws(&mut shell, on));
+    assert!(
+        paint(&mut shell, on).shapes.is_empty(),
+        "the popup draws it"
+    );
+    shell.drew(on, FRAME);
+    shell.left(on);
+    assert!(going(&shell));
+    let mut boxes = Vec::new();
+    let mut bar_shows = false;
+    while shell.popup.is_some() {
+        assert!(boxes.len() < 300, "still folding: {:?}", boxes.last());
+        boxes.push(drawn_box(&shell));
+        let popup_shows = holds(&play(&mut shell, 1.0 / 60.0), &held) == Some(255);
+        shell.drew(POPUP, FRAME);
+        if redraws(&mut shell, on) {
+            bar_shows = !paint(&mut shell, on).shapes.is_empty();
+            shell.drew(on, FRAME);
+        }
+        assert!(
+            popup_shows || bar_shows,
+            "neither, after {} frames",
+            boxes.len()
+        );
+    }
+    assert!(bar_shows, "the bar draws itself once the popup has gone");
+    let length = |[a, b]: &[Point; 2]| b.x - a.x;
+    assert!(
+        boxes
+            .windows(2)
+            .all(|w| length(&w[1]) <= length(&w[0]) + 0.1),
+        "{boxes:?}"
+    );
+    let shrinking = boxes
+        .windows(2)
+        .filter(|w| length(&w[1]) < length(&w[0]) - 0.1);
+    assert!(shrinking.count() >= 3, "{boxes:?}");
+    let [a, b] = *boxes.last().unwrap();
+    assert!(
+        (a.x - 880.0).abs() < 0.5 && (b.x - 1040.0).abs() < 0.5,
+        "{a:?} {b:?}"
+    );
+    assert!((b.y - 44.0).abs() < 0.5, "{b:?}");
+}
+
+/// The clock's hover drawn again as the time changes stays the island, at
+/// its size, rather than shrinking to a badge's and growing back at each
+/// reading.
+#[test]
+fn an_island_hover_stays_the_island_as_its_widget_changes() {
+    let (mut shell, _) = rested_on_the_clock_of(SHORT);
+    play(&mut shell, 1.0);
+    let before = drawn_box(&shell);
+    shell.hover_changed("clock");
+    play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.grows_bar() && !p.closing());
+    assert_eq!(p.pose().island, 1.0);
+    assert_eq!(drawn_box(&shell), before);
+}
+
+/// It shows while the pointer rests, under the bar's widgets, which a
+/// wobble as it lands would draw the eye from.
+#[test]
+fn an_island_hover_lands_without_a_shake() {
+    let (mut shell, _) = rested_on_the_clock_of(SHORT);
+    for _ in 0..90 {
+        play(&mut shell, 1.0 / 60.0);
+        let pose = shell.popup.as_ref().unwrap().pose();
+        assert_eq!((pose.landing, pose.ripple), (0.0, None));
+    }
 }

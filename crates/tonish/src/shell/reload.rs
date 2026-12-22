@@ -156,6 +156,7 @@ impl Shell {
         }
         network::follow(self.wanting(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.wanting(bluetooth::NAME).is_some());
+        crate::widgets::battery::follow(self.wanting(crate::widgets::battery::NAME).is_some());
         // Without the widget, the presets by the first monitor's settings,
         // as the game mode follows them: the devices are one per machine.
         let first = ids.first().map(|id| &self.monitors[id]);
@@ -193,14 +194,15 @@ impl Shell {
 
     /// Follows power-profiles-daemon while the power mode's widget or the
     /// NZXT widget is wanted, or the NZXT thread found a device, which runs
-    /// the NZXT mode the active mode names with or without either widget. A
+    /// the NZXT mode the active mode names with or without either widget, or
+    /// while the battery's panel shows, which has the power mode's stops. A
     /// device found, rather than the NZXT settings alone, so that a machine
     /// without one doesn't follow the daemon for nothing.
     pub(super) fn follow_power_mode(&self) {
         use crate::widgets::{nzxt, powermode};
         let widgets = [powermode::NAME, nzxt::NAME];
         let wanted = widgets.iter().any(|name| self.wanting(name).is_some());
-        powermode::follow(wanted || nzxt::found());
+        powermode::follow(wanted || nzxt::found() || self.battery_followed);
     }
 
     /// Follows GameMode while its games turn the game mode on, by the first
@@ -262,7 +264,10 @@ impl Shell {
     /// in more places than one, as a card folds, moves to another widget or
     /// goes with its monitor. GameMode is followed, besides for its games,
     /// while the power mode's panel shows, whether a bar holds the widget
-    /// or not, as [`Shell::follow_gamemoded`] has it.
+    /// or not, as [`Shell::follow_gamemoded`] has it. The battery's last day
+    /// and the power mode are followed while the battery's panel shows,
+    /// which alone draws the one and switches the other, whether a bar
+    /// holds the widget or not.
     pub(super) fn follow_unheld(&mut self) {
         let shown = self.unheld_shown();
         if shown != self.unheld_followed {
@@ -279,6 +284,12 @@ impl Shell {
                 powermode::reread_governor();
             }
             self.follow_gamemoded();
+        }
+        let shows = self.panel_shows(crate::widgets::battery::NAME);
+        if shows != self.battery_followed {
+            self.battery_followed = shows;
+            crate::widgets::battery::follow_history(shows);
+            self.follow_power_mode();
         }
     }
 

@@ -156,11 +156,13 @@ local settings: Settings = {
         -- scheme tonish for its menus, toolbars and dialogs, which tonish
         -- selects in registrymodifications.xcu, with LibreOffice's own theme
         -- on, all while LibreOffice is closed; the page keeps LibreOffice's
-        -- colours.
+        -- colours. Luciole gets its palette in its own colors.toml, which
+        -- tonish writes over.
         --
-        -- Running kitty, btop, cava, yazi, Hyprland, Vesktop, Zed and Code take
-        -- a change at once, and so do a Neovim that shows tonish's scheme and a
-        -- Spotify that runs tonish's extension; the rest take it as they start.
+        -- Running kitty, btop, cava, yazi, Hyprland, Vesktop, Zed, Code and
+        -- Luciole take a change at once, and so do a Neovim that shows tonish's
+        -- scheme and a Spotify that runs tonish's extension; the rest take it
+        -- as they start.
         -- Zen takes a change of light or dark at once, while its theme is
         -- "System theme — auto". Vesktop takes font.family too, and so does
         -- kitty, where the family is monospaced. Switched off, an app loses
@@ -185,6 +187,7 @@ local settings: Settings = {
             zen = false,
             spicetify = false,
             libreoffice = false,
+            luciole = false,
         },
 
         -- Colours of your own over every scheme's, a set for the dark side
@@ -251,15 +254,16 @@ local settings: Settings = {
         -- pixels.
         gap = 0,
 
-        -- Hide.Maximised thins the bar to a strip over a tiled window that
-        -- fills the monitor on Hyprland, up to its gaps: a lone window, a
-        -- column as wide as the monitor, or one you maximise. A floating
-        -- window never does. The bar keeps only the strip's room, so the
-        -- window takes the rest. Rest the pointer on the strip, or click it,
-        -- and the bar comes out over the window; it thins again once the
-        -- pointer has left it. Hide.Never keeps the bar as it is. Only
-        -- Hyprland says where windows are; `tonish msg bar hide`, `reveal`
-        -- and `toggle` thin it and bring it back on any compositor.
+        -- Hide.Maximised hides the bar over a tiled window that fills the
+        -- monitor on Hyprland, up to its gaps: a lone window, a column as
+        -- wide as the monitor, or one you maximise. A floating window never
+        -- does. The bar folds into its edge and keeps no room, so the window
+        -- takes the whole edge. Rest the pointer on the monitor's edge where
+        -- the bar was, or click there, and the bar comes out over the
+        -- window; it hides again once the pointer has left it. Hide.Never
+        -- keeps the bar as it is. Only Hyprland says where windows are;
+        -- `tonish msg bar hide`, `reveal` and `toggle` hide it and bring it
+        -- back on any compositor.
         hide = Hide.Never,
 
         -- How round the bar's corners are inside its line, in pixels, up to
@@ -568,17 +572,24 @@ local settings: Settings = {
         input = true,
 
         -- The indicator: when the volume or the mute of the output or the
-        -- input changes, from the keys, the wheel or another app, it comes
-        -- out of the right edge of the focused monitor, the output's level
-        -- above the input's, and goes back `indicator_duration` later. The
-        -- wheel over a level turns it, and a click on its icon mutes it. Over
-        -- a fullscreen window, on Hyprland, it shows what `fullscreen` says
-        -- instead.
+        -- input changes, from the keys, the wheel or another app, or a
+        -- monitor's brightness changes through tonish, it comes out of the
+        -- right edge of the focused monitor, or of the monitor whose
+        -- brightness changed, the output's level above the input's and the
+        -- brightness below them, and goes back `indicator_duration` later.
+        -- The wheel over a level turns it, and a click on a volume's icon
+        -- mutes it. Over a fullscreen window, on Hyprland, it shows what
+        -- `fullscreen` says instead.
         indicator = true,
 
         -- With the indicator, resting the pointer on the monitor's right edge
         -- brings it out too, for as long as the pointer stays on it.
         edge = true,
+
+        -- With the edge, how long the pointer rests on it before the
+        -- indicator comes out, in seconds, from 0.05 to 2: long enough that
+        -- a pointer passing to another monitor brings nothing.
+        edge_delay = 0.15,
 
         -- How long the indicator stays out after the last change, its line
         -- too, in seconds, from 0.5 to 5.
@@ -591,15 +602,21 @@ local settings: Settings = {
         -- says.
         indicator_place = IndicatorPlace.Middle,
 
-        -- How large its icons, meters and figures are, from 0.6 to 2 times
-        -- their size at the bar's text size. The padding below keeps its
-        -- pixels.
+        -- How large the whole indicator is, its icons, meters, figures and
+        -- padding, from 0.6 to 2 times its size at the bar's text size.
         indicator_scale = 1,
 
-        -- The room round the indicator's levels, and between the two, in
-        -- pixels, from 0 to 24. The indicator is as deep as its levels and
-        -- this room need.
+        -- The room round the indicator's levels, and between them, in pixels
+        -- at a scale of 1, from 0 to 24. The indicator is as deep as its
+        -- levels and this room need.
         indicator_padding = 6,
+
+        -- The levels the indicator holds, whose changes bring it out: the
+        -- output's volume, the input's, and the monitor's brightness, where
+        -- tonish can set it. With none, it never comes out.
+        indicator_output = true,
+        indicator_input = true,
+        indicator_brightness = true,
 
         -- What a change shows over a fullscreen window, on Hyprland, which
         -- alone tells tonish of one: SoundFullscreen.Line, the line below,
@@ -632,13 +649,15 @@ local settings: Settings = {
         -- so that it never shows a level that wasn't set.
         level_stiffness = 300,
 
-        -- The colours of the output's level and of the input's on the
-        -- indicator: the colour scheme's accent and its second colour,
-        -- "scheme"; another of the scheme's by its word, which follows the
-        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
-        -- or "text"; or one of their own, "#rrggbb".
+        -- The colours of the output's level, the input's and the
+        -- brightness's on the indicator: the colour scheme's accent, its
+        -- second colour and its good one, "scheme"; another of the scheme's
+        -- by its word, which follows the scheme as it changes: "accent",
+        -- "second", "alert", "good", "bad" or "text"; or one of their own,
+        -- "#rrggbb".
         output_color = "scheme",
         input_color = "scheme",
+        brightness_color = "scheme",
 
         -- The colour of a level past 100 % on the indicator: the colour
         -- scheme's alert, "scheme"; another of the scheme's by its word,
@@ -647,11 +666,12 @@ local settings: Settings = {
         amplified_color = "scheme",
 
         -- The line's own colours, over a fullscreen window, as the
-        -- indicator's above: the output's level, the input's and a level
-        -- past 100 %, the colour scheme's accent, its second colour and its
-        -- alert for "scheme".
+        -- indicator's above: the output's level, the input's, the brightness
+        -- and a level past 100 %, the colour scheme's accent, its second
+        -- colour, its good one and its alert for "scheme".
         line_output_color = "scheme",
         line_input_color = "scheme",
+        line_brightness_color = "scheme",
         line_amplified_color = "scheme",
 
         -- The track behind the line's level: the colour scheme's surface,
@@ -1189,6 +1209,45 @@ local settings: Settings = {
         logout = "",
     },
 
+    -- The battery, "battery" in `widgets`: on the bar, a battery filled
+    -- to its level, with a bolt over it while it charges, and the level,
+    -- the time left or to full, or both beside it, as `level` and `time`
+    -- say; on its panel, the level with the limit marked, the last day as
+    -- a graph, the state, the power drawn, the battery's health and its
+    -- limit, the power mode, and the batteries of other devices, such as a
+    -- mouse. It needs UPower, and shows a battery struck through without
+    -- it or a battery.
+    -- `tonish msg battery` prints the level and the time.
+    battery = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
+        },
+
+        -- The level in percent, from 5 to 50, below which the battery, its
+        -- fill and the text turn the scheme's bad colour while the machine
+        -- runs on the battery.
+        alert = 15,
+
+        -- The level beside the battery, as 79%, before the time where both
+        -- are on.
+        level = false,
+
+        -- The time left, or to full while it charges, beside the battery, as
+        -- 3:42. With `level` off, the level stands in where there is no
+        -- time to tell, as while the charge limit holds it. With both off,
+        -- the battery stands alone.
+        time = true,
+    },
+
     -- The power mode, "powermode" in `widgets`: on the bar, a leaf for
     -- the power saver, a gauge for balanced or a bolt for performance,
     -- which the wheel steps through; on its panel, a slider with a stop for
@@ -1617,6 +1676,7 @@ local settings: Settings = {
     -- VPN and Tailscale), "bluetooth", "updates" (the packages'),
     -- "notifications" (the bell), "tray" (the apps' icons), "clock",
     -- "power" (the menu that locks, logs out, sleeps and powers off),
+    -- "battery" (the level and the time left, from UPower),
     -- "powermode" (power saver, balanced or performance), "nzxt" (an NZXT
     -- Kraken's liquid, its curves, its screen and the lighting), "gamemode"
     -- (the game mode, on or off), and "spacer", "spacer2" and "spacer3",

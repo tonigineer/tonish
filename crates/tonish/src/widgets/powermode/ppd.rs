@@ -92,7 +92,7 @@ impl Mode {
     }
 
     /// Its symbol struck through, for a mode that can't be set.
-    pub(super) fn struck(self) -> Symbol {
+    pub(crate) fn struck(self) -> Symbol {
         match self {
             Mode::PowerSaver => Symbol::LeafOff,
             Mode::Balanced => Symbol::GaugeOff,

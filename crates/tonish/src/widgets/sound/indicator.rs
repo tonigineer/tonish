@@ -1,11 +1,12 @@
-//! The sound's indicator. When the volume or the mute of the output or the
-//! input in use changes, from the keys, the wheel or another app, both
-//! levels come out of the monitor's right edge for a moment, the output's
-//! above the input's, each an icon, an upright meter and its figure. Over a
-//! fullscreen window, with the shipped settings, a line along the bottom or
-//! the top edge shows the level that changed instead, out of the way of a
-//! game or a video. The pointer resting on the right edge brings the levels
-//! out too.
+//! The levels' indicator. When the volume or the mute of the output or the
+//! input in use changes, from the keys, the wheel or another app, or a
+//! monitor's brightness changes through tonish, the levels the settings
+//! switch on come out of the monitor's right edge for a moment, the
+//! output's above the input's and the brightness below them, each an icon,
+//! an upright meter and its figure. Over a fullscreen window, with the
+//! shipped settings, a line along the bottom or the top edge shows the
+//! level that changed instead, out of the way of a game or a video. The
+//! pointer resting on the right edge brings the levels out too.
 //!
 //! The shell decides where and when it shows, and lists its surfaces; this
 //! module tells a change apart, lays the indicator out and draws it.
@@ -22,19 +23,17 @@ use crate::config::{
 };
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
+use crate::icons::symbols::Symbol;
 use crate::liquid::Edge;
 use crate::liquid::badge::{self, Badge};
 use crate::motion::{Spring, smoothstep};
 use crate::theme::Theme;
-use crate::units::volume;
+use crate::units::{percent, volume};
+use crate::widgets::brightness;
 use crate::widgets::hover::DROP_TEXT;
 use crate::widgets::sheet::{SHADOW_ROUNDS, clip, draw_upright_meter};
 use crate::widgets::{Align, Pen};
 
-/// How long the pointer rests on the right edge before it comes out:
-/// enough that a pointer flung past the edge on its way to another monitor
-/// brings nothing.
-pub(crate) const EDGE_REST: Duration = Duration::from_millis(150);
 /// How long it stays out once the pointer has left it and the edge.
 pub(crate) const LINGER: Duration = Duration::from_millis(600);
 /// The width of the strip along the right edge that takes the pointer, in
@@ -122,16 +121,51 @@ impl LineLook {
 
 // ── Changes ──────────────────────────────────────────────────────────────────
 
+/// A level the indicator holds, in the order its columns run along the
+/// edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Output,
+    Input,
+    /// The brightness of the monitor the indicator is on.
+    Brightness,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Output, Kind::Input, Kind::Brightness];
+
+    /// The sound's device whose volume it is, where it is one.
+    pub(crate) fn target(self) -> Option<Target> {
+        match self {
+            Kind::Output => Some(Target::Output),
+            Kind::Input => Some(Target::Input),
+            Kind::Brightness => None,
+        }
+    }
+
+    /// The most its level goes to, 1 at full, with volumes up to `most`: a
+    /// monitor's brightness stops at its own most, which nothing amplifies.
+    fn most(self, most: f32) -> f32 {
+        match self {
+            Kind::Brightness => 1.0,
+            Kind::Output | Kind::Input => most,
+        }
+    }
+}
+
 /// The output's and the input's volumes as last seen, which tell a change
 /// of either apart from the rest of what the sound's reader reports, such
-/// as an app that starts playing.
+/// as an app that starts playing, and a monitor's brightness, which the
+/// shell adds for the monitor the indicator shows on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Levels {
     output: Option<Level>,
     input: Option<Level>,
+    brightness: Option<Level>,
 }
 
-/// A device's volume, by the device's name.
+/// A device's volume, by the device's name, or a monitor's brightness, as
+/// a share of its most, by the monitor's name, which is never muted.
 #[derive(Clone, Debug, PartialEq)]
 struct Level {
     device: String,
@@ -157,6 +191,7 @@ impl Levels {
         Self {
             output: level(true),
             input: level(false),
+            brightness: None,
         }
     }
 
@@ -169,37 +204,61 @@ impl Levels {
         }
     }
 
-    /// Whether there is a level to show.
+    /// Whether there is sound to show.
     pub(crate) fn any(&self) -> bool {
         self.output.is_some() || self.input.is_some()
     }
+
+    /// These, with monitor `name`'s brightness at `share` of its most.
+    pub(crate) fn with_brightness(&self, name: &str, share: f32) -> Self {
+        Self {
+            brightness: Some(Level {
+                device: name.to_owned(),
+                volume: share,
+                muted: false,
+            }),
+            ..self.clone()
+        }
+    }
+
+    /// The brightness of the monitor it was read for, as a share of its
+    /// most, where it has one.
+    pub(crate) fn brightness(&self) -> Option<f32> {
+        self.brightness.as_ref().map(|l| l.volume)
+    }
+
+    fn level(&self, kind: Kind) -> Option<&Level> {
+        match kind {
+            Kind::Output => self.output.as_ref(),
+            Kind::Input => self.input.as_ref(),
+            Kind::Brightness => self.brightness.as_ref(),
+        }
+    }
 }
 
-/// The levels of the sound [`draw_example`] draws from, with the output's
-/// volume `output` and the input's `input`, each a share of full.
-pub(crate) fn example_levels(output: f32, input: f32) -> Levels {
-    Levels::of(&pulse::example(output, input))
+/// The levels [`draw_example`] draws from, with the output's volume
+/// `output`, the input's `input` and a monitor's brightness `brightness`,
+/// each a share of full.
+pub(crate) fn example_levels(output: f32, input: f32, brightness: f32) -> Levels {
+    Levels::of(&pulse::example(output, input)).with_brightness("example", brightness)
 }
 
-/// Which of the output and the input changed from `before` to `now`, the
-/// output where both did: its volume or its mute, on the same device. A
-/// first reading changes nothing, and neither does a device coming, going
-/// or taking another's place, as headphones plugged in do, which is no
-/// change of a level that the user made.
-pub(crate) fn changed(before: &Levels, now: &Levels) -> Option<Target> {
-    let moved = |a: &Option<Level>, b: &Option<Level>| match (a, b) {
+/// Which level changed from `before` to `now`, the first in [`Kind`]'s
+/// order where several did: its volume or its mute, on the same device, or
+/// the brightness of the same monitor. A first reading changes nothing,
+/// and neither does a device coming, going or taking another's place, as
+/// headphones plugged in do, which is no change of a level that the user
+/// made.
+pub(crate) fn changed(before: &Levels, now: &Levels) -> Option<Kind> {
+    let moved = |a: Option<&Level>, b: Option<&Level>| match (a, b) {
         (Some(a), Some(b)) => {
             a.device == b.device && (a.muted != b.muted || (a.volume - b.volume).abs() >= MOVED)
         }
         _ => false,
     };
-    if moved(&before.output, &now.output) {
-        Some(Target::Output)
-    } else if moved(&before.input, &now.input) {
-        Some(Target::Input)
-    } else {
-        None
-    }
+    (Kind::ALL)
+        .into_iter()
+        .find(|&k| moved(before.level(k), now.level(k)))
 }
 
 // ── Showing ──────────────────────────────────────────────────────────────────
@@ -207,7 +266,7 @@ pub(crate) fn changed(before: &Levels, now: &Levels) -> Option<Target> {
 /// What the indicator shows, as it comes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Form {
-    /// Both levels, out of the monitor's right edge.
+    /// The levels it holds, out of the monitor's right edge.
     Columns,
     /// The level that changed, along the bottom or the top edge, over a
     /// fullscreen window.
@@ -220,9 +279,14 @@ pub(crate) struct Showing {
     pub(crate) output: OutputId,
     pub(crate) form: Form,
     /// The level the last change was of, at full strength beside the
-    /// other's faint one until the pointer comes; none where the edge
+    /// others' faint ones until the pointer comes; none where the edge
     /// brought it out.
-    pub(crate) changed: Option<Target>,
+    pub(crate) changed: Option<Kind>,
+    /// The levels it holds, as they were when it came out, which its box
+    /// keeps room for while it shows.
+    kinds: Vec<Kind>,
+    /// The monitor whose brightness it holds, by its name.
+    monitor: Option<String>,
     /// The levels' box, across and along the edge, as measured when it came
     /// out, which its surface keeps while it shows.
     columns: (f32, f32),
@@ -236,15 +300,16 @@ pub(crate) struct Showing {
     pub(crate) pointer: Option<(f32, f32)>,
     /// The level whose bar the pointer holds, which follows the pointer
     /// until the button goes up, and keeps it out.
-    pub(crate) held: Option<Target>,
+    pub(crate) held: Option<Kind>,
     /// How far it is out, from 0 to 1, and past 1 as it overshoots.
     spring: Spring,
-    /// The output's level and the input's, as their meters show them.
-    meters: [Meter; 2],
+    /// Its levels as their meters show them, one for each of `kinds`.
+    meters: Vec<Meter>,
     /// How long a meter is, in tonish's pixels, which its springs count in:
     /// the line's length, as its look has it, over a fullscreen window.
     length: f32,
-    /// The most a volume goes to, 1 at full, which the meters run to.
+    /// The most a volume goes to, 1 at full, which the sound's meters run
+    /// to.
     most: f32,
     /// How its line looks, which it keeps while it shows, as its surface
     /// keeps the depth and the edge the look needs.
@@ -326,17 +391,18 @@ impl Meter {
 }
 
 impl Showing {
-    /// Coming out on monitor `output` in `form`, its levels' box as
-    /// [`Look::measure`] has it, on a monitor `width` wide in tonish's
-    /// pixels, as `anim`, the motion the monitor plays, has the panels come
-    /// out, and staying as long as `config` says, from `now`. Its meters
+    /// Coming out on monitor `output` in `form`, holding `kinds`, its
+    /// levels' box as [`Look::measure`] has it, on a monitor `width` wide
+    /// in tonish's pixels, as `anim`, the motion the monitor plays, has the
+    /// panels come out, and staying as long as `config` says, from `now`. Its meters
     /// start at the levels `before` the change and ease to the levels `now`:
     /// started at the levels now, a single press, the most common change,
     /// would show the line already at its end.
     pub(crate) fn new(
         output: OutputId,
         form: Form,
-        changed: Option<Target>,
+        changed: Option<Kind>,
+        kinds: Vec<Kind>,
         columns: (f32, f32),
         width: f32,
         [before, levels]: [&Levels; 2],
@@ -351,27 +417,29 @@ impl Showing {
             Form::Columns => METER.0 * look.em,
         };
         let level = level_motion(config);
-        let meter = |from: &Option<Level>, to: &Option<Level>| {
-            let mut m = Meter::at(from.as_ref().or(to.as_ref()), look.most, length);
+        let meter = |kind: Kind| {
+            let (from, to, most) = (before.level(kind), levels.level(kind), kind.most(look.most));
+            let mut m = Meter::at(from.or(to), most, length);
             if let Some(to) = to {
-                m.aim(to, look.most, length, level, false);
+                m.aim(to, most, length, level, false);
             }
             m
         };
+        let meters = kinds.iter().map(|&k| meter(k)).collect();
+        let monitor = levels.brightness.as_ref().map(|l| l.device.clone());
         let mut showing = Self {
             output,
             form,
             changed,
+            kinds,
+            monitor,
             columns,
             until: now + shown,
             shown,
             pointer: None,
             held: None,
             spring: Spring::new(0.0),
-            meters: [
-                meter(&before.output, &levels.output),
-                meter(&before.input, &levels.input),
-            ],
+            meters,
             length,
             most: look.most,
             line,
@@ -385,8 +453,9 @@ impl Showing {
     }
 
     /// As [`Showing::new`], after a change of the output, for a preview in
-    /// the settings, which plays the settings' own springs. Its monitor is
-    /// none of the shell's, so it must never reach the shell's indicator.
+    /// the settings, which plays the settings' own springs, holding the
+    /// levels the settings switch on. Its monitor is none of the shell's, so
+    /// it must never reach the shell's indicator.
     pub(crate) fn example(
         form: Form,
         columns: (f32, f32),
@@ -395,28 +464,37 @@ impl Showing {
         now: Instant,
         config: &Config,
     ) -> Self {
-        let (output, changed) = (OutputId(0), Some(Target::Output));
+        let (output, changed) = (OutputId(0), Some(Kind::Output));
         let anim = &config.animation;
+        let [_, to] = levels;
+        let kinds = Look::new(config).kinds(to.any(), to.brightness.is_some());
         Self::new(
-            output, form, changed, columns, width, levels, now, config, anim,
+            output, form, changed, kinds, columns, width, levels, now, config, anim,
         )
     }
 
-    /// Aims the meters at `levels`, as the sound was read again while it
-    /// shows. Returns whether one moved, for a frame.
+    /// Aims the meters at `levels`, as the sound or the brightness was read
+    /// again while it shows, but for another monitor's brightness. Returns
+    /// whether one moved, for a frame.
     pub(crate) fn follow(&mut self, levels: &Levels) -> bool {
         let (most, length, m) = (self.most, self.length, self.level);
         let mut aimed = false;
-        let levels = [
-            (Target::Output, &levels.output),
-            (Target::Input, &levels.input),
-        ];
-        for (meter, (target, level)) in self.meters.iter_mut().zip(levels) {
-            if let Some(level) = level {
-                aimed |= meter.aim(level, most, length, m, self.held == Some(target));
+        for (meter, &kind) in self.meters.iter_mut().zip(&self.kinds) {
+            let Some(level) = levels.level(kind) else {
+                continue;
+            };
+            if kind == Kind::Brightness && self.monitor.as_deref() != Some(&level.device) {
+                continue;
             }
+            let held = self.held == Some(kind);
+            aimed |= meter.aim(level, kind.most(most), length, m, held);
         }
         aimed
+    }
+
+    /// Whether it holds `kind`'s level.
+    pub(crate) fn holds(&self, kind: Kind) -> bool {
+        self.kinds.contains(&kind)
     }
 
     /// Takes the settings as `config` has them after a change while it
@@ -433,35 +511,38 @@ impl Showing {
         self.follow(levels);
     }
 
-    /// `target`'s level as its meter shows it now: its share of the meter,
-    /// and how far it has gone faint for a mute, each from 0 to 1.
-    pub(crate) fn meter(&self, target: Target) -> (f32, f32) {
-        let m = self.meter_of(target);
-        let share = (m.along.value / self.length).clamp(0.0, 1.0);
-        (share, m.muted.value.clamp(0.0, 1.0))
+    /// `kind`'s level as its meter shows it now: its share of the meter,
+    /// and how far it has gone faint for a mute, each from 0 to 1, or
+    /// nothing where it doesn't hold the level.
+    pub(crate) fn meter(&self, kind: Kind) -> (f32, f32) {
+        self.meter_of(kind).map_or((0.0, 0.0), |m| {
+            let share = (m.along.value / self.length).clamp(0.0, 1.0);
+            (share, m.muted.value.clamp(0.0, 1.0))
+        })
     }
 
-    /// The volume `target`'s meter shows while it moves to a change of the
+    /// The volume `kind`'s meter shows while it moves to a change of the
     /// volume, a share of full, or none once it has come to rest.
-    fn counting(&self, target: Target) -> Option<f32> {
-        let v = self.meter_of(target).volume;
+    fn counting(&self, kind: Kind) -> Option<f32> {
+        let v = self.meter_of(kind)?.volume;
         (!v.settled()).then_some(v.value)
     }
 
-    /// How fast `target`'s level moves: its fill's end, in tonish's pixels
-    /// a second, and its mute, in shares a second.
-    fn speed(&self, target: Target) -> (f32, f32) {
-        let m = self.meter_of(target);
-        (m.along.velocity, m.muted.velocity)
+    /// How fast `kind`'s level moves: its fill's end, in tonish's pixels a
+    /// second, and its mute, in shares a second.
+    fn speed(&self, kind: Kind) -> (f32, f32) {
+        self.meter_of(kind)
+            .map_or((0.0, 0.0), |m| (m.along.velocity, m.muted.velocity))
     }
 
-    fn meter_of(&self, target: Target) -> &Meter {
-        &self.meters[usize::from(target != Target::Output)]
+    fn meter_of(&self, kind: Kind) -> Option<&Meter> {
+        let i = self.kinds.iter().position(|&k| k == kind)?;
+        self.meters.get(i)
     }
 
     /// Out again, or still, after another change, of `changed`, for as
     /// long as it stays from `now`.
-    pub(crate) fn again(&mut self, changed: Option<Target>, now: Instant) {
+    pub(crate) fn again(&mut self, changed: Option<Kind>, now: Instant) {
         if self.pointer.is_none() {
             self.changed = changed;
         }
@@ -548,14 +629,20 @@ pub(crate) struct Look {
     /// The frame's colour, where a frame runs along the edge, which the
     /// indicator is one with.
     frame: Option<Rgba>,
-    /// The room round the levels, and on either side of the rule between
-    /// them, in tonish's pixels.
+    /// The room round the levels, and on either side of the rules between
+    /// them, in tonish's pixels at the indicator's scale.
     padding: f32,
     /// Where along the edge's straight part the box hangs.
     place: IndicatorPlace,
-    /// The output's level's colour and the input's.
+    /// The output's level's colour, the input's and the brightness's.
     output: Paint,
     input: Paint,
+    brightness: Paint,
+    /// A notch of the wheel over the brightness, a share of its most.
+    brightness_step: f32,
+    /// Whether it holds the output's level, the input's and the
+    /// brightness, in [`Kind`]'s order, where they are to be read.
+    shows: [bool; 3],
     /// A level's colour past 100 %.
     amplified: Paint,
     line: LineColours,
@@ -572,6 +659,7 @@ pub(crate) struct Look {
 struct LineColours {
     output: Paint,
     input: Paint,
+    brightness: Paint,
     amplified: Paint,
     track: Paint,
     /// From 0 to 1.
@@ -585,6 +673,7 @@ impl LineColours {
         Self {
             output: s.line_output_color,
             input: s.line_input_color,
+            brightness: s.line_brightness_color,
             amplified: s.line_amplified_color,
             track: s.line_track_color,
             track_opacity: s.line_track_opacity / 100.0,
@@ -614,10 +703,17 @@ impl Look {
             most: c.sound.most / 100.0,
             step: c.sound.step / 100.0,
             frame: (c.frame.width > 0.0).then_some(c.frame.color),
-            padding: c.sound.indicator_padding,
+            padding: c.sound.indicator_padding * c.sound.indicator_scale,
             place: c.sound.indicator_place,
             output: c.sound.output_color,
             input: c.sound.input_color,
+            brightness: c.sound.brightness_color,
+            brightness_step: c.brightness.step / 100.0,
+            shows: [
+                c.sound.indicator_output,
+                c.sound.indicator_input,
+                c.sound.indicator_brightness,
+            ],
             amplified: c.sound.amplified_color,
             line: LineColours::new(c),
             shadow: c.shadow,
@@ -636,15 +732,40 @@ impl Look {
             Form::Line => Self {
                 output: Paint::Scheme,
                 input: Paint::Scheme,
+                brightness: Paint::Scheme,
                 amplified: Paint::Scheme,
                 ..self
             },
         }
     }
 
-    /// `target`'s colour on the box in `t`.
-    fn tone(&self, t: &Theme, target: Target) -> Rgba {
-        tone(t, target, [self.output, self.input])
+    /// The levels it holds, in [`Kind`]'s order: those the settings switch
+    /// on, the sound's where there is `sound` to read, and the brightness
+    /// where its monitor has one tonish can set, `brightness`.
+    pub(crate) fn kinds(&self, sound: bool, brightness: bool) -> Vec<Kind> {
+        let there = [sound, sound, brightness];
+        (Kind::ALL.into_iter())
+            .zip(self.shows.into_iter().zip(there))
+            .filter_map(|(k, (shows, there))| (shows && there).then_some(k))
+            .collect()
+    }
+
+    /// How many levels it holds at most, as the settings switch them on.
+    fn most_kinds(&self) -> usize {
+        self.kinds(true, true).len()
+    }
+
+    /// `kind`'s colour on the box in `t`.
+    fn tone(&self, t: &Theme, kind: Kind) -> Rgba {
+        tone(t, kind, [self.output, self.input, self.brightness])
+    }
+
+    /// A notch of the wheel over `kind`'s level, a share of its most.
+    fn step(&self, kind: Kind) -> f32 {
+        match kind {
+            Kind::Brightness => self.brightness_step,
+            Kind::Output | Kind::Input => self.step,
+        }
     }
 
     /// A level's colour past 100 % in `t`, where the server amplifies what
@@ -653,11 +774,11 @@ impl Look {
         self.amplified.resolve(t, t.alert)
     }
 
-    /// The levels' box, across and along the edge, with `fonts` set to the
-    /// bar's font. It is as deep as the widest of what it may hold across,
-    /// whatever the levels are, so that it keeps its size as they change,
-    /// with the padding on either side.
-    pub(crate) fn measure(&self, fonts: &mut Fonts) -> (f32, f32) {
+    /// The box of `n` levels, across and along the edge, with `fonts` set to
+    /// the bar's font. It is as deep as the widest of what it may hold
+    /// across, whatever the levels are, so that it keeps its size as they
+    /// change, with the padding on either side.
+    pub(crate) fn measure(&self, fonts: &mut Fonts, n: usize) -> (f32, f32) {
         let em = self.em;
         let most = volume(self.most);
         let figure = ["muted", "none", most.as_str()]
@@ -665,20 +786,20 @@ impl Look {
             .into_iter()
             .fold(0.0, f32::max);
         let holds = (ICON * em).max((METER.1 + 2.0 * MARK.0) * em).max(figure);
-        (holds + 2.0 * self.padding, self.length())
+        (holds + 2.0 * self.padding, self.length(n))
     }
 
-    /// The levels' box along the edge, which needs no fonts, unlike its
-    /// depth.
-    fn length(&self) -> f32 {
-        2.0 * COLUMN * self.em + 4.0 * self.padding
+    /// The box of `n` levels along the edge, which needs no fonts, unlike
+    /// its depth: each column with the padding on either side.
+    fn length(&self, n: usize) -> f32 {
+        n as f32 * (COLUMN * self.em + 2.0 * self.padding)
     }
 
     /// How long the box is along its edge with its line and its concave
     /// corners as large as they get, without the fonts that [`Look::hung`]
     /// needs for the depth they are cut to: at least as long as it hangs.
     pub(crate) fn most_hung(&self) -> f32 {
-        self.length() + 2.0 * badge::beside(&self.edges.outside())
+        self.length(self.most_kinds()) + 2.0 * badge::beside(&self.edges.outside())
     }
 
     /// The whole shape's corners, its line round the box, cut to the box's
@@ -713,22 +834,25 @@ impl Look {
     }
 }
 
-/// `target`'s colour in `t`, of the `output`'s and the `input`'s: the
-/// output's follows the scheme's accent, and the input's its second colour,
-/// where they have none of their own.
-fn tone(t: &Theme, target: Target, [output, input]: [Paint; 2]) -> Rgba {
-    match target {
-        Target::Output => output.resolve(t, t.primary),
-        _ => input.resolve(t, t.secondary),
+/// `kind`'s colour in `t`, of the `output`'s, the `input`'s and the
+/// `brightness`'s: the output's follows the scheme's accent, the input's
+/// its second colour, and the brightness's its good one, where they have
+/// none of their own. The alert is the colour past 100 %.
+fn tone(t: &Theme, kind: Kind, [output, input, brightness]: [Paint; 3]) -> Rgba {
+    match kind {
+        Kind::Output => output.resolve(t, t.primary),
+        Kind::Input => input.resolve(t, t.secondary),
+        Kind::Brightness => brightness.resolve(t, t.good),
     }
 }
 
-/// How long the levels' box is along its edge, with the concave corners it
-/// hangs by, as `config` has it, with `fonts` set to the bar's font: the
-/// least room a card's straight side gives it, to hang from there.
+/// How long the levels' box is along its edge at its longest, with every
+/// level the settings switch on, and with the concave corners it hangs by,
+/// as `config` has it, with `fonts` set to the bar's font: the least room
+/// a card's straight side gives it, to hang from there.
 pub(crate) fn hung_length(config: &Config, fonts: &mut Fonts) -> f32 {
     let look = Look::new(config);
-    look.hung(look.measure(fonts))
+    look.hung(look.measure(fonts, look.most_kinds()))
 }
 
 /// Where something `length` long starts at `place` on an edge whose
@@ -765,6 +889,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
                 margin,
                 shade: look.shadow.band(anchor, margin),
                 input: true,
+                through: None,
                 gpu: true,
             }
         }
@@ -784,6 +909,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
             margin: (0, 0, 0, 0),
             shade: (0, 0, 0, 0),
             input: false,
+            through: None,
             gpu: true,
         },
     }
@@ -822,6 +948,7 @@ pub(crate) fn edge_surface(right: &Edge) -> SurfaceSpec {
         margin: (right.straight.0.ceil() as i32, 0, below.ceil() as i32, 0),
         shade: (0, 0, 0, 0),
         input: true,
+        through: None,
         gpu: false,
     }
 }
@@ -834,35 +961,37 @@ struct Columns {
     /// The box's ends along the edge.
     along: (f32, f32),
     edges: Edges,
-    /// Each level's column, by where it starts along the edge: the
-    /// output's, then the input's.
-    tops: [(Target, f32); 2],
-    /// The rule between them, along.
-    rule: f32,
+    /// Each level's column, by where it starts along the edge, in
+    /// [`Kind`]'s order.
+    tops: Vec<(Kind, f32)>,
+    /// The rules between neighbours, along.
+    rules: Vec<f32>,
     padding: f32,
     em: f32,
 }
 
 impl Columns {
-    /// In a box `columns` large, across and along `edge`.
-    fn new(look: &Look, columns: (f32, f32), edge: &Edge) -> Self {
-        let (depth, length) = columns;
+    /// `showing`'s levels, in its box across and along `edge`.
+    fn new(look: &Look, showing: &Showing, edge: &Edge) -> Self {
+        let columns @ (depth, length) = showing.columns;
         let (em, padding) = (look.em, look.padding);
         // Its line's and its concave corners' room before it: on its own
         // surface, which is as long as it hangs, the place leaves it where
         // it is.
         let corner = look.beside(depth);
         let start = along(look.place, edge.straight, look.hung(columns)) + corner;
-        let column = COLUMN * em;
-        let first = start + padding;
-        let second = first + column + 2.0 * padding;
+        let column = COLUMN * em + 2.0 * padding;
+        let tops: Vec<_> = (showing.kinds.iter().enumerate())
+            .map(|(i, &k)| (k, start + padding + i as f32 * column))
+            .collect();
+        let rules = tops.iter().skip(1).map(|&(_, top)| top - padding).collect();
         Self {
             edge: *edge,
             depth,
             along: (start, start + length),
             edges: look.fitted(depth),
-            tops: [(Target::Output, first), (Target::Input, second)],
-            rule: first + column + padding,
+            tops,
+            rules,
             padding,
             em,
         }
@@ -900,15 +1029,13 @@ impl Columns {
         if across < 0.0 || across > self.depth || along < self.along.0 || along > self.along.1 {
             return None;
         }
-        let (target, top) = if along < self.rule {
-            self.tops[0]
-        } else {
-            self.tops[1]
-        };
+        let column = self.rules.iter().filter(|&&rule| along >= rule).count();
+        let &(kind, top) = self.tops.get(column)?;
+        // The sun mutes nothing: its press falls to the column's.
         let c = self.icon(top);
         let reach = (ICON / 2.0 + GAP / 2.0) * self.em;
-        if (at.0 - c.x).abs() <= reach && (at.1 - c.y).abs() <= reach {
-            return Some(Hit::Icon(target));
+        if kind.target().is_some() && (at.0 - c.x).abs() <= reach && (at.1 - c.y).abs() <= reach {
+            return Some(Hit::Icon(kind));
         }
         // The column's whole depth across, rather than the thin meter
         // alone, which is hard to hit; and along, half the room past either
@@ -916,9 +1043,9 @@ impl Columns {
         let [p0, p1] = self.meter(top);
         let past = GAP / 2.0 * self.em;
         if at.1 >= p0.y - past && at.1 <= p1.y + past {
-            return Some(Hit::Meter(target, self.share(top, at) * most));
+            return Some(Hit::Meter(kind, self.share(top, at) * kind.most(most)));
         }
-        Some(Hit::Column(target))
+        Some(Hit::Column(kind))
     }
 
     /// How far `at` is up the meter of the column that starts at `top`,
@@ -929,27 +1056,42 @@ impl Columns {
         ((p1.y - at.1) / (p1.y - p0.y)).clamp(0.0, 1.0)
     }
 
-    /// Where the column of `target`'s level starts along the edge.
-    fn top(&self, target: Target) -> f32 {
-        self.tops[usize::from(target != Target::Output)].1
+    /// Where the column of `kind`'s level starts along the edge.
+    fn top(&self, kind: Kind) -> Option<f32> {
+        (self.tops.iter())
+            .find(|&&(k, _)| k == kind)
+            .map(|&(_, top)| top)
     }
 }
 
 /// What a point on the levels is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
-    /// A level's icon, which mutes it.
-    Icon(Target),
+    /// A volume's icon, which mutes it.
+    Icon(Kind),
     /// A level's meter, at a share of full, where a press sets the level.
-    Meter(Target, f32),
+    Meter(Kind, f32),
     /// The rest of a level's column, which only the wheel turns.
-    Column(Target),
+    Column(Kind),
 }
 
 impl Hit {
-    fn target(self) -> Target {
+    fn kind(self) -> Kind {
         match self {
-            Hit::Icon(t) | Hit::Meter(t, _) | Hit::Column(t) => t,
+            Hit::Icon(k) | Hit::Meter(k, _) | Hit::Column(k) => k,
+        }
+    }
+}
+
+/// Sets `kind`'s level, on the indicator as `showing` has it, to `share`
+/// of full.
+fn set(showing: &Showing, kind: Kind, share: f32) {
+    match kind.target() {
+        Some(t) => pulse::set_volume(t, share),
+        None => {
+            if let Some(name) = &showing.monitor {
+                brightness::set(name, share);
+            }
         }
     }
 }
@@ -966,39 +1108,54 @@ pub(crate) fn scroll(
     at: (f32, f32),
     steps: f32,
 ) -> bool {
-    let Some(hit) = Columns::new(look, showing.columns, edge).hit(at, look.most) else {
+    let Some(hit) = Columns::new(look, showing, edge).hit(at, look.most) else {
         return false;
     };
-    pulse::step(hit.target(), -steps.signum() * look.step, look.most);
+    let (kind, by) = (hit.kind(), -steps.signum() * look.step(hit.kind()));
+    match kind.target() {
+        Some(t) => pulse::step(t, by, look.most),
+        None => {
+            if let Some(name) = &showing.monitor {
+                brightness::step(name, by);
+            }
+        }
+    }
     true
 }
 
-/// A click at `at`: on a level's icon, it mutes the level, or unmutes it,
-/// and on its meter, it sets the level there. Returns the level whose
-/// meter it landed on, which the pointer holds until the button goes up.
-pub(crate) fn press(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> Option<Target> {
-    match Columns::new(look, showing.columns, edge).hit(at, look.most)? {
-        Hit::Icon(t) => pulse::toggle_mute(t),
-        Hit::Meter(t, share) => {
-            pulse::set_volume(t, share);
-            return Some(t);
+/// A click at `at`: on a volume's icon, it mutes the volume, or unmutes
+/// it, and on a level's meter, it sets the level there. Returns the level
+/// whose meter it landed on, which the pointer holds until the button goes
+/// up.
+pub(crate) fn press(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> Option<Kind> {
+    match Columns::new(look, showing, edge).hit(at, look.most)? {
+        Hit::Icon(k) => {
+            if let Some(t) = k.target() {
+                pulse::toggle_mute(t);
+            }
+        }
+        Hit::Meter(k, share) => {
+            set(showing, k, share);
+            return Some(k);
         }
         Hit::Column(_) => {}
     }
     None
 }
 
-/// The pointer at `at` while it holds `target`'s meter: the level follows
+/// The pointer at `at` while it holds `kind`'s meter: the level follows
 /// it along the meter, wherever it is across.
-pub(crate) fn drag(showing: &Showing, look: &Look, edge: &Edge, target: Target, at: (f32, f32)) {
-    let c = Columns::new(look, showing.columns, edge);
-    pulse::set_volume(target, c.share(c.top(target), at) * look.most);
+pub(crate) fn drag(showing: &Showing, look: &Look, edge: &Edge, kind: Kind, at: (f32, f32)) {
+    let c = Columns::new(look, showing, edge);
+    if let Some(top) = c.top(kind) {
+        set(showing, kind, c.share(top, at) * kind.most(look.most));
+    }
 }
 
 /// Whether a click at `at` does something.
 pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> bool {
     matches!(
-        Columns::new(look, showing.columns, edge).hit(at, look.most),
+        Columns::new(look, showing, edge).hit(at, look.most),
         Some(Hit::Icon(_) | Hit::Meter(..))
     )
 }
@@ -1007,7 +1164,7 @@ pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f
 /// what takes the pointer beside the power menu, where no surface of its
 /// own bounds it, and as it folds, where its surface keeps its size.
 pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] {
-    let c = Columns::new(look, showing.columns, edge);
+    let c = Columns::new(look, showing, edge);
     let deep = c.depth * showing.spring.value.clamp(0.0, 1.0);
     let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
     c.edge
@@ -1020,12 +1177,12 @@ pub(crate) fn within(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)
     (p0.x..p1.x).contains(&at.0) && (p0.y..p1.y).contains(&at.1)
 }
 
-/// The middle of `target`'s icon on the indicator as `showing` has it,
+/// The middle of `kind`'s icon on the indicator as `showing` has it,
 /// hanging from `edge`, for the shell's tests.
 #[cfg(test)]
-pub(crate) fn icon(showing: &Showing, look: &Look, edge: &Edge, target: Target) -> (f32, f32) {
-    let c = Columns::new(look, showing.columns, edge);
-    let at = c.icon(c.top(target));
+pub(crate) fn icon(showing: &Showing, look: &Look, edge: &Edge, kind: Kind) -> (f32, f32) {
+    let c = Columns::new(look, showing, edge);
+    let at = c.icon(c.top(kind).expect("the indicator holds the level"));
     (at.x, at.y)
 }
 
@@ -1037,19 +1194,19 @@ pub(crate) fn on_meter(
     showing: &Showing,
     look: &Look,
     edge: &Edge,
-    target: Target,
+    kind: Kind,
     share: f32,
 ) -> (f32, f32) {
-    let c = Columns::new(look, showing.columns, edge);
-    let [p0, p1] = c.meter(c.top(target));
+    let c = Columns::new(look, showing, edge);
+    let [p0, p1] = c.meter(c.top(kind).expect("the indicator holds the level"));
     ((p0.x + p1.x) / 2.0, p1.y - (p1.y - p0.y) * share)
 }
 
 // ── Drawing ──────────────────────────────────────────────────────────────────
 
 /// The indicator as `showing` has it now: the levels hanging from `edge`,
-/// or the line along an edge of a surface `size` large. Nothing while the
-/// sound is not to be read.
+/// or the line along an edge of a surface `size` large. The sound's levels
+/// show none while the sound is not to be read.
 pub(crate) fn draw(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -1058,11 +1215,9 @@ pub(crate) fn draw(
     size: (f32, f32),
     edge: &Edge,
 ) {
-    let Some(Ok(a)) = pulse::audio() else {
-        return;
-    };
+    let a = pulse::audio().and_then(Result::ok);
     let area = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
-    draw_from(scene, pen, &a, showing, look, area, edge);
+    draw_from(scene, pen, a.as_ref(), showing, look, area, edge);
 }
 
 /// As [`draw`], from the made-up sound with the output's volume and the
@@ -1079,7 +1234,7 @@ pub(crate) fn draw_example(
     edge: &Edge,
 ) {
     let a = pulse::example(output, input);
-    draw_from(scene, pen, &a, showing, look, area, edge);
+    draw_from(scene, pen, Some(&a), showing, look, area, edge);
 }
 
 /// The scene can't be moved, so the line is given the box it runs along
@@ -1087,7 +1242,7 @@ pub(crate) fn draw_example(
 fn draw_from(
     scene: &mut Scene,
     pen: &mut Pen,
-    a: &Audio,
+    a: Option<&Audio>,
     showing: &Showing,
     look: &Look,
     area: [Point; 2],
@@ -1099,20 +1254,20 @@ fn draw_from(
     }
 }
 
-/// Both levels on a box melted into the edge, which reaches out of it by
+/// The levels on a box melted into the edge, which reaches out of it by
 /// as far as it has come, as a hover's drop does, its line round it no
 /// wider than it is deep, with what it holds laid out at its full size and
 /// cut to where the box shows.
 fn draw_columns(
     scene: &mut Scene,
     pen: &mut Pen,
-    a: &Audio,
+    a: Option<&Audio>,
     showing: &Showing,
     look: &Look,
     edge: &Edge,
 ) {
     let t = pen.theme.clone();
-    let c = Columns::new(look, showing.columns, edge);
+    let c = Columns::new(look, showing, edge);
     let grow = showing.spring.value;
     let deep = c.depth * grow.max(0.0);
     let line = c.edges.border;
@@ -1138,54 +1293,69 @@ fn draw_columns(
     // which the preview of it scrolls in.
     let shows = c.edge.rect((c.along.0, 0.0), (c.along.1, deep));
     let before = clip(scene, shows, [0.0; 4]);
-    for (target, top) in c.tops {
-        let faint = showing.changed.is_some_and(|changed| changed != target);
+    for &(kind, top) in &c.tops {
+        let faint = showing.changed.is_some_and(|changed| changed != kind);
         let strength = fade * if faint { FAINT } else { 1.0 };
-        draw_column(scene, pen, a, showing, &c, look, target, top, strength);
+        draw_column(scene, pen, a, showing, &c, look, kind, top, strength);
     }
-    let [p0, p1] = (c.edge).rect(
-        (c.rule - 0.5, c.padding),
-        (c.rule + 0.5, c.depth - c.padding),
-    );
-    scene.push(RoundedRect {
-        p0,
-        p1,
-        radii: [0.0; 4],
-        color: t.on_surface.alpha(0.12 * fade),
-    });
+    for &rule in &c.rules {
+        let [p0, p1] = (c.edge).rect((rule - 0.5, c.padding), (rule + 0.5, c.depth - c.padding));
+        scene.push(RoundedRect {
+            p0,
+            p1,
+            radii: [0.0; 4],
+            color: t.on_surface.alpha(0.12 * fade),
+        });
+    }
     scene.set_window(before);
 }
 
-/// The column of `target`'s level, which starts at `top` along the edge,
+/// The column of `kind`'s level, which starts at `top` along the edge,
 /// at `strength`. Its meter and its figure show the level as `showing`
-/// eases it, and its icon the level as it is.
+/// eases it, and a volume's icon the volume as it is.
 fn draw_column(
     scene: &mut Scene,
     pen: &mut Pen,
-    a: &Audio,
+    a: Option<&Audio>,
     showing: &Showing,
     c: &Columns,
     look: &Look,
-    target: Target,
+    kind: Kind,
     top: f32,
     strength: f32,
 ) {
     let t = pen.theme.clone();
-    let output = target == Target::Output;
-    let d = a.device(output);
-    let tone = look.tone(&t, target);
-    let icon = Sound::symbol(d, output);
-    pen.icon(scene, icon, c.icon(top), ICON * c.em, tone.faded(strength));
+    let tone = look.tone(&t, kind);
     let size = FIGURE.0 * c.em;
     let ink = t.on_surface.faded(strength);
     let middle = c.figure(top);
     let at = Point::new(middle.x, middle.y - pen.capitals(0.0, size));
+    // A monitor's brightness runs to its most, with no mark and no mute,
+    // and its figure is its meter's, which counts along as it eases.
+    let Some(target) = kind.target() else {
+        pen.icon(
+            scene,
+            Symbol::Sun,
+            c.icon(top),
+            ICON * c.em,
+            tone.faded(strength),
+        );
+        let (share, _) = showing.meter(kind);
+        let fill = tone.faded(strength);
+        draw_upright_meter(scene, c.meter(top), Some(share), track(&t, strength), fill);
+        pen.write(scene, &percent(share), at, Align::Middle, size, ink);
+        return;
+    };
+    let output = target == Target::Output;
+    let d = a.and_then(|a| a.device(output));
+    let icon = Sound::symbol(d, output);
+    pen.icon(scene, icon, c.icon(top), ICON * c.em, tone.faded(strength));
     let Some(d) = d else {
         draw_upright_meter(scene, c.meter(top), None, track(&t, strength), tone);
         pen.write(scene, "none", at, Align::Middle, size, ink.faded(0.6));
         return;
     };
-    let (share, muted) = showing.meter(target);
+    let (share, muted) = showing.meter(kind);
     let fill = tone.faded(strength).mix(muted_fill(&t, strength), muted);
     let rect = c.meter(top);
     let filled = draw_upright_meter(scene, rect, Some(share), track(&t, strength), fill);
@@ -1212,19 +1382,19 @@ fn draw_column(
             color: t.on_surface.alpha(0.45 * strength),
         });
     }
-    let text = figure(showing, target, d);
+    let text = figure(showing, kind, d);
     pen.write(scene, &text, at, Align::Middle, size, ink);
 }
 
-/// The figure under `target`'s meter, whose level is device `d`'s. It
+/// The figure under `kind`'s meter, whose level is device `d`'s. It
 /// counts along with the meter, since a figure that jumped to the new
 /// volume while the meter eases would show two levels at once. Once the
 /// meter rests, it is the volume as the server has it rather than as the
 /// meter does: a move smaller than [`MOVED`] leaves the meter where it
 /// was, and may still change the figure. A mute says so at once, rather
 /// than counting to a volume that isn't heard.
-fn figure(showing: &Showing, target: Target, d: &Device) -> String {
-    match showing.counting(target) {
+fn figure(showing: &Showing, kind: Kind, d: &Device) -> String {
+    match showing.counting(kind) {
         _ if d.muted => "muted".to_owned(),
         Some(counted) => volume(counted),
         None => volume(d.volume),
@@ -1250,25 +1420,26 @@ fn muted_fill(t: &Theme, strength: f32) -> Rgba {
 fn draw_line(
     scene: &mut Scene,
     t: &Theme,
-    a: &Audio,
+    a: Option<&Audio>,
     showing: &Showing,
     look: &Look,
     area @ [p0, p1]: [Point; 2],
 ) {
-    let Some(target) = showing.changed else {
+    let Some(kind) = showing.changed else {
         return;
     };
-    let output = target == Target::Output;
-    if a.device(output).is_none() {
+    if let Some(target) = kind.target()
+        && a.and_then(|a| a.device(target == Target::Output)).is_none()
+    {
         return;
     }
     let rise = showing.spring.value;
     if rise <= 0.0 {
         return;
     }
-    let (share, muted) = showing.meter(target);
+    let (share, muted) = showing.meter(kind);
     let colours = look.line;
-    let tone = tone(t, target, [colours.output, colours.input]);
+    let tone = tone(t, kind, [colours.output, colours.input, colours.brightness]);
     let faint = muted_fill(t, 1.0);
     let l = showing.line;
     let length = (p1.x - p0.x) * l.length;
@@ -1285,7 +1456,7 @@ fn draw_line(
         thick: l.thickness,
         cap: if l.length < 1.0 { ROUND } else { 0.0 },
         share,
-        most: look.most,
+        most: kind.most(look.most),
         fill: tone.mix(faint, muted),
         warn: colours.amplified.resolve(t, t.alert).mix(faint, muted),
         track: colours
@@ -1295,8 +1466,8 @@ fn draw_line(
         mark: colours.mark(t),
     };
     match l.look {
-        SoundLine::Glow => line.glow(scene, rise.min(1.0), showing.speed(target)),
-        SoundLine::Segments => line.segments(scene, rise, look.step),
+        SoundLine::Glow => line.glow(scene, rise.min(1.0), showing.speed(kind)),
+        SoundLine::Segments => line.segments(scene, rise, look.step(kind)),
         SoundLine::Sink => line.sink(scene, rise, muted),
     }
 }
@@ -1534,6 +1705,7 @@ mod tests {
         Levels {
             output: level(output),
             input: level(input),
+            brightness: None,
         }
     }
 
@@ -1543,10 +1715,10 @@ mod tests {
     fn a_change_of_the_output_s_volume_shows_the_output() {
         let before = levels(("speakers", 0.5, false), MIC);
         let now = levels(("speakers", 0.55, false), MIC);
-        assert_eq!(changed(&before, &now), Some(Target::Output));
+        assert_eq!(changed(&before, &now), Some(Kind::Output));
         // The output too where the input changed with it.
         let both = levels(("speakers", 0.55, false), ("microphone", 0.9, false));
-        assert_eq!(changed(&before, &both), Some(Target::Output));
+        assert_eq!(changed(&before, &both), Some(Kind::Output));
         // The server's own word for what tonish set, a hair off it.
         let echo = levels(("speakers", 0.502, false), MIC);
         assert_eq!(changed(&before, &echo), None);
@@ -1556,7 +1728,7 @@ mod tests {
     fn a_change_of_the_input_s_mute_shows_the_input() {
         let before = levels(("speakers", 0.5, false), MIC);
         let now = levels(("speakers", 0.5, false), ("microphone", 0.8, true));
-        assert_eq!(changed(&before, &now), Some(Target::Input));
+        assert_eq!(changed(&before, &now), Some(Kind::Input));
     }
 
     #[test]
@@ -1621,16 +1793,18 @@ mod tests {
     fn changing(
         c: &Config,
         form: Form,
-        changed: Option<Target>,
+        changed: Option<Kind>,
         [before, now]: [&Levels; 2],
     ) -> Showing {
         let look = Look::new(c);
-        let columns = with_pen(|pen| look.measure(pen.fonts));
+        let kinds = look.kinds(now.any(), now.brightness().is_some());
+        let columns = with_pen(|pen| look.measure(pen.fonts, kinds.len()));
         let levels = [before, now];
         let mut s = Showing::new(
             OutputId(1),
             form,
             changed,
+            kinds,
             columns,
             1920.0,
             levels,
@@ -1643,8 +1817,14 @@ mod tests {
     }
 
     /// As [`changing`], at rest at `a`'s levels.
-    fn out(c: &Config, a: &Audio, form: Form, changed: Option<Target>) -> Showing {
+    fn out(c: &Config, a: &Audio, form: Form, changed: Option<Kind>) -> Showing {
         let levels = Levels::of(a);
+        changing(c, form, changed, [&levels, &levels])
+    }
+
+    /// As [`out`], with the brightness of its monitor, DP-1, at `share`.
+    fn lit(c: &Config, a: &Audio, form: Form, changed: Option<Kind>, share: f32) -> Showing {
+        let levels = Levels::of(a).with_brightness("DP-1", share);
         changing(c, form, changed, [&levels, &levels])
     }
 
@@ -1655,7 +1835,7 @@ mod tests {
         (1..=(seconds * hz) as u32)
             .map(|i| {
                 s.step(start + Duration::from_secs_f32(i as f32 / hz));
-                s.meter(Target::Output)
+                s.meter(Kind::Output)
             })
             .collect()
     }
@@ -1675,7 +1855,7 @@ mod tests {
         let edge = surface_edge(size, &right());
         let mut scene = Scene::new();
         let ((), icons) =
-            with_pen(|pen| drawn(|| draw_columns(&mut scene, pen, a, s, look, &edge)));
+            with_pen(|pen| drawn(|| draw_columns(&mut scene, pen, Some(a), s, look, &edge)));
         (Picture::paint(size, 1.0, &scene.shapes), icons, scene)
     }
 
@@ -1689,13 +1869,13 @@ mod tests {
         let size = (width, size(s, look).1);
         let mut scene = Scene::new();
         let area = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
-        draw_line(&mut scene, &Theme::builtin(), a, s, look, area);
+        draw_line(&mut scene, &Theme::builtin(), Some(a), s, look, area);
         Picture::paint(size, 1.0, &scene.shapes)
     }
 
     /// The levels' layout on the surface `s` and `look` give.
     fn laid(s: &Showing, look: &Look) -> Columns {
-        Columns::new(look, s.columns, &surface_edge(size(s, look), &right()))
+        Columns::new(look, s, &surface_edge(size(s, look), &right()))
     }
 
     fn pixel(p: &Picture, x: f32, y: f32) -> [u8; 4] {
@@ -1792,7 +1972,7 @@ mod tests {
             let [p0, p1] = c.meter(c.tops[1].1);
             ((p0.x + p1.x) / 2.0, p1.y - 6.0)
         };
-        let s = out(&c, &a, Form::Columns, Some(Target::Output));
+        let s = out(&c, &a, Form::Columns, Some(Kind::Output));
         let (p, icons, _) = columns(&a, &s, &look);
         let alphas: Vec<_> = icons.iter().map(|i| i.color.a).collect();
         assert_eq!(alphas, [255, (FAINT * 255.0).round() as u8]);
@@ -1807,6 +1987,32 @@ mod tests {
         assert!(icons.iter().all(|i| i.color.a == 255));
         let (x, y) = input(&s);
         assert!(shows(pixel(&p, x, y), t.secondary), "{:?}", pixel(&p, x, y));
+    }
+
+    /// Below the input's, a sun over the monitor's brightness at 40 % in
+    /// the scheme's good colour, the track above it, and its figure.
+    #[test]
+    fn the_brightness_column_draws_its_level_in_the_good_colour() {
+        let t = Theme::builtin();
+        let c = settings(150.0, 6.0);
+        let look = Look::new(&c);
+        let a = audio((0.6, false), (0.8, false));
+        let s = lit(&c, &a, Form::Columns, None, 0.4);
+        let (p, icons, _) = columns(&a, &s, &look);
+        let symbols: Vec<_> = icons.iter().map(|i| i.symbol).collect();
+        assert_eq!(symbols, [Symbol::Speaker(2), Symbol::Mic, Symbol::Sun]);
+        let c = laid(&s, &look);
+        let &(kind, top) = c.tops.last().unwrap();
+        assert_eq!(kind, Kind::Brightness);
+        assert_eq!(c.rules.len(), 2);
+        // Its meter runs to the monitor's most, whatever the volumes' most.
+        let [p0, p1] = c.meter(top);
+        let x = (p0.x + p1.x) / 2.0;
+        let level = p1.y - (p1.y - p0.y) * 0.4;
+        assert!(shows(pixel(&p, x, level + 3.0), t.good));
+        let track = pixel(&p, x, level - 3.0);
+        assert!(!shows(track, t.good) && !shows(track, t.alert), "{track:?}");
+        assert_eq!(s.meter(Kind::Brightness), (0.4, 0.0));
     }
 
     /// [`settings`] with the line round the bar, the frame and the panels
@@ -1873,8 +2079,8 @@ mod tests {
         let ((start, end), middle) = (c.along, c.depth / 2.0);
         // Along the rule between the levels, which reaches no nearer the
         // far side than the padding.
-        assert!(shows(at(&p, &c, c.rule, c.depth + 1.0), t.outline));
-        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.surface));
+        assert!(shows(at(&p, &c, c.rules[0], c.depth + 1.0), t.outline));
+        assert!(shows(at(&p, &c, c.rules[0], c.depth - 1.0), t.surface));
         for (on, inside) in [(start - 1.0, start + 1.0), (end + 1.0, end - 1.0)] {
             assert!(shows(at(&p, &c, on, middle), t.outline), "{on}");
             assert!(shows(at(&p, &c, inside, middle), t.surface), "{inside}");
@@ -1892,7 +2098,7 @@ mod tests {
         let (p, ..) = columns(&a, &s, &look);
         let c = laid(&s, &look);
         let ((start, end), middle) = (c.along, c.depth / 2.0);
-        assert!(shows(at(&p, &c, c.rule, c.depth + 1.0), gold));
+        assert!(shows(at(&p, &c, c.rules[0], c.depth + 1.0), gold));
         for on in [start - 1.0, end + 1.0] {
             assert!(shows(at(&p, &c, on, middle), gold), "{on}");
         }
@@ -1909,7 +2115,7 @@ mod tests {
         assert_eq!(melted(&scene).len(), 1, "the fill alone");
         let c = laid(&s, &look);
         let ((start, end), middle) = (c.along, c.depth / 2.0);
-        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.surface));
+        assert!(shows(at(&p, &c, c.rules[0], c.depth - 1.0), t.surface));
         for along in [start + 1.0, end - 1.0] {
             assert!(shows(at(&p, &c, along, middle), t.surface), "{along}");
         }
@@ -1970,7 +2176,7 @@ mod tests {
         let edge = surface_edge(size, &right);
         let mut scene = Scene::new();
         let a = audio((0.6, false), (0.8, false));
-        with_pen(|pen| draw_columns(&mut scene, pen, &a, &s, &look, &edge));
+        with_pen(|pen| draw_columns(&mut scene, pen, Some(&a), &s, &look, &edge));
         let (px, w) = testing::banded(&spec, &scene);
         let (top, _, _, left) = spec.shade;
         let at = |x: usize, y: usize| testing::at(&px, w, (x, y));
@@ -2006,15 +2212,15 @@ mod tests {
         let look = Look::new(&c);
         let now = audio((0.75, false), (0.8, false));
         let levels = [&speakers(0.6), &Levels::of(&now)];
-        let mut s = changing(&c, Form::Line, Some(Target::Output), levels);
-        assert!(near(s.meter(Target::Output).0, 0.4));
+        let mut s = changing(&c, Form::Line, Some(Kind::Output), levels);
+        assert!(near(s.meter(Kind::Output).0, 0.4));
         // 0.6 of up to 1.5, 768 px along.
         let p = line(&now, &s, &look);
         let y = on_line(&p, s.line.look);
         assert!(shows(pixel(&p, 760.0, y), t.primary));
         assert!(!shows(pixel(&p, 780.0, y), t.primary));
         frames(&mut s, 60.0, 1.5);
-        assert!(near(s.meter(Target::Output).0, 0.5));
+        assert!(near(s.meter(Kind::Output).0, 0.5));
         assert!(!s.moving());
     }
 
@@ -2027,7 +2233,7 @@ mod tests {
         let mut s = changing(
             &c,
             Form::Line,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&speakers(0.7), &speakers(0.75)],
         );
         let along: Vec<f32> = (frames(&mut s, 160.0, 1.0).iter())
@@ -2047,12 +2253,12 @@ mod tests {
     fn a_change_mid_motion_carries_on_at_the_speed_it_has() {
         let c = settings(150.0, 6.0);
         let levels = [&speakers(0.5), &speakers(0.55)];
-        let mut s = changing(&c, Form::Line, Some(Target::Output), levels);
+        let mut s = changing(&c, Form::Line, Some(Kind::Output), levels);
         let mut shares = frames(&mut s, 60.0, 0.1);
-        let (speed, _) = s.speed(Target::Output);
+        let (speed, _) = s.speed(Kind::Output);
         assert!(speed > 0.0);
         assert!(s.follow(&speakers(0.6)));
-        assert_eq!(s.speed(Target::Output).0, speed);
+        assert_eq!(s.speed(Kind::Output).0, speed);
         shares.extend(frames(&mut s, 60.0, 1.0));
         let (end, _) = *shares.last().unwrap();
         assert!(near(end, 0.4));
@@ -2072,7 +2278,7 @@ mod tests {
         let mut s = changing(
             &c,
             Form::Line,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&before, &Levels::of(&now)],
         );
         let at = |s: &Showing| {
@@ -2107,7 +2313,7 @@ mod tests {
         let mut s = changing(
             &c,
             Form::Line,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&speakers(0.5), &speakers(0.5)],
         );
         let until = s.until;
@@ -2115,7 +2321,7 @@ mod tests {
         assert_eq!(changed(&speakers(0.5), &headphones), None);
         assert!(s.follow(&headphones));
         frames(&mut s, 60.0, 1.5);
-        assert!(near(s.meter(Target::Output).0, 0.3));
+        assert!(near(s.meter(Kind::Output).0, 0.3));
         assert_eq!(s.until, until);
     }
 
@@ -2125,7 +2331,7 @@ mod tests {
     fn the_server_s_echo_of_a_level_moves_nothing() {
         let c = settings(100.0, 6.0);
         let levels = [&speakers(0.5), &speakers(0.55)];
-        let mut s = changing(&c, Form::Line, Some(Target::Output), levels);
+        let mut s = changing(&c, Form::Line, Some(Kind::Output), levels);
         let aimed = s.meters[0].along;
         assert!(!s.follow(&speakers(0.552)));
         assert_eq!(s.meters[0].along, aimed);
@@ -2144,7 +2350,7 @@ mod tests {
         let mut s = changing(
             &c,
             Form::Columns,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&before, &Levels::of(&now)],
         );
         let filled = |s: &Showing, share: f32| {
@@ -2160,7 +2366,7 @@ mod tests {
     /// The figure the output's column writes under its meter, with the
     /// sound as `a` has it.
     fn output_figure(s: &Showing, a: &Audio) -> String {
-        figure(s, Target::Output, a.device(true).unwrap())
+        figure(s, Kind::Output, a.device(true).unwrap())
     }
 
     /// From 50 % to 70 % up to 150 %: from where it was, then the volume
@@ -2173,7 +2379,7 @@ mod tests {
         let mut s = changing(
             &c,
             Form::Columns,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&before, &Levels::of(&now)],
         );
         assert_eq!(output_figure(&s, &now), "50%");
@@ -2181,7 +2387,7 @@ mod tests {
         let figure = output_figure(&s, &now);
         let counted: f32 = figure.trim_end_matches('%').parse().unwrap();
         assert!(counted > 50.0 && counted < 70.0, "{figure}");
-        let shown = s.meter(Target::Output).0 * 150.0;
+        let shown = s.meter(Kind::Output).0 * 150.0;
         assert!((counted - shown).abs() <= 0.5, "{figure} by {shown}");
         frames(&mut s, 60.0, 1.5);
         assert_eq!(output_figure(&s, &now), "70%");
@@ -2198,7 +2404,7 @@ mod tests {
         let mut s = changing(
             &c,
             Form::Columns,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&before, &Levels::of(&muted)],
         );
         assert_eq!(output_figure(&s, &muted), "muted");
@@ -2218,7 +2424,7 @@ mod tests {
             let mut c = settings(150.0, 6.0);
             c.sound.level_stiffness = stiffness;
             let levels = [&speakers(0.7), &speakers(0.75)];
-            let mut s = changing(&c, Form::Line, Some(Target::Output), levels);
+            let mut s = changing(&c, Form::Line, Some(Kind::Output), levels);
             let shares = frames(&mut s, 160.0, 3.0);
             let to = 0.75 / 1.5;
             let past = shares.iter().any(|&(share, _)| share > to + 1e-6);
@@ -2244,12 +2450,13 @@ mod tests {
         c.sound.indicator_duration = 3.0;
         let (start, secs) = (Instant::now(), Duration::from_secs_f32);
         let levels = [&speakers(0.5), &speakers(0.55)];
-        let changed = Some(Target::Output);
+        let changed = Some(Kind::Output);
         let columns = (40.0, 100.0);
         let mut s = Showing::new(
             OutputId(1),
             Form::Columns,
             changed,
+            vec![Kind::Output, Kind::Input],
             columns,
             1920.0,
             levels,
@@ -2278,7 +2485,7 @@ mod tests {
         let mut s = out(&settings(100.0, 6.0), &a, Form::Columns, None);
         let more = settings(150.0, 6.0);
         s.retune(&Levels::of(&a), &more, &more.animation);
-        assert!(near(s.meter(Target::Output).0, 0.6));
+        assert!(near(s.meter(Kind::Output).0, 0.6));
         assert!(s.moving());
         let mut figures = Vec::new();
         let mut shares = Vec::new();
@@ -2288,7 +2495,7 @@ mod tests {
         }
         assert!(shares.windows(2).all(|w| w[0].0 >= w[1].0), "{shares:?}");
         assert!(near(shares.last().unwrap().0, 0.4), "{shares:?}");
-        assert!(near(s.meter(Target::Input).0, 0.8 / 1.5));
+        assert!(near(s.meter(Kind::Input).0, 0.8 / 1.5));
         assert!(figures.iter().all(|f| f == "60%"), "{figures:?}");
         assert!(!s.moving());
     }
@@ -2303,7 +2510,7 @@ mod tests {
             c
         };
         let still = [&speakers(0.5), &speakers(0.5)];
-        let line = |c: &Config| changing(c, Form::Line, Some(Target::Output), still);
+        let line = |c: &Config| changing(c, Form::Line, Some(Kind::Output), still);
         let (mut soft, mut retuned, mut stiff) = (
             line(&stiffness(100.0)),
             line(&stiffness(100.0)),
@@ -2343,14 +2550,19 @@ mod tests {
     fn a_change_of_another_setting_moves_nothing() {
         let c = settings(150.0, 6.0);
         let a = audio((0.6, false), (0.8, true));
-        let mut s = out(&c, &a, Form::Columns, Some(Target::Output));
-        let meters = s.meters.map(|m| (m.along, m.volume, m.muted));
+        let mut s = out(&c, &a, Form::Columns, Some(Kind::Output));
+        let meters: Vec<_> = (s.meters.iter())
+            .map(|m| (m.along, m.volume, m.muted))
+            .collect();
         let mut other = c.clone();
         other.sound.step = 1.0;
         other.font.size = 16.0;
         other.sound.amplified_color = Paint::Role(Role::Bad);
         s.retune(&Levels::of(&a), &other, &other.animation);
-        assert_eq!(s.meters.map(|m| (m.along, m.volume, m.muted)), meters);
+        let after: Vec<_> = (s.meters.iter())
+            .map(|m| (m.along, m.volume, m.muted))
+            .collect();
+        assert_eq!(after, meters);
         assert!(!s.moving());
     }
 
@@ -2401,15 +2613,15 @@ mod tests {
             let c = with_line(l, 150.0);
             let look = Look::new(&c);
             let drawn = |a: &Audio, changed| line(a, &out(&c, a, Form::Line, Some(changed)), &look);
-            let p = drawn(&audio((0.75, false), (0.8, false)), Target::Output);
+            let p = drawn(&audio((0.75, false), (0.8, false)), Kind::Output);
             let y = on_line(&p, l);
             assert!(shows(pixel(&p, 950.0, y), t.primary), "{l:?}");
             let track = pixel(&p, 970.0, y);
             assert!(!shows(track, t.primary) && track[3] > 0, "{l:?}: {track:?}");
-            let p = drawn(&audio((0.75, false), (0.75, false)), Target::Input);
+            let p = drawn(&audio((0.75, false), (0.75, false)), Kind::Input);
             assert!(shows(pixel(&p, 950.0, y), t.secondary), "{l:?}");
             // Muted, as far, faint.
-            let p = drawn(&audio((0.75, false), (0.75, true)), Target::Input);
+            let p = drawn(&audio((0.75, false), (0.75, true)), Kind::Input);
             let (faint, track) = (pixel(&p, 950.0, y), pixel(&p, 970.0, y));
             assert!(!shows(faint, t.secondary), "{l:?}: {faint:?}");
             assert!(
@@ -2427,7 +2639,7 @@ mod tests {
         for l in LINES {
             let c = with_line(l, 150.0);
             let a = audio((1.2, false), (0.8, false));
-            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            let s = out(&c, &a, Form::Line, Some(Kind::Output));
             let p = line(&a, &s, &Look::new(&c));
             let y = on_line(&p, l);
             assert!(shows(pixel(&p, 1270.0, y), t.primary), "{l:?}");
@@ -2444,7 +2656,7 @@ mod tests {
             let drawn = |most: f32, volume: f32| {
                 let c = with_line(l, most);
                 let a = audio((volume, false), (0.8, false));
-                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let s = out(&c, &a, Form::Line, Some(Kind::Output));
                 line(&a, &s, &Look::new(&c))
             };
             let p = drawn(100.0, 1.0);
@@ -2468,7 +2680,7 @@ mod tests {
                 let c = with_line(l, most);
                 let look = Look::new(&c);
                 let a = audio((0.5, false), (0.8, false));
-                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let s = out(&c, &a, Form::Line, Some(Kind::Output));
                 let p = line(&a, &s, &look);
                 let (mark, fill) = (1920.0 / look.most, 1920.0 * 0.5 / look.most);
                 for y in 0..(p.h as f32 - thickness(l)) as usize {
@@ -2503,12 +2715,12 @@ mod tests {
         let c = with_line(SoundLine::Glow, 150.0);
         let look = Look::new(&c);
         let now = audio((0.75, false), (0.8, false));
-        let rest = out(&c, &now, Form::Line, Some(Target::Output));
+        let rest = out(&c, &now, Form::Line, Some(Kind::Output));
         let before = Levels::of(&audio((0.3, false), (0.8, false)));
         let mut moving = changing(
             &c,
             Form::Line,
-            Some(Target::Output),
+            Some(Kind::Output),
             [&before, &Levels::of(&now)],
         );
         frames(&mut moving, 60.0, 0.05);
@@ -2535,7 +2747,7 @@ mod tests {
         let mut c = with_line(SoundLine::Glow, most);
         c.sound.line_amplified_color = Paint::Role(Role::Bad);
         let a = audio((volume, false), (0.8, false));
-        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let s = out(&c, &a, Form::Line, Some(Kind::Output));
         line(&a, &s, &Look::new(&c))
     }
 
@@ -2578,7 +2790,7 @@ mod tests {
         let t = Theme::builtin();
         let c = with_line(SoundLine::Segments, 100.0);
         let a = audio((0.525, false), (0.8, false));
-        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let s = out(&c, &a, Form::Line, Some(Kind::Output));
         let p = line(&a, &s, &Look::new(&c));
         let y = on_line(&p, SoundLine::Segments);
         let runs = runs(&p, y);
@@ -2600,7 +2812,7 @@ mod tests {
         c.sound.step = 1.0;
         let look = Look::new(&c);
         let a = audio((1.0, false), (0.8, false));
-        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let s = out(&c, &a, Form::Line, Some(Kind::Output));
         let p = line_on(&a, &s, &look, 600.0);
         let runs = runs(&p, on_line(&p, SoundLine::Segments));
         assert!(runs.len() > 1 && runs.len() < 150, "{runs:?}");
@@ -2614,7 +2826,7 @@ mod tests {
         let c = with_line(SoundLine::Segments, 100.0);
         let look = Look::new(&c);
         let a = audio((0.5, false), (0.8, false));
-        let mut s = out(&c, &a, Form::Line, Some(Target::Output));
+        let mut s = out(&c, &a, Form::Line, Some(Kind::Output));
         let p = line(&a, &s, &look);
         let y = on_line(&p, SoundLine::Segments);
         let middles: Vec<f32> = (runs(&p, y).iter())
@@ -2636,7 +2848,7 @@ mod tests {
         let c = with_line(SoundLine::Sink, 100.0);
         let look = Look::new(&c);
         let a = audio((0.5, false), (0.8, false));
-        let mut s = out(&c, &a, Form::Line, Some(Target::Output));
+        let mut s = out(&c, &a, Form::Line, Some(Kind::Output));
         let top = |p: &Picture| (0..p.h as usize).find(|&y| pixel(p, 100.0, y as f32)[3] > 0);
         let p = line(&a, &s, &look);
         let h = p.h as usize;
@@ -2648,7 +2860,7 @@ mod tests {
         assert_eq!(top(&p), Some(h - 3));
         assert!(bottom(&p) < 255, "fading in");
         let muted = audio((0.5, true), (0.8, false));
-        let s = out(&c, &muted, Form::Line, Some(Target::Output));
+        let s = out(&c, &muted, Form::Line, Some(Kind::Output));
         assert_eq!(top(&line(&muted, &s, &look)), Some(h - 3));
     }
 
@@ -2663,7 +2875,7 @@ mod tests {
         c.sound.line_amplified_color = Paint::Role(Role::Good);
         let look = Look::new(&c);
         let a = audio((1.2, false), (0.8, false));
-        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let s = out(&c, &a, Form::Line, Some(Kind::Output));
         let p = line(&a, &s, &look);
         let y = on_line(&p, SoundLine::Glow);
         assert!(shows(pixel(&p, 1400.0, y), t.good));
@@ -2674,30 +2886,40 @@ mod tests {
         assert!(shows(pixel(&p, x, level + 2.0), t.bad));
     }
 
-    /// On the box, the output's level in the scheme's good and the input's
-    /// in a colour of its own, low on their meters; along the line, the
-    /// output's in the scheme's bad and the input's in another of its own,
-    /// which the box's colours don't reach.
+    /// On the box, the output's level in the scheme's good, the input's in
+    /// a colour of its own and the brightness in another, low on their
+    /// meters; along the line, the output's in the scheme's bad, the
+    /// input's and the brightness in others of their own, which the box's
+    /// colours don't reach.
     #[test]
     fn the_levels_take_their_own_colours_on_the_box_and_on_the_line() {
         let t = Theme::builtin();
         let (own, line_own) = (Rgba::from_hex(0x3cb4a0, 1.0), Rgba::from_hex(0xd08770, 1.0));
+        let (bright, line_bright) = (Rgba::from_hex(0x5e81ac, 1.0), Rgba::from_hex(0xb48ead, 1.0));
         let mut c = with_line(SoundLine::Sink, 100.0);
         (c.sound.output_color, c.sound.input_color) = (Paint::Role(Role::Good), Paint::Own(own));
         (c.sound.line_output_color, c.sound.line_input_color) =
             (Paint::Role(Role::Bad), Paint::Own(line_own));
+        (c.sound.brightness_color, c.sound.line_brightness_color) =
+            (Paint::Own(bright), Paint::Own(line_bright));
         let look = Look::new(&c);
         let a = audio((0.6, false), (0.8, false));
-        let s = out(&c, &a, Form::Columns, None);
+        let s = lit(&c, &a, Form::Columns, None, 0.5);
         let (p, ..) = columns(&a, &s, &look);
         let laid = laid(&s, &look);
-        for ((_, top), color) in laid.tops.into_iter().zip([t.good, own]) {
+        assert_eq!(laid.tops.len(), 3);
+        for (&(_, top), color) in laid.tops.iter().zip([t.good, own, bright]) {
             let [p0, p1] = laid.meter(top);
             let at = pixel(&p, (p0.x + p1.x) / 2.0, p1.y - 6.0);
             assert!(shows(at, color), "{at:?} for {color:?}");
         }
-        for (target, color) in [(Target::Output, t.bad), (Target::Input, line_own)] {
-            let s = out(&c, &a, Form::Line, Some(target));
+        let lines = [
+            (Kind::Output, t.bad),
+            (Kind::Input, line_own),
+            (Kind::Brightness, line_bright),
+        ];
+        for (target, color) in lines {
+            let s = lit(&c, &a, Form::Line, Some(target), 0.5);
             let p = line(&a, &s, &look);
             let at = pixel(&p, 100.0, on_line(&p, SoundLine::Sink));
             assert!(shows(at, color), "{target:?}: {at:?} for {color:?}");
@@ -2715,7 +2937,7 @@ mod tests {
             let mut c = with_line(SoundLine::Sink, 100.0);
             (c.sound.line_track_color, c.sound.line_track_opacity) = (color, opacity);
             let a = audio((0.5, false), (0.8, false));
-            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            let s = out(&c, &a, Form::Line, Some(Kind::Output));
             let p = line(&a, &s, &Look::new(&c));
             pixel(&p, 1500.0, on_line(&p, SoundLine::Sink))
         };
@@ -2738,7 +2960,7 @@ mod tests {
             let mut c = with_line(SoundLine::Sink, 150.0);
             c.sound.line_mark_color = color;
             let a = audio((1.2, false), (0.8, false));
-            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            let s = out(&c, &a, Form::Line, Some(Kind::Output));
             let p = line(&a, &s, &Look::new(&c));
             pixel(&p, 1280.0, p.h as f32 - SINK.0 - STANDS / 2.0)
         };
@@ -2767,9 +2989,9 @@ mod tests {
         c.sound.input_color = Paint::Role(Role::Bad);
         let bad = Look::new(&c);
         for t in [builtin, other] {
-            assert_eq!(shipped.tone(&t, Target::Output), t.primary);
-            assert_eq!(shipped.tone(&t, Target::Input), t.secondary);
-            assert_eq!(bad.tone(&t, Target::Input), t.bad);
+            assert_eq!(shipped.tone(&t, Kind::Output), t.primary);
+            assert_eq!(shipped.tone(&t, Kind::Input), t.secondary);
+            assert_eq!(bad.tone(&t, Kind::Input), t.bad);
         }
     }
 
@@ -2793,7 +3015,8 @@ mod tests {
                 let mut s = Showing::new(
                     OutputId(1),
                     Form::Line,
-                    Some(Target::Output),
+                    Some(Kind::Output),
+                    vec![Kind::Output, Kind::Input],
                     (0.0, 0.0),
                     1920.0,
                     levels,
@@ -2812,7 +3035,7 @@ mod tests {
                 for frame in 0..45 {
                     frames(&mut s, 60.0, 1.0 / 60.0);
                     let mut scene = Scene::new();
-                    draw_line(&mut scene, &Theme::builtin(), &a, &s, &look, area);
+                    draw_line(&mut scene, &Theme::builtin(), Some(&a), &s, &look, area);
                     let p = Picture::paint((w, deep + 2.0 * room), 1.0, &scene.shapes);
                     for y in beyond.clone() {
                         for x in 0..p.w as usize {
@@ -2837,7 +3060,7 @@ mod tests {
                 let mut c = with_line(l, 100.0);
                 c.sound.line_thickness = k;
                 let a = audio((0.75, false), (0.8, false));
-                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let s = out(&c, &a, Form::Line, Some(Kind::Output));
                 let p = line(&a, &s, &Look::new(&c));
                 // In the middle of the first segment, or of the fill.
                 let (x0, x1) = runs(&p, p.h as f32 - 1.0)[0];
@@ -2860,7 +3083,7 @@ mod tests {
             let drawn = |edge| {
                 let mut c = with_line(l, 150.0);
                 c.sound.line_edge = edge;
-                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let s = out(&c, &a, Form::Line, Some(Kind::Output));
                 line_on(&a, &s, &Look::new(&c), 600.0)
             };
             let (bottom, top) = (drawn(LineEdge::Bottom), drawn(LineEdge::Top));
@@ -2884,7 +3107,7 @@ mod tests {
         let drawn = |length: f32| {
             let mut c = with_line(SoundLine::Sink, 100.0);
             c.sound.line_length = length;
-            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            let s = out(&c, &a, Form::Line, Some(Kind::Output));
             line(&a, &s, &Look::new(&c))
         };
         let p = drawn(50.0);
@@ -2909,14 +3132,14 @@ mod tests {
         let a = audio((0.5, false), (0.8, false));
         let mut c = with_line(SoundLine::Segments, 100.0);
         c.sound.line_length = 50.0;
-        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let s = out(&c, &a, Form::Line, Some(Kind::Output));
         let p = line(&a, &s, &Look::new(&c));
         let runs_at = |p: &Picture| runs(p, on_line(p, SoundLine::Segments));
         let half = runs_at(&p);
         assert_eq!(half.len(), 20, "{half:?}");
         assert_eq!((half[0].0, half[19].1), (480, 1440), "{half:?}");
         (c.sound.step, c.sound.most) = (1.0, 150.0);
-        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let s = out(&c, &a, Form::Line, Some(Kind::Output));
         let narrow = runs_at(&line_on(&a, &s, &Look::new(&c), 600.0));
         assert!(narrow.len() > 1 && narrow.len() < 150, "{narrow:?}");
         assert!(narrow.iter().all(|(x0, x1)| x1 - x0 >= 6), "{narrow:?}");
@@ -2943,8 +3166,8 @@ mod tests {
         let column = COLUMN * look.em;
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         assert!(near(c.tops[0].1 - c.along.0, 6.0));
-        assert!(near(c.rule - (c.tops[0].1 + column), 6.0));
-        assert!(near(c.tops[1].1 - c.rule, 6.0));
+        assert!(near(c.rules[0] - (c.tops[0].1 + column), 6.0));
+        assert!(near(c.tops[1].1 - c.rules[0], 6.0));
         assert!(near(c.along.1 - (c.tops[1].1 + column), 6.0));
         let (p, icons, _) = columns(&a, &s, &look);
         let first = icons[0].center.y - icons[0].side / 2.0;
@@ -2967,7 +3190,7 @@ mod tests {
 
     #[test]
     fn a_smaller_padding_makes_a_narrower_box() {
-        let measured = |padding| with_pen(|pen| look(100.0, padding).measure(pen.fonts));
+        let measured = |padding| with_pen(|pen| look(100.0, padding).measure(pen.fonts, 2));
         let (small, large) = (measured(0.0), measured(12.0));
         assert!(
             (large.0 - small.0 - 24.0).abs() < 0.01,
@@ -2989,7 +3212,7 @@ mod tests {
     fn the_box_is_deep_enough_for_muted_and_the_most() {
         for most in [100.0, 150.0] {
             let look = look(most, 6.0);
-            let (depth, _) = with_pen(|pen| look.measure(pen.fonts));
+            let (depth, _) = with_pen(|pen| look.measure(pen.fonts, 2));
             let holds = depth - 2.0 * look.padding;
             for text in ["muted", "none", &volume(look.most)] {
                 let w = with_pen(|pen| pen.fonts.measure(Family::Sans, text, FIGURE.0 * look.em));
@@ -3001,11 +3224,11 @@ mod tests {
 
     // ── Size and place ───────────────────────────────────────────────────────
 
-    /// At twice the size, the icons, the meters and the figures are twice
-    /// as large, and the box twice as long and deep but for the padding,
-    /// which keeps its pixels.
+    /// At twice the scale, the icons, the meters, the figures and the
+    /// padding are twice as large, and so the box is twice as long, and
+    /// twice as deep as the font measures its widest figure.
     #[test]
-    fn a_larger_size_makes_everything_in_the_box_larger_but_its_padding() {
+    fn a_larger_scale_makes_the_whole_box_larger_padding_included() {
         let at = |scale: f32| {
             let mut c = settings(100.0, 6.0);
             c.sound.indicator_scale = scale;
@@ -3013,11 +3236,11 @@ mod tests {
         };
         let (small, large) = (at(1.0), at(2.0));
         let close = |a: f32, b: f32| (a - b).abs() < 0.01;
-        let measured = |c: &Config| with_pen(|pen| Look::new(c).measure(pen.fonts));
+        let measured = |c: &Config| with_pen(|pen| Look::new(c).measure(pen.fonts, 2));
         let ((d1, l1), (d2, l2)) = (measured(&small), measured(&large));
-        assert!(close(l2 - 24.0, 2.0 * (l1 - 24.0)), "{l1} {l2}");
+        assert!(close(l2, 2.0 * l1), "{l1} {l2}");
         // As wide as its widest figure, as the font measures it at each size.
-        assert!(((d2 - 12.0) / (d1 - 12.0) - 2.0).abs() < 0.05, "{d1} {d2}");
+        assert!((d2 / d1 - 2.0).abs() < 0.05, "{d1} {d2}");
         let a = audio((0.6, false), (0.8, false));
         let drawn = |c: &Config| {
             let look = Look::new(c);
@@ -3029,7 +3252,7 @@ mod tests {
         };
         let ((icon1, meter1, room1), (icon2, meter2, room2)) = (drawn(&small), drawn(&large));
         assert!(close(icon2, 2.0 * icon1) && close(meter2, 2.0 * meter1));
-        assert!(close(room1, 6.0) && close(room2, 6.0), "{room1} {room2}");
+        assert!(close(room1, 6.0) && close(room2, 12.0), "{room1} {room2}");
     }
 
     /// A monitor's right edge, straight from under a bar 44 high to the
@@ -3065,7 +3288,7 @@ mod tests {
                 IndicatorPlace::Middle => (44.0 + 1080.0 - hung) / 2.0,
                 IndicatorPlace::Bottom => 1080.0 - hung,
             };
-            let whole = Columns::new(&look, s.columns, &under_a_bar());
+            let whole = Columns::new(&look, &s, &under_a_bar());
             let corner = look.fitted(s.columns.0).inverse_radius;
             let start = whole.along.0 - corner;
             assert!((start - want).abs() < 0.01, "{place:?}: {start} for {want}");
@@ -3104,13 +3327,13 @@ mod tests {
     #[test]
     fn a_press_on_a_bar_sets_its_level_where_it_lands() {
         let (s, look, edge) = pressing(150.0);
-        let output = on_meter(&s, &look, &edge, Target::Output, 0.25);
+        let output = on_meter(&s, &look, &edge, Kind::Output, 0.25);
         assert!(pressable(&s, &look, &edge, output));
-        assert_eq!(press(&s, &look, &edge, output), Some(Target::Output));
+        assert_eq!(press(&s, &look, &edge, output), Some(Kind::Output));
         assert!(near(volume_of(Target::Output), 0.375));
         assert!(near(volume_of(Target::Input), 0.8));
-        let input = on_meter(&s, &look, &edge, Target::Input, 0.5);
-        assert_eq!(press(&s, &look, &edge, input), Some(Target::Input));
+        let input = on_meter(&s, &look, &edge, Kind::Input, 0.5);
+        assert_eq!(press(&s, &look, &edge, input), Some(Kind::Input));
         assert!(near(volume_of(Target::Input), 0.75));
     }
 
@@ -3121,10 +3344,10 @@ mod tests {
     fn a_press_just_past_a_bar_s_ends_sets_0_or_the_most() {
         let (s, look, edge) = pressing(150.0);
         let past = GAP / 4.0 * look.em;
-        let (x, top) = on_meter(&s, &look, &edge, Target::Output, 1.0);
-        let (_, bottom) = on_meter(&s, &look, &edge, Target::Output, 0.0);
+        let (x, top) = on_meter(&s, &look, &edge, Kind::Output, 1.0);
+        let (_, bottom) = on_meter(&s, &look, &edge, Kind::Output, 0.0);
         let below = (x, bottom + past);
-        assert_eq!(press(&s, &look, &edge, below), Some(Target::Output));
+        assert_eq!(press(&s, &look, &edge, below), Some(Kind::Output));
         assert_eq!(volume_of(Target::Output), 0.0);
         press(&s, &look, &edge, (x, top - past));
         assert!(near(volume_of(Target::Output), 1.5));
@@ -3142,14 +3365,12 @@ mod tests {
     fn a_press_beside_the_thin_bar_in_its_column_counts() {
         let (s, look, edge) = pressing(100.0);
         let c = laid(&s, &look);
-        let (along, _) = c
-            .edge
-            .local(on_meter(&s, &look, &edge, Target::Output, 0.5));
+        let (along, _) = c.edge.local(on_meter(&s, &look, &edge, Kind::Output, 0.5));
         for across in [1.0, c.depth - 1.0] {
             pulse::stand_in((0.6, false), (0.8, false));
             let at = c.edge.at(along, across);
             let pressed = press(&s, &look, &edge, (at.x, at.y));
-            assert_eq!(pressed, Some(Target::Output), "{across}");
+            assert_eq!(pressed, Some(Kind::Output), "{across}");
             assert!(near(volume_of(Target::Output), 0.5), "{across}");
         }
     }
@@ -3158,7 +3379,7 @@ mod tests {
     #[test]
     fn the_icon_still_mutes() {
         let (s, look, edge) = pressing(100.0);
-        let at = icon(&s, &look, &edge, Target::Output);
+        let at = icon(&s, &look, &edge, Kind::Output);
         assert_eq!(press(&s, &look, &edge, at), None);
         assert_eq!(pulse::level(Target::Output), Some((0.6, true)));
         press(&s, &look, &edge, at);
@@ -3173,13 +3394,13 @@ mod tests {
         let c = settings(100.0, 6.0);
         let still = [&speakers(0.5), &speakers(0.5)];
         let mut s = changing(&c, Form::Columns, None, still);
-        s.held = Some(Target::Output);
+        s.held = Some(Kind::Output);
         assert!(s.follow(&speakers(0.3)));
-        assert!(near(s.meter(Target::Output).0, 0.3));
+        assert!(near(s.meter(Kind::Output).0, 0.3));
         assert!(!s.moving());
         s.held = None;
         assert!(s.follow(&speakers(0.6)));
-        assert!(near(s.meter(Target::Output).0, 0.3));
+        assert!(near(s.meter(Kind::Output).0, 0.3));
         assert!(s.moving());
     }
 
@@ -3196,13 +3417,13 @@ mod tests {
                 let mut c = with_line(l, 150.0);
                 c.sound.line_edge = edge;
                 let look = Look::new(&c);
-                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let s = out(&c, &a, Form::Line, Some(Kind::Output));
                 let own = line_on(&a, &s, &look, 600.0);
                 let (w, h) = (own.w as f32, own.h as f32);
                 let (dx, dy) = (40.0, 30.0);
                 let mut scene = Scene::new();
                 let area = [Point::new(dx, dy), Point::new(dx + w, dy + h)];
-                draw_line(&mut scene, &Theme::builtin(), &a, &s, &look, area);
+                draw_line(&mut scene, &Theme::builtin(), Some(&a), &s, &look, area);
                 let moved = Picture::paint((w + 2.0 * dx, h + 2.0 * dy), 1.0, &scene.shapes);
                 for y in 0..own.h {
                     for x in 0..own.w {
@@ -3221,17 +3442,19 @@ mod tests {
     #[test]
     fn an_example_comes_out_and_rests_out_without_going_back() {
         let c = settings(100.0, 6.0);
-        let columns = with_pen(|pen| Look::new(&c).measure(pen.fonts));
-        let [from, to] = [0.4, 0.65].map(|output| example_levels(output, 0.8));
+        let look = Look::new(&c);
+        let columns = with_pen(|pen| look.measure(pen.fonts, look.kinds(true, true).len()));
+        let [from, to] = [0.4, 0.65].map(|output| example_levels(output, 0.8, 0.75));
         let now = Instant::now();
         let mut s = Showing::example(Form::Columns, columns, 1920.0, [&from, &to], now, &c);
-        assert_eq!(s.changed, Some(Target::Output));
-        assert!(near(s.meter(Target::Output).0, 0.4) && s.spring.value == 0.0);
+        assert_eq!(s.changed, Some(Kind::Output));
+        assert!(near(s.meter(Kind::Output).0, 0.4) && s.spring.value == 0.0);
         let stays = Duration::from_secs_f32(c.sound.indicator_duration);
         frames(&mut s, 60.0, 3.0 * stays.as_secs_f32());
         assert!(!s.going_back() && !s.moving());
         assert!((s.spring.value - 1.0).abs() < 1e-3, "{}", s.spring.value);
-        assert!(near(s.meter(Target::Output).0, 0.65));
-        assert!(near(s.meter(Target::Input).0, 0.8));
+        assert!(near(s.meter(Kind::Output).0, 0.65));
+        assert!(near(s.meter(Kind::Input).0, 0.8));
+        assert!(near(s.meter(Kind::Brightness).0, 0.75));
     }
 }

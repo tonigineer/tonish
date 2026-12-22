@@ -6,7 +6,8 @@ use renderer::snapshot::Picture;
 
 use super::*;
 use crate::shell::indicator::right_edge;
-use crate::widgets::sound::indicator::{self, EDGE_REST, Form, LINGER};
+use crate::widgets::brightness;
+use crate::widgets::sound::indicator::{self, Form, Kind, LINGER};
 use crate::widgets::sound::{self, Target, Want};
 
 /// Settings `source` on DP-1 and DP-3, after the sound's first reading:
@@ -82,10 +83,10 @@ fn out_on_dp1(source: &str) -> Shell {
     shell
 }
 
-/// The middle of `target`'s icon on the indicator on monitor `id`.
-fn icon(shell: &Shell, id: OutputId, target: Target) -> (f32, f32) {
+/// The middle of `kind`'s icon on the indicator on monitor `id`.
+fn icon(shell: &Shell, id: OutputId, kind: Kind) -> (f32, f32) {
     let (s, look, edge) = shell.indicator_place(id).unwrap();
-    indicator::icon(s, &look, &edge, target)
+    indicator::icon(s, &look, &edge, kind)
 }
 
 fn showing(shell: &Shell) -> &crate::widgets::sound::indicator::Showing {
@@ -96,6 +97,12 @@ fn showing(shell: &Shell) -> &crate::widgets::sound::indicator::Showing {
 /// settings have it.
 fn stays(shell: &Shell) -> Duration {
     Duration::from_secs_f32(shell.monitors[&DP1].config.sound.indicator_duration)
+}
+
+/// How long the pointer rests on monitor `id`'s right edge before the
+/// indicator comes out, as its settings have it.
+fn edge_delay(shell: &Shell, id: OutputId) -> Duration {
+    Duration::from_secs_f32(shell.monitors[&id].config.sound.edge_delay)
 }
 
 /// Whether `at` is within `by` after `from`.
@@ -147,7 +154,7 @@ fn a_change_lists_the_indicator_on_the_focused_monitor_anchored_right() {
     let shown = showing(&shell);
     assert_eq!(
         (shown.form, shown.changed),
-        (Form::Columns, Some(Target::Output))
+        (Form::Columns, Some(Kind::Output))
     );
 }
 
@@ -225,7 +232,7 @@ fn another_change_keeps_it_out() {
     let s = showing(&shell);
     assert!(!s.going_back());
     assert!(soon_after(s.until, changed, stays));
-    assert_eq!((s.output, s.changed), (DP1, Some(Target::Input)));
+    assert_eq!((s.output, s.changed), (DP1, Some(Kind::Input)));
     assert!(!shell.to_reshape(), "the same surface");
 }
 
@@ -289,13 +296,33 @@ fn resting_on_the_edge_brings_the_indicator_out_on_its_monitor() {
     shell.moved(edge, (1.0, 500.0));
     shell.to_redraw();
     assert!(shell.indicator.is_none(), "not at once");
-    assert!(soon_after(shell.indicator_due().unwrap(), came, EDGE_REST));
-    shell.edge.as_mut().unwrap().since -= EDGE_REST;
+    let delay = edge_delay(&shell, DP3);
+    assert!(soon_after(shell.indicator_due().unwrap(), came, delay));
+    shell.edge.as_mut().unwrap().since -= delay;
     shell.to_redraw();
     let s = showing(&shell);
     assert_eq!((s.output, s.form, s.changed), (DP3, Form::Columns, None));
     assert!(spec(&mut shell, DP3, "indicator").is_some());
     assert_eq!(spec(&mut shell, DP1, "indicator"), None);
+}
+
+/// At a delay of a second: still in half way through it, and out once it
+/// has passed, where the shipped delay would have brought it out long
+/// before.
+#[test]
+fn a_longer_edge_delay_keeps_the_indicator_in_until_it_has_passed() {
+    let mut shell = listening("return { sound = { edge_delay = 1 } }");
+    let edge = on(&mut shell, DP3, "indicator-edge");
+    let came = Instant::now();
+    shell.moved(edge, (1.0, 500.0));
+    let second = Duration::from_secs(1);
+    assert!(soon_after(shell.indicator_due().unwrap(), came, second));
+    shell.edge.as_mut().unwrap().since -= second / 2;
+    shell.to_redraw();
+    assert!(shell.indicator.is_none(), "not half way through");
+    shell.edge.as_mut().unwrap().since -= second / 2;
+    shell.to_redraw();
+    assert_eq!(showing(&shell).output, DP3);
 }
 
 /// As a pointer flung past it on its way to the other monitor passes.
@@ -316,7 +343,7 @@ fn passing_over_the_edge_brings_nothing() {
 #[test]
 fn the_pointer_on_the_indicator_keeps_it_out() {
     let mut shell = out_on_dp1(SHIPPED);
-    assert_eq!(showing(&shell).changed, Some(Target::Output));
+    assert_eq!(showing(&shell).changed, Some(Kind::Output));
     let on = on(&mut shell, DP1, "indicator");
     shell.moved(on, (20.0, 40.0));
     assert_eq!(showing(&shell).changed, None);
@@ -350,7 +377,7 @@ fn it_goes_0_6_s_after_the_pointer_leaves_it() {
 fn the_wheel_over_the_input_s_column_turns_the_input() {
     let mut shell = out_on_dp1(SHIPPED);
     let on = on(&mut shell, DP1, "indicator");
-    let (x, y) = icon(&shell, DP1, Target::Input);
+    let (x, y) = icon(&shell, DP1, Kind::Input);
     let meter = (x, y + 30.0);
     shell.moved(on, meter);
     shell.scrolled(on, meter, Scroll::Steps(-1.0), None);
@@ -366,13 +393,13 @@ fn the_wheel_over_the_input_s_column_turns_the_input() {
 fn a_click_on_the_output_s_icon_mutes_the_output() {
     let mut shell = out_on_dp1(SHIPPED);
     let on = on(&mut shell, DP1, "indicator");
-    let low = meter(&shell, DP1, Target::Output, 0.25);
+    let low = meter(&shell, DP1, Kind::Output, 0.25);
     shell.moved(on, low);
     shell.pressed(on, low, Button::Left);
     shell.released(on, low, Button::Left);
     let (volume, muted) = sound::level(Target::Output).unwrap();
     assert!((volume - 0.25).abs() < 1e-5 && !muted, "{volume}");
-    let (x, y) = icon(&shell, DP1, Target::Output);
+    let (x, y) = icon(&shell, DP1, Kind::Output);
     assert_eq!(shell.cursor(on, (x, y)), engine::Cursor::Pointer);
     shell.pressed(on, (x, y), Button::Left);
     let (volume, muted) = sound::level(Target::Output).unwrap();
@@ -407,7 +434,7 @@ fn folding_on_dp1() -> Shell {
         indicator::within(s, &look, &edge, at)
     };
     let (start, mut scene) = (Instant::now(), Scene::new());
-    let icon = icon(&shell, DP1, Target::Output);
+    let icon = icon(&shell, DP1, Kind::Output);
     for i in 1..60 {
         if !shown(&shell, icon) {
             break;
@@ -426,7 +453,7 @@ fn folding_on_dp1() -> Shell {
 fn the_pointer_where_the_folding_indicator_has_gone_brings_it_not_back() {
     let mut shell = folding_on_dp1();
     let on = on(&mut shell, DP1, "indicator");
-    let gone = icon(&shell, DP1, Target::Output);
+    let gone = icon(&shell, DP1, Kind::Output);
     shell.moved(on, gone);
     shell.to_redraw();
     assert!(showing(&shell).going_back());
@@ -473,11 +500,11 @@ fn while_out_the_whole_indicator_holds_it() {
 
 // ── A level's bar ────────────────────────────────────────────────────────────
 
-/// The point `share` of the way up `target`'s meter on the indicator on
+/// The point `share` of the way up `kind`'s meter on the indicator on
 /// monitor `id`.
-fn meter(shell: &Shell, id: OutputId, target: Target, share: f32) -> (f32, f32) {
+fn meter(shell: &Shell, id: OutputId, kind: Kind, share: f32) -> (f32, f32) {
     let (s, look, edge) = shell.indicator_place(id).unwrap();
-    indicator::on_meter(s, &look, &edge, target, share)
+    indicator::on_meter(s, &look, &edge, kind, share)
 }
 
 fn output_volume() -> f32 {
@@ -493,15 +520,15 @@ fn output_volume() -> f32 {
 fn a_drag_along_a_bar_follows_the_pointer_until_the_release() {
     let mut shell = out_on_dp1(SHIPPED);
     let on = on(&mut shell, DP1, "indicator");
-    let half = meter(&shell, DP1, Target::Output, 0.5);
+    let half = meter(&shell, DP1, Kind::Output, 0.5);
     shell.moved(on, half);
     shell.pressed(on, half, Button::Left);
     assert!((output_volume() - 0.5).abs() < 1e-5, "{}", output_volume());
-    let (x, y) = meter(&shell, DP1, Target::Output, 0.75);
+    let (x, y) = meter(&shell, DP1, Kind::Output, 0.75);
     shell.moved(on, (x - 15.0, y));
     assert!((output_volume() - 0.75).abs() < 1e-5, "{}", output_volume());
     shell.to_redraw();
-    let shown = showing(&shell).meter(Target::Output);
+    let shown = showing(&shell).meter(Kind::Output);
     assert!(near(shown, (0.75, 0.0)), "{shown:?}");
     assert!(!shell.indicator_moving());
     shell.moved(on, (x, -40.0));
@@ -518,7 +545,7 @@ fn a_drag_along_a_bar_follows_the_pointer_until_the_release() {
 fn a_held_bar_keeps_the_indicator_out() {
     let mut shell = out_on_dp1(SHIPPED);
     let on = on(&mut shell, DP1, "indicator");
-    let half = meter(&shell, DP1, Target::Output, 0.5);
+    let half = meter(&shell, DP1, Kind::Output, 0.5);
     shell.moved(on, half);
     shell.pressed(on, half, Button::Left);
     shell.to_redraw();
@@ -743,7 +770,7 @@ fn a_change_draws_frames_until_the_level_settles_and_then_none() {
     assert!((40..160).contains(&frames), "{frames} frames at 160 Hz");
     assert!(!shell.animating(line));
     assert!(!showing(&shell).going_back(), "still out");
-    let shown = showing(&shell).meter(Target::Output);
+    let shown = showing(&shell).meter(Kind::Output);
     assert!(near(shown, (0.75, 0.0)), "{shown:?}");
 }
 
@@ -766,7 +793,7 @@ fn a_held_key_moves_the_line_s_end_one_way() {
         }
         let time = start + Duration::from_secs_f32(i as f32 / 60.0);
         indicator_frame(&mut shell, DP1, &mut scene, time).unwrap();
-        ends.push(showing(&shell).meter(Target::Output).0);
+        ends.push(showing(&shell).meter(Kind::Output).0);
     }
     let last = *ends.last().unwrap();
     assert!(near((last, 0.0), (1.0, 0.0)), "{last}");
@@ -789,12 +816,12 @@ fn a_settings_change_retunes_the_indicator_that_is_out() {
     shell.to_redraw();
     turned_up(&mut shell);
     play_indicator(&mut shell, DP1, 1.0);
-    assert!(near(showing(&shell).meter(Target::Output), (0.7, 0.0)));
+    assert!(near(showing(&shell).meter(Kind::Output), (0.7, 0.0)));
     assert!(saved.save(&mut shell, "return { sound = { most = 150 } }"));
-    assert!(near(showing(&shell).meter(Target::Output), (0.7, 0.0)));
+    assert!(near(showing(&shell).meter(Kind::Output), (0.7, 0.0)));
     assert!(shell.indicator_moving());
     play_indicator(&mut shell, DP1, 1.0);
-    let shown = showing(&shell).meter(Target::Output);
+    let shown = showing(&shell).meter(Kind::Output);
     assert!(near(shown, (0.7 / 1.5, 0.0)), "{shown:?}");
     assert!(!showing(&shell).going_back());
 }
@@ -806,11 +833,12 @@ fn the_edge_brings_the_columns_out_still() {
     let mut shell = listening(SHIPPED);
     let edge = on(&mut shell, DP3, "indicator-edge");
     shell.moved(edge, (1.0, 500.0));
-    shell.edge.as_mut().unwrap().since -= EDGE_REST;
+    let delay = edge_delay(&shell, DP3);
+    shell.edge.as_mut().unwrap().since -= delay;
     shell.to_redraw();
     let still = |shell: &Shell| {
         let s = showing(shell);
-        near(s.meter(Target::Output), (0.62, 0.0)) && near(s.meter(Target::Input), (0.8, 0.0))
+        near(s.meter(Kind::Output), (0.62, 0.0)) && near(s.meter(Kind::Input), (0.8, 0.0))
     };
     assert!(still(&shell));
     play_indicator(&mut shell, DP3, 0.5);
@@ -832,6 +860,212 @@ fn with_a_frame_the_indicator_comes_out_of_its_inside_edge() {
     turned_up(&mut shell);
     let framed = spec(&mut shell, DP1, "indicator").unwrap().size.0;
     assert_eq!(framed, plain + 8, "across the frame to the monitor's edge");
+}
+
+// ── Brightness ───────────────────────────────────────────────────────────────
+
+/// [`listening`] with DP-1 and DP-3 each at half its brightness, read once
+/// already, and Hyprland's focus on `focus`.
+fn lit(source: &str, focus: &str) -> Shell {
+    let mut shell = listening(source);
+    brightness::stand_in(&[("DP-1", Some(50)), ("DP-3", Some(50))]);
+    hyprland(focus, &[]);
+    shell.to_redraw();
+    shell
+}
+
+/// What `tonish msg brightness` prints of the monitors' levels.
+fn brightnesses(shell: &mut Shell) -> String {
+    shell.message("brightness").text
+}
+
+/// On the focused monitor, whose brightness the key turns, with the
+/// sound's two levels above it, and its meter easing to the new level.
+#[test]
+fn a_brightness_step_brings_the_indicator_out_on_its_monitor_with_three_columns() {
+    let mut shell = lit(SHIPPED, "DP-3");
+    assert!(
+        shell.indicator.is_none(),
+        "the readings alone bring nothing"
+    );
+    assert_eq!(shell.message("brightness up").text, "ok");
+    shell.to_redraw();
+    let s = showing(&shell);
+    assert_eq!(
+        (s.output, s.form, s.changed),
+        (DP3, Form::Columns, Some(Kind::Brightness))
+    );
+    assert!(s.holds(Kind::Output) && s.holds(Kind::Input) && s.holds(Kind::Brightness));
+    assert!(
+        near(s.meter(Kind::Brightness), (0.5, 0.0)),
+        "from where it was"
+    );
+    play_indicator(&mut shell, DP3, 1.0);
+    let shown = showing(&shell).meter(Kind::Brightness);
+    assert!(near(shown, (0.55, 0.0)), "{shown:?}");
+}
+
+/// Found, or read again where it was, as the panel opening reads it, a
+/// monitor's brightness brings nothing; read again moved, it does.
+#[test]
+fn a_first_brightness_reading_shows_nothing() {
+    let mut shell = listening(SHIPPED);
+    brightness::stand_in(&[("DP-1", Some(50))]);
+    shell.to_redraw();
+    assert!(shell.indicator.is_none(), "found");
+    brightness::stand_in(&[("DP-1", Some(50))]);
+    shell.to_redraw();
+    assert!(shell.indicator.is_none(), "read again where it was");
+    brightness::stand_in(&[("DP-1", Some(70))]);
+    shell.to_redraw();
+    let s = showing(&shell);
+    assert_eq!((s.output, s.changed), (DP1, Some(Kind::Brightness)));
+}
+
+/// A key's message starts the reader, whose first reading comes with the
+/// step it makes: the step still shows, from where it was set from.
+#[test]
+fn a_step_tonish_makes_shows_even_with_the_first_reading() {
+    let mut shell = listening(SHIPPED);
+    hyprland("DP-3", &[]);
+    shell.to_redraw();
+    brightness::stand_in(&[("DP-3", Some(50))]);
+    assert_eq!(shell.message("brightness up").text, "ok");
+    shell.to_redraw();
+    let s = showing(&shell);
+    assert_eq!((s.output, s.changed), (DP3, Some(Kind::Brightness)));
+    assert!(
+        near(s.meter(Kind::Brightness), (0.5, 0.0)),
+        "from where it was"
+    );
+    play_indicator(&mut shell, DP3, 1.0);
+    assert!(near(showing(&shell).meter(Kind::Brightness), (0.55, 0.0)));
+}
+
+/// On DP-3, which has no brightness tonish can set, a change of the sound
+/// brings out the sound's levels alone; on DP-1, its brightness with them.
+#[test]
+fn a_monitor_without_brightness_gets_no_brightness_column() {
+    for (focus, id, lit) in [("DP-3", DP3, false), ("DP-1", DP1, true)] {
+        let mut shell = listening(SHIPPED);
+        brightness::stand_in(&[("DP-1", Some(50)), ("DP-3", None)]);
+        hyprland(focus, &[]);
+        shell.to_redraw();
+        turned_up(&mut shell);
+        let s = showing(&shell);
+        assert_eq!(s.output, id);
+        assert!(s.holds(Kind::Output) && s.holds(Kind::Input), "{focus}");
+        assert_eq!(s.holds(Kind::Brightness), lit, "{focus}");
+    }
+}
+
+/// Up a notch over the brightness's meter, by `brightness.step`, on the
+/// indicator's own monitor alone, and the sound as it was.
+#[test]
+fn the_wheel_over_the_brightness_column_steps_its_monitor() {
+    let mut shell = lit(SHIPPED, "DP-1");
+    turned_up(&mut shell);
+    play_indicator(&mut shell, DP1, 1.0);
+    let on = on(&mut shell, DP1, "indicator");
+    let (x, y) = icon(&shell, DP1, Kind::Brightness);
+    let column = (x, y + 30.0);
+    shell.moved(on, column);
+    shell.scrolled(on, column, Scroll::Steps(-1.0), None);
+    assert_eq!(brightnesses(&mut shell), "DP-1 55% DP-3 50%");
+    assert_eq!(sound::level(Target::Output), Some((0.7, false)));
+    assert_eq!(sound::level(Target::Input), Some((0.8, false)));
+}
+
+/// A quarter of the way up its meter is 25 %; the sun, with no mute,
+/// does nothing and gets no hand.
+#[test]
+fn a_press_on_the_brightness_meter_sets_it_there() {
+    let mut shell = lit(SHIPPED, "DP-1");
+    turned_up(&mut shell);
+    play_indicator(&mut shell, DP1, 1.0);
+    let on = on(&mut shell, DP1, "indicator");
+    let low = meter(&shell, DP1, Kind::Brightness, 0.25);
+    shell.moved(on, low);
+    shell.pressed(on, low, Button::Left);
+    shell.released(on, low, Button::Left);
+    assert_eq!(brightnesses(&mut shell), "DP-1 25% DP-3 50%");
+    let sun = icon(&shell, DP1, Kind::Brightness);
+    assert_ne!(shell.cursor(on, sun), engine::Cursor::Pointer);
+    shell.pressed(on, sun, Button::Left);
+    shell.released(on, sun, Button::Left);
+    assert_eq!(brightnesses(&mut shell), "DP-1 25% DP-3 50%");
+    assert_eq!(sound::level(Target::Output), Some((0.7, false)));
+}
+
+#[test]
+fn over_a_fullscreen_window_a_brightness_change_shows_the_line() {
+    let mut shell = fullscreen_on_dp1(SHIPPED);
+    brightness::stand_in(&[("DP-1", Some(50))]);
+    shell.to_redraw();
+    assert_eq!(shell.message("brightness up").text, "ok");
+    shell.to_redraw();
+    let s = showing(&shell);
+    assert_eq!(
+        (s.output, s.form, s.changed),
+        (DP1, Form::Line, Some(Kind::Brightness))
+    );
+    assert!(spec(&mut shell, DP1, "indicator").is_some());
+    play_indicator(&mut shell, DP1, 1.0);
+    assert!(near(showing(&shell).meter(Kind::Brightness), (0.55, 0.0)));
+}
+
+// ── The levels the settings switch on ────────────────────────────────────────
+
+/// With the input and the brightness off, their changes bring nothing, and
+/// the output's brings out the output alone.
+#[test]
+fn a_switched_off_level_neither_shows_nor_brings_the_indicator_out() {
+    let off = "return { sound = { indicator_input = false, indicator_brightness = false } }";
+    let mut shell = lit(off, "DP-1");
+    change(&mut shell, (0.62, false), (0.8, true));
+    assert!(shell.indicator.is_none(), "the input's mute");
+    assert_eq!(shell.message("brightness up").text, "ok");
+    shell.to_redraw();
+    assert!(shell.indicator.is_none(), "the brightness");
+    turned_up(&mut shell);
+    let s = showing(&shell);
+    assert_eq!(s.changed, Some(Kind::Output));
+    assert!(s.holds(Kind::Output) && !s.holds(Kind::Input) && !s.holds(Kind::Brightness));
+}
+
+/// With nothing to hold, the edge would bring out nothing, so it takes no
+/// pointer; and no change brings the indicator out.
+#[test]
+fn with_every_level_switched_off_the_edge_is_not_listed() {
+    let off = "return { sound = { indicator_output = false, indicator_input = false, \
+               indicator_brightness = false } }";
+    let mut shell = lit(off, "DP-1");
+    for id in [DP1, DP3] {
+        assert_eq!(spec(&mut shell, id, "indicator-edge"), None);
+    }
+    turned_up(&mut shell);
+    assert_eq!(shell.message("brightness up").text, "ok");
+    shell.to_redraw();
+    assert!(shell.indicator.is_none());
+}
+
+/// With the output off, a change of the input brings out the input and the
+/// brightness, in a box shorter than the one that holds all three.
+#[test]
+fn the_indicator_holds_only_the_switched_on_levels() {
+    let length = |source: &str| {
+        let mut shell = lit(source, "DP-1");
+        change(&mut shell, (0.62, false), (0.8, true));
+        let s = showing(&shell);
+        assert_eq!(s.changed, Some(Kind::Input), "{source}");
+        let held = [Kind::Output, Kind::Input, Kind::Brightness].map(|k| s.holds(k));
+        (held, spec(&mut shell, DP1, "indicator").unwrap().size.1)
+    };
+    let (two, short) = length("return { sound = { indicator_output = false } }");
+    let (three, long) = length(SHIPPED);
+    assert_eq!(two, [false, true, true]);
+    assert_eq!(three, [true, true, true]);
+    assert!(short < long, "{short} {long}");
 }
 
 // ── Beside the power menu ────────────────────────────────────────────────────

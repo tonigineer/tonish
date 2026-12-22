@@ -153,3 +153,39 @@ fn the_bar_s_line_runs_into_a_card_at_any_scale() {
         assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
     }
 }
+
+/// On a monitor at 1.25, where the compositor places a surface, and the
+/// engine its box inside it, each on a whole physical pixel, the bar's box
+/// shows from a whole physical pixel too, less than one of tonish's from
+/// where tonish lays it out, wherever its gap and its length put it.
+#[test]
+fn a_bar_s_box_shows_on_a_whole_physical_pixel_at_a_fractional_scale() {
+    let monitor = Output {
+        mode: Some(((2400, 1350), 60_000)),
+        scale: 2,
+        ..output(1, "DP-1")
+    };
+    for (gap, length) in [(9, 601), (4, 600), (0, 333)] {
+        let source = clock_and(&format!("bar = {{ gap = {gap}, length = {length} }}"));
+        let mut shell = Shell::new(source);
+        let names = shell.surfaces(&monitor);
+        let surface = SurfaceId(names.iter().position(|s| s.name == "panel").unwrap());
+        let m = &shell.monitors[&DP1];
+        assert_eq!(m.own_scale(), 1.25);
+        let panel = m.panel(surface).unwrap();
+        let [laid, _] = panel.rect(m.size());
+        let [at, end] = m.shows(panel);
+        for (shows, laid) in [(at.x, laid.x), (at.y, laid.y)] {
+            let physical = shows * 1.25;
+            assert!(
+                (physical - physical.round()).abs() < 1e-3,
+                "{gap} {length}: {shows} from {laid}"
+            );
+            assert!(
+                (shows - laid).abs() < 1.0,
+                "{gap} {length}: {shows} from {laid}"
+            );
+        }
+        assert!((end.x - at.x - length as f32).abs() < 1e-3);
+    }
+}

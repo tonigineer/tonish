@@ -144,6 +144,7 @@ impl Config {
             "brightness" => &self.brightness.look,
             "network" => &self.network.look,
             "bluetooth" => &self.bluetooth.look,
+            "battery" => &self.battery.look,
             "updates" => &self.updates.look,
             "notifications" => &self.notifications.look,
             "tray" => &self.tray.look,
@@ -722,20 +723,31 @@ pub struct SoundSettings {
     /// The pointer resting on the monitor's right edge brings the
     /// indicator out; only with `indicator`.
     pub edge: bool,
+    /// How long the pointer rests on the right edge before it brings the
+    /// indicator out, in seconds: long enough that a pointer passing to
+    /// another monitor brings nothing.
+    #[serde(deserialize_with = "sound_edge_delay")]
+    pub edge_delay: f32,
     /// How long the indicator stays out after the last change, its line
     /// too, in seconds.
     #[serde(deserialize_with = "sound_indicator_duration")]
     pub indicator_duration: f32,
     /// Where along the monitor's right edge the indicator comes out.
     pub indicator_place: IndicatorPlace,
-    /// How large what the indicator holds is, as a share of the bar's text
-    /// size, which it is laid out in. The padding keeps its pixels.
+    /// How large the whole indicator is, what it holds and its padding, as
+    /// a share of its size at the bar's text size, which it is laid out in.
     #[serde(deserialize_with = "sound_indicator_scale")]
     pub indicator_scale: f32,
-    /// The room round the indicator's levels and between the two, in
-    /// pixels.
+    /// The room round the indicator's levels and between them, in pixels
+    /// at an `indicator_scale` of 1.
     #[serde(deserialize_with = "sound_indicator_padding")]
     pub indicator_padding: f32,
+    /// Which levels the indicator holds, and which of their changes bring
+    /// it out: the output's volume, the input's, and the monitor's
+    /// brightness, where tonish can set it.
+    pub indicator_output: bool,
+    pub indicator_input: bool,
+    pub indicator_brightness: bool,
     /// What a change shows over a fullscreen window.
     pub fullscreen: SoundFullscreen,
     /// How the indicator's line looks, over a fullscreen window.
@@ -760,16 +772,23 @@ pub struct SoundSettings {
     /// own.
     #[serde(deserialize_with = "paint")]
     pub input_color: Paint,
+    /// The brightness's, the scheme's good colour where it has none of its
+    /// own.
+    #[serde(deserialize_with = "paint")]
+    pub brightness_color: Paint,
     /// The colour of a level past 100 % on the indicator, the scheme's
     /// alert where it has none of its own.
     #[serde(deserialize_with = "paint")]
     pub amplified_color: Paint,
-    /// The line's own colours for the output's level, the input's and a
-    /// level past 100 %, which follow the scheme as the indicator's do.
+    /// The line's own colours for the output's level, the input's, the
+    /// brightness and a level past 100 %, which follow the scheme as the
+    /// indicator's do.
     #[serde(deserialize_with = "paint")]
     pub line_output_color: Paint,
     #[serde(deserialize_with = "paint")]
     pub line_input_color: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub line_brightness_color: Paint,
     #[serde(deserialize_with = "paint")]
     pub line_amplified_color: Paint,
     /// The track behind the line's level, the scheme's surface where it has
@@ -848,6 +867,10 @@ fn sound_ceilings<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, f3
         within(name, 1.0, 100.0, percent)?;
     }
     Ok(ceilings)
+}
+
+fn sound_edge_delay<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("edge_delay", 0.05, 2.0, f32::deserialize(d)?)
 }
 
 fn sound_indicator_duration<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -1428,6 +1451,33 @@ pub struct BluetoothSettings {
     pub look: WidgetLook,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
+}
+
+/// The battery, "battery" in the widget lists: UPower's display device on
+/// the bar, and the battery's details on its panel.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatterySettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
+    /// The level in percent below which it shows in the scheme's bad
+    /// colour, while it runs on the battery.
+    #[serde(deserialize_with = "battery_alert")]
+    pub alert: f32,
+    /// The level in percent beside the battery, before the time where both
+    /// are on.
+    pub level: bool,
+    /// The time left or to full beside the battery. With `level` off, the
+    /// level stands in where UPower tells no time.
+    pub time: bool,
+}
+
+/// Under 5 %, the warning comes as the machine shuts down; past half, it
+/// is no warning.
+fn battery_alert<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("alert", 5.0, 50.0, f32::deserialize(d)?).map(f32::round)
 }
 
 /// The power mode, "powermode" in the widget lists: power-profiles-daemon's

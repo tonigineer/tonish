@@ -171,7 +171,7 @@ mod tests {
     use super::*;
     use crate::fonts::{Family, families_apart, pattern};
     use crate::icons::sets::IconSet;
-    use crate::icons::symbols::{Drawn, IconStyle, drawn};
+    use crate::icons::symbols::{Drawn, IconStyle, Symbol, drawn};
     use crate::panel::{self, Component, Orientation};
     use crate::testing::{stand_in_readings, with_pen};
     use crate::widgets::{KINDS, is_spacer};
@@ -540,9 +540,16 @@ mod tests {
     // ── Icons ────────────────────────────────────────────────────────────────
 
     /// Solar's for a widget, while the shell's are tonish's own; and a
-    /// style of tonish's own, in tonish's own set.
+    /// style of tonish's own, in tonish's own set. The battery on the bar
+    /// is tonish's own in every set, since its fill goes where tonish drew
+    /// its inside, and only the style is the widget's.
     #[test]
     fn every_widget_draws_its_icons_in_its_own_set() {
+        let own_whatever_the_set = |name: &str, d: &Drawn| {
+            name == crate::widgets::battery::NAME
+                && d.set == IconSet::Tonish
+                && matches!(d.symbol, Symbol::Battery | Symbol::BatteryOff)
+        };
         for (look, set, style) in [
             ("{ icons = { set = IconSet.Solar } }", IconSet::Solar, None),
             (
@@ -555,7 +562,9 @@ mod tests {
             for name in widgets() {
                 let (_, icons) = on_bar(name, &own);
                 for d in &icons {
-                    assert_eq!(d.set, set, "{name}: {:?}", d.symbol);
+                    if !own_whatever_the_set(name, d) {
+                        assert_eq!(d.set, set, "{name}: {:?}", d.symbol);
+                    }
                     assert!(style.is_none_or(|s| d.style == s), "{name}: {:?}", d.symbol);
                 }
             }

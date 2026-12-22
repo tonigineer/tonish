@@ -6,13 +6,13 @@
 
 use renderer::{Point, Rgba, Scene};
 
-use super::meter::{self, RING_PICTURE, RING_ROOM};
 use super::{Kind, Stats, power};
 use crate::config::{Label, Meter, MeterStyle};
 use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{INK, Symbol};
 use crate::panel::Orientation;
 use crate::units::percent;
+use crate::widgets::meter::{self, RING_PICTURE, RING_ROOM};
 use crate::widgets::{Align, Fit, Pen, grown, icon_badge};
 
 /// The room at either end, between two figures, and between a figure's

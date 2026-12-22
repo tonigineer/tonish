@@ -31,6 +31,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use engine::renderer::Point;
 use engine::{On, Output, OutputId, Redraw, SurfaceId};
 use tracing::{info, warn};
 
@@ -147,6 +148,10 @@ pub struct Shell {
     /// The output's and the input's volumes as last seen, which tell a
     /// change of either apart.
     levels: Levels,
+    /// Each monitor's brightness as last seen, by the monitor's name, as a
+    /// share of its most, where tonish can set it: the brightness reader
+    /// says only that something changed, not what.
+    brightness_levels: HashMap<String, f32>,
     /// The sound's indicator, from when a change or the right edge brings
     /// it out until it has gone back in.
     indicator: Option<Showing>,
@@ -213,6 +218,13 @@ pub struct Shell {
     /// when that surface has drawn, and then at the latest, for one that
     /// never draws.
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
+    /// The bar whose surface draws nothing because the notifications'
+    /// column, which has shown a frame as its island, draws it in its place.
+    column_carrying: Option<(OutputId, SurfaceId)>,
+    /// The bar, and until when, that the column, back in it, waits for to
+    /// show itself again before it goes, as `handing_back` has it for a
+    /// card.
+    column_handing_back: Option<((OutputId, SurfaceId), Instant)>,
     /// The press a widget holds on to, until the button goes up.
     holding: Option<hold::Holding>,
     /// The widgets no bar holds whose panels their threads were last told
@@ -221,6 +233,9 @@ pub struct Shell {
     /// Whether the power mode's panel showed when GameMode was last told,
     /// by [`Shell::follow_unheld`].
     powermode_followed: bool,
+    /// Whether the battery's panel showed when its last day and the power
+    /// mode were last followed, by [`Shell::follow_unheld`].
+    battery_followed: bool,
 }
 
 /// The longest a folded card waits for its bar's surface.
@@ -257,6 +272,42 @@ impl Monitor {
 
     pub fn panel(&self, surface: SurfaceId) -> Option<&Panel> {
         self.screen.panel(self.size(), surface)
+    }
+
+    /// The monitor's own scale, exactly, from its mode: `Output::scale`
+    /// rounds a fractional one up.
+    pub fn own_scale(&self) -> f32 {
+        let o = &self.output;
+        (o.mode)
+            .filter(|_| o.size.0 > 0.0)
+            .map_or(o.scale as f32, |((w, _), _)| w as f32 / o.size.0)
+    }
+
+    /// Where `panel`'s surface lands, as the compositor places it.
+    pub fn landing(&self, panel: &Panel) -> engine::Landing {
+        let spec = panel.surface(self.size());
+        engine::lands(&spec, self.output.size, self.config.scale)
+    }
+
+    /// Where `panel`'s box shows on the monitor, by its top-left and
+    /// bottom-right corners, in tonish's pixels: what the popup draws
+    /// against it, or of it, meets what its own surface draws to the
+    /// physical pixel. [`Panel::rect`] has it on a whole pixel of tonish's,
+    /// which at a zoom lands up to half a logical pixel off, and the
+    /// compositor places a surface, and the engine its box inside it, each
+    /// on a whole physical pixel: at a scale of 1.25, a box at 10 logical
+    /// pixels, behind a band of 9, starts on the 12th rather than at 12.5,
+    /// and a badge hung from 12.5 would leave a sliver of the bar's line
+    /// above it.
+    pub fn shows(&self, panel: &Panel) -> [Point; 2] {
+        let l = self.landing(panel);
+        let (scale, zoom) = (self.own_scale(), self.config.scale);
+        let start = |at: i32, band: i32| {
+            ((at as f32 * scale).round() + (band as f32 * scale).round()) / (scale * zoom)
+        };
+        let (x, y) = (start(l.at.0, l.band.0), start(l.at.1, l.band.1));
+        let (w, h) = (l.size.0 as f32 / zoom, l.size.1 as f32 / zoom);
+        [Point::new(x, y), Point::new(x + w, y + h)]
     }
 
     /// The widget named `name` on the panel that is surface `surface`.
@@ -372,6 +423,7 @@ impl Shell {
             tabs: HashMap::new(),
             hiding: HashMap::new(),
             levels: Levels::default(),
+            brightness_levels: HashMap::new(),
             indicator: None,
             edge: None,
             power_out: None,
@@ -388,10 +440,13 @@ impl Shell {
             away: None,
             rebuild: None,
             carrying: Vec::new(),
+            column_carrying: None,
+            column_handing_back: None,
             handing_back: Vec::new(),
             holding: None,
             unheld_followed: Vec::new(),
             powermode_followed: false,
+            battery_followed: false,
         }
     }
 

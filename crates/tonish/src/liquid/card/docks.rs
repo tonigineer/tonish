@@ -1,7 +1,7 @@
 use super::{Card, RESIZE, aim};
 use engine::Side;
 
-use crate::liquid::edge::{flush_at, within};
+use crate::liquid::edge::{along_across, flush_at, within};
 use crate::liquid::pose::REACHES;
 use renderer::Point;
 
@@ -57,6 +57,7 @@ impl Card {
     /// where it hangs now.
     pub fn resize(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
         let cornered = self.cornered();
+        let size = self.with_row(docks[0].edge.side, size);
         self.size = size;
         aim(&mut self.sized.0, size.0, self.anim.paced(RESIZE));
         aim(&mut self.sized.1, size.1, self.anim.paced(RESIZE));
@@ -97,7 +98,8 @@ impl Card {
     /// on its bar.
     pub fn rehang(&mut self, to: Card) {
         let along = to.along.target;
-        self.resize(to.size, to.docks, Some(along));
+        self.bar_row = to.bar_row;
+        self.resize(to.content_size(), to.docks, Some(along));
         // Where `to` hangs already takes the corner its widget is in, and
         // the one this card sat in would keep it there.
         let hang = Pose::hanging(along, self.size, self.edge.side);
@@ -309,9 +311,15 @@ impl Card {
     /// From 0 while it grows or shrinks to 1 once it is all but its size,
     /// for what it holds to fade in as it gets there, laid out for it.
     pub fn resized(&self) -> f32 {
-        let off = (self.sized.0.value - self.size.0).abs();
-        let off = off.max((self.sized.1.value - self.size.1).abs());
-        1.0 - (off / 120.0).clamp(0.0, 1.0)
+        // The bar's row it takes or gives back is no resize of what it holds,
+        // which stays its size below the row.
+        let off = (
+            self.sized.0.value - self.size.0,
+            self.sized.1.value - self.size.1,
+        );
+        let (along, across) = along_across(self.edge.side, off);
+        let across = across - (self.row.value - self.row.target);
+        1.0 - (along.abs().max(across.abs()) / 120.0).clamp(0.0, 1.0)
     }
 
     /// How far it has left `dock`'s edge with its middle at `at`, along

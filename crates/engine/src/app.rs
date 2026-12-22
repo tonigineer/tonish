@@ -81,6 +81,12 @@ pub struct SurfaceSpec {
     /// `false` lets every click through to whatever is under the surface,
     /// as for figures shown over windows.
     pub input: bool,
+    /// A part of the box, as x, y, width and height from its corner, that
+    /// lets clicks through to what is under it while the rest of the box
+    /// takes them, as where a surface draws over another of the app's that
+    /// should still take its own clicks. Nothing without
+    /// [`input`](Self::input).
+    pub through: Option<(i32, i32, i32, i32)>,
     /// `false` keeps it on the CPU for good, for a surface drawn once and
     /// small: the CPU draws it in microseconds, while an EGL window holds
     /// its buffers for as long as the surface lives.

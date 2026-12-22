@@ -28,7 +28,9 @@ use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::units::percent;
 use reader::{Monitor, Why};
-pub(crate) use reader::{ask, changed, follow, monitors, show, step, wait_found, want};
+pub(crate) use reader::{
+    ask, changed, follow, monitors, set, set_from, show, step, wait_found, want,
+};
 #[cfg(test)]
 pub(crate) use reader::{read_asked, stand_in};
 

@@ -548,6 +548,14 @@ pub(crate) fn active() -> Option<Mode> {
     ppd::service()?.ok()?.active
 }
 
+/// The modes the daemon offers and the active one, as it last said, for
+/// the battery's panel, which switches them too; none where it hasn't, or
+/// isn't running.
+pub(crate) fn offered() -> Option<(Vec<Mode>, Option<Mode>)> {
+    let s = ppd::service()?.ok()?;
+    Some((s.modes, s.active))
+}
+
 /// Whether the daemon was read, or found missing, since it was first
 /// followed.
 pub(crate) fn known() -> bool {

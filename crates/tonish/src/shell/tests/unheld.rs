@@ -35,7 +35,8 @@ fn an_unheld_panel_folds_at_a_click_elsewhere() {
     let mut shell = shell_on_dp1(&clock_and(""));
     assert_eq!(shell.message("system open").text, "ok");
     play(&mut shell, 1.5);
-    assert!(shell.popup_grab());
+    // Opened as from a key, it holds the keyboard without the grab.
+    assert!(!shell.popup_grab());
     let at = clock(&mut shell);
     shell.pressed(bar(), at, Button::Left);
     shell.popup_dismissed();
@@ -116,6 +117,7 @@ fn every_widget_with_a_panel_is_unheld_and_starts_nothing() {
         "tray",
         "nzxt",
         "power",
+        "battery",
         "powermode",
     ];
     assert_eq!(unheld, want);
@@ -124,6 +126,7 @@ fn every_widget_with_a_panel_is_unheld_and_starts_nothing() {
     }
     assert!(shell.traffic().is_none());
     assert!(!shell.powermode_followed);
+    assert!(!crate::widgets::battery::history_wanted());
 }
 
 /// The layout has no panel, and so no message opens it without the bar;

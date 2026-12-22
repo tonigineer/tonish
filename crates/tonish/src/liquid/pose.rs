@@ -154,6 +154,11 @@ pub struct Pose {
     /// 0 it hangs from the bar's edge as any card, and the bar stretches to
     /// it.
     pub island: f32,
+    /// How deep the bar's row is at its near side, as the island of a
+    /// widget's panel, which holds the bar's widgets there above what it
+    /// holds, so that they keep their place and take their presses: 0
+    /// elsewhere.
+    pub row: f32,
 }
 
 impl Pose {
@@ -210,6 +215,7 @@ impl Pose {
             landing: 0.0,
             shown: 0.0,
             island: 0.0,
+            row: 0.0,
         }
     }
 
@@ -276,17 +282,35 @@ impl Pose {
         edge.rect((self.along - l, across - a), (self.along + l, across + a))
     }
 
+    /// As [`Pose::rect`], without the bar's row it holds as an island: what
+    /// it holds, its heading and its grip below the bar's widgets.
+    pub fn content(&self, edge: &Edge) -> [Point; 2] {
+        let (l, a) = self.half(edge.side);
+        let across = self.across - self.island * edge.behind();
+        edge.rect(
+            (self.along - l, across - a + self.row),
+            (self.along + l, across + a),
+        )
+    }
+
+    /// Whether `at`, on the monitor, is on the bar's row it holds, rather
+    /// than on what it holds.
+    pub fn on_row(&self, edge: &Edge, at: (f32, f32)) -> bool {
+        let across = self.across - self.island * edge.behind() - self.depth(edge.side) / 2.0;
+        self.row > 0.0 && edge.local(at).1 < across + self.row
+    }
+
     /// Whether `at`, on the monitor, is on its button, `button` in from its
     /// right side and down from its top.
     pub fn on_button(&self, edge: &Edge, button: (f32, f32), (x, y): (f32, f32)) -> bool {
-        let [p0, p1] = self.rect(edge);
+        let [p0, p1] = self.content(edge);
         let (cx, cy) = (p1.x - button.0, p0.y + button.1);
         (x - cx).abs() <= BUTTON_HIT / 2.0 && (y - cy).abs() <= BUTTON_HIT / 2.0
     }
 
     /// Whether `at`, on the monitor, is on its grip.
     pub fn on_grip(&self, edge: &Edge, (x, y): (f32, f32)) -> bool {
-        let [p0, p1] = self.rect(edge);
+        let [p0, p1] = self.content(edge);
         (x - (p0.x + p1.x) / 2.0).abs() <= GRIP_HIT.0 / 2.0
             && (p0.y..p0.y + GRIP_HIT.1).contains(&y)
     }

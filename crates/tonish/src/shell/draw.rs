@@ -13,12 +13,11 @@ use crate::motion::smoothstep;
 use crate::widgets::look::Own;
 use crate::widgets::{Pen, hover, launcher, sheet};
 
-/// A card going to another widget's place: what it held fades out over the
-/// first of these shares of the way, and what it holds now fades in from
-/// the second, so that the two never show over each other. They are the
-/// timings of the animated sketch the user chose the move from.
-const FADED_OUT: f32 = 0.35;
-const FADES_IN: f32 = 0.55;
+/// A card going to another widget's place: what it held fades out as what
+/// it holds now fades in, over this stretch of the way, as one crossfade,
+/// so that the card is never empty half way, as it would be for two
+/// frames if the one faded out before the other faded in.
+const CROSSFADE: (f32, f32) = (0.25, 0.65);
 
 impl Shell {
     /// Whether monitor `output` leaves out its frame and its corners, for a
@@ -70,7 +69,8 @@ impl Shell {
             match piece {
                 Piece::Tile(_) | Piece::Corner(..) if bare => {}
                 Piece::Tile(tile) => frame(paint.scene, &[*tile], tile.rect[0]),
-                Piece::Panel(_) if self.carried(out, surface) => {}
+                Piece::Panel(_)
+                    if self.carried(out, surface) || self.column_carries(out, surface) => {}
                 Piece::Panel(p) => {
                     if let Some(l) = &layout {
                         let (x, y) = p.origin(size);
@@ -174,14 +174,20 @@ impl Shell {
         };
         let mut layers = liquid::Layers::default();
         let mut bars = Vec::new();
+        // Where the hovers the bars grow into show, for what they say.
+        let mut islands = Vec::new();
         for &p in &cards {
             // A hover is no liquid, which would give it a bridge, a wobble
             // and a grip, and draw the bar's body on the popup: a plain
-            // card, drawn below.
-            if p.is_passive() {
+            // card, drawn below. One the bar grows into is the bar, which
+            // only the liquid draws, and has none of those as its island.
+            if p.is_passive() && !p.grows_bar() {
                 continue;
             }
             let pose = p.pose();
+            if p.grows_bar() {
+                islands.push((p.id(), liquid::drawn_box(&p.edge, &look, &pose)));
+            }
             let own = p.bar();
             let bar = own.filter(|_| body(p)).map(reaching);
             let edge = match bar {
@@ -213,8 +219,10 @@ impl Shell {
         };
         // The hovers' badges before the liquid, so that the panel a click on
         // the widget opens grows out of the bar over its badge and the
-        // badge's shadow, which fold back into the bar under it.
+        // badge's shadow, which fold back into the bar under it. What a hover
+        // the bar grows into says comes after the liquid, on it.
         let look = m.config.hover;
+        let mut on_islands = Vec::new();
         let em = m.config.font.size * look.size;
         let open = (self.others.iter().map(|o| (&o.card, o.content)))
             .chain((self.popup.iter()).map(|p| (p, self.content)));
@@ -235,6 +243,10 @@ impl Shell {
                 }
             });
             if let Some(h) = h {
+                if let Some(&(_, shows)) = islands.iter().find(|(id, _)| *id == p.id()) {
+                    on_islands.push((p, name, h, shows));
+                    continue;
+                }
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
                 // Its line runs on from the bar's, in the bar's colours:
                 // on its card, the widget's own colour takes the accent's
@@ -256,10 +268,34 @@ impl Shell {
             let Some(panel) = m.panel(s) else {
                 continue;
             };
-            let (x, y) = panel.origin(size);
+            // Where its own surface shows them, laid out at the size the
+            // engine gives that surface, to the pixel, since they stand in
+            // for those as they are, rather than fade from them.
+            let [at, end] = m.shows(panel);
             let from = paint.scene.shapes.len();
-            panel.draw_contents(paint.scene, panel.size(size), Point::new(x, y), &mut pen);
+            let shown = (end.x - at.x, end.y - at.y);
+            panel.draw_contents(paint.scene, shown, at, &mut pen);
             paint.scene.fade(from, 1.0 - gone);
+        }
+        // Under the bar's widgets, laid out at the hover's own size, so that
+        // the island no longer than the bar holds it in its middle, and faded
+        // in as a drop's text is.
+        for (p, name, h, shows) in on_islands {
+            let own = Own::of(name, &m.config);
+            let held = own.measure(pen.fonts, |fonts| hover::size(&h, fonts, em));
+            let (length, depth) = liquid::along_across(p.edge.side, held);
+            let [a, b] = p.rest_rect().map(|q| p.edge.local((q.x, q.y)));
+            let (middle, far) = ((a.0 + b.0) / 2.0, a.1.max(b.1));
+            let holds = (p.edge).rect(
+                (middle - length / 2.0, far - depth),
+                (middle + length / 2.0, far),
+            );
+            let fade = smoothstep(hover::DROP_TEXT.0, hover::DROP_TEXT.1, p.pose().grow);
+            let before = paint.scene.set_window(Some(Window::new(shows)));
+            own.on_card(&mut pen, |pen| {
+                hover::draw(&h, paint.scene, pen, holds, em, fade, &look);
+            });
+            paint.scene.set_window(before);
         }
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));
@@ -275,7 +311,7 @@ impl Shell {
             }
             let pose = p.pose();
             // What the card holds, on the card as it is now.
-            let (rect, mut fade) = (pose.rect(&p.edge), pose.opened() * p.resized());
+            let (rect, mut fade) = (pose.content(&p.edge), pose.opened() * p.resized());
             let surface = p.spec.parent.1;
             // The launcher's list grows and shrinks at every key, and shows
             // through it rather than fading out and in again; a widget that
@@ -298,14 +334,30 @@ impl Shell {
             if moving {
                 fade = pose.opened();
             }
-            let window = moving.then(|| paint.scene.set_window(Some(Window::new(rect))));
+            // Growing as the bar's island, what it holds shows before the
+            // island has grown round it, laid out at its full size, and so
+            // clipped to the island as it is drawn.
+            let growing = pose.island > 0.0 && pose.grow < 1.0;
+            let clip = match growing {
+                true => {
+                    let shapes = liquid::Look::new(&m.config, &m.animation());
+                    let [d0, d1] = liquid::drawn_box(&p.edge, &shapes, &pose);
+                    let [r0, r1] = rect;
+                    Some([
+                        Point::new(r0.x.max(d0.x), r0.y.max(d0.y)),
+                        Point::new(r1.x.min(d1.x).max(r0.x), r1.y.min(d1.y).max(r0.y)),
+                    ])
+                }
+                false => moving.then_some(rect),
+            };
+            let window = clip.map(|c| paint.scene.set_window(Some(Window::new(c))));
             match content {
                 Content::Widget(name) => {
                     let left = leaving.filter(|&(_, id)| moving && id == p.id());
                     if let Some((Content::Widget(from), _)) = left
                         && let Some(w) = m.panel_widget(surface, from)
                     {
-                        let out = fade * (1.0 - smoothstep(0.0, FADED_OUT, arrived));
+                        let out = fade * (1.0 - smoothstep(CROSSFADE.0, CROSSFADE.1, arrived));
                         if out > 0.0 {
                             Own::of(from, &m.config).on_card(&mut pen, |pen| {
                                 w.draw_panel(paint.scene, rect, out, None, pen);
@@ -314,7 +366,7 @@ impl Shell {
                     }
                     if let Some(w) = m.panel_widget(surface, name) {
                         let fade = if moving {
-                            fade * smoothstep(FADES_IN, 1.0, arrived)
+                            fade * smoothstep(CROSSFADE.0, CROSSFADE.1, arrived)
                         } else {
                             fade
                         };
@@ -334,9 +386,10 @@ impl Shell {
             }
             if !p.is_passive() && !p.is_bare() {
                 let [p0, p1] = rect;
-                let at = Point::new(p1.x - p.button.0, p0.y + p.button.1);
+                let button = p.button();
+                let at = Point::new(p1.x - button.0, p0.y + button.1);
                 let lit = p.button_lit();
-                sheet::button(paint.scene, &mut pen, at, p.button.0, pose.pin, lit, fade);
+                sheet::button(paint.scene, &mut pen, at, button.0, pose.pin, lit, fade);
             }
         }
         let corners = m.config.corners;
@@ -359,7 +412,7 @@ impl Shell {
             }
         }
         if let Some((_, id)) = self.leaving
-            && !(self.popup.as_ref()).is_some_and(|p| p.id() == id && p.arrived() < FADED_OUT)
+            && !(self.popup.as_ref()).is_some_and(|p| p.id() == id && p.arrived() < CROSSFADE.1)
         {
             self.drop_leaving();
         }

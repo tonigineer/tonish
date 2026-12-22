@@ -1,15 +1,6 @@
-use std::time::Duration;
-
-use engine::Drawn;
 use renderer::Point;
 
 use super::*;
-
-const FRAME: Drawn = Drawn {
-    took: Duration::ZERO,
-    waited: Duration::ZERO,
-    gpu: false,
-};
 
 #[test]
 fn while_a_card_is_out_its_surface_draws_the_bar_in_the_bar_s_place() {

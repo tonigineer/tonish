@@ -1,4 +1,5 @@
-use std::time::Instant;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use engine::{Button, On, OutputId, Paint, Scroll, Side, SurfaceId, SurfaceSpec};
 use jiff::Zoned;
@@ -10,13 +11,12 @@ use crate::frame;
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::liquid::{self, Edge};
-use crate::widgets::sound::Target;
-use crate::widgets::sound::indicator::{self, EDGE_REST, Form, LINGER, Levels, Look, Showing};
-use crate::widgets::{Pen, power};
+use crate::widgets::sound::indicator::{self, Form, Kind, LINGER, Levels, Look, Showing};
+use crate::widgets::{Pen, brightness, power};
 
 /// The monitor whose right edge the pointer is on, since when, and
 /// whether it has brought the indicator out there, which it does once
-/// it has rested there for [`EDGE_REST`].
+/// it has rested there for that monitor's `sound.edge_delay`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct EdgeRest {
     pub(super) output: OutputId,
@@ -63,12 +63,13 @@ impl Shell {
     }
 
     /// Whether `monitor` lists the strip along its right edge: while the
-    /// settings have the edge bring the indicator out, and no fullscreen
-    /// window covers the monitor, which a game's pointer should never
-    /// catch on.
+    /// settings have the edge bring the indicator out, holding a level, and
+    /// no fullscreen window covers the monitor, which a game's pointer
+    /// should never catch on.
     pub(super) fn edge_listed(&self, monitor: &Monitor) -> bool {
         let sound = &monitor.config.sound;
-        sound.indicator && sound.edge && !self.fullscreen.contains(&monitor.output.id)
+        let holds = sound.indicator_output || sound.indicator_input || sound.indicator_brightness;
+        sound.indicator && sound.edge && holds && !self.fullscreen.contains(&monitor.output.id)
     }
 
     /// The surface extra `e` is on monitor `output`, while it is listed.
@@ -247,6 +248,59 @@ impl Shell {
         }
     }
 
+    /// After the brightness reader read or set a level: a change of a
+    /// monitor's brightness already seen, or one tonish made, brings the
+    /// indicator out on that monitor, and the meter of the one out moves to
+    /// its monitor's. A monitor first found, or one tonish can't set, shows
+    /// nothing, as a first reading of the sound doesn't. A step that
+    /// starts the reader comes with its first reading, which is why what
+    /// tonish set counts from where it set it from.
+    pub(super) fn brightness_changed(&mut self) {
+        let read: HashMap<String, f32> = (brightness::monitors().into_iter())
+            .filter_map(|m| Some((m.name, m.level.ok()?.share())))
+            .collect();
+        let mut before = std::mem::replace(&mut self.brightness_levels, read);
+        for (name, from) in brightness::set_from() {
+            before.entry(name).or_insert(from);
+        }
+        let mut outputs: Vec<OutputId> = self.monitors.keys().copied().collect();
+        outputs.sort_by_key(|o| o.0);
+        for output in outputs {
+            let Some(m) = self.monitors.get(&output) else {
+                continue;
+            };
+            let name = hud::name(&m.output);
+            let Some(&was) = before.get(name) else {
+                continue;
+            };
+            let was = self.levels.with_brightness(name, was);
+            if let Some(k) = indicator::changed(&was, &self.levels_on(output)) {
+                self.show_indicator(Some((k, &was)), Some(output));
+            }
+        }
+        if let Some(output) = (self.indicator.as_ref())
+            .filter(|s| !s.gone())
+            .map(|s| s.output)
+        {
+            let levels = self.levels_on(output);
+            if let Some(s) = &mut self.indicator
+                && s.follow(&levels)
+            {
+                self.redraw_indicator(output);
+            }
+        }
+    }
+
+    /// The levels as the indicator on monitor `output` shows them: the
+    /// sound's, and the monitor's brightness where tonish can set it.
+    fn levels_on(&self, output: OutputId) -> Levels {
+        let name = (self.monitors.get(&output)).map(|m| hud::name(&m.output));
+        match name.and_then(|n| Some((n, *self.brightness_levels.get(n)?))) {
+            Some((name, share)) => self.levels.with_brightness(name, share),
+            None => self.levels.clone(),
+        }
+    }
+
     /// After the settings changed: the indicator that is out takes those of
     /// its monitor. It asks for no frame of its own, since a change of the
     /// settings draws every surface again, which starts its meters moving.
@@ -263,14 +317,18 @@ impl Shell {
 
     /// The indicator out, after a change of a level from the levels before
     /// it, or with none, from the right edge of monitor `on`: where it
-    /// shows, still or again, it stays on its monitor, but for the edge of
-    /// another.
-    fn show_indicator(&mut self, change: Option<(Target, &Levels)>, on: Option<OutputId>) {
-        let changed = change.map(|(t, _)| t);
+    /// shows, still or again, it stays on its monitor, but for the edge or
+    /// the brightness of another. A change of a level it doesn't hold, as
+    /// the settings switch it off, brings nothing; one it can hold that it
+    /// didn't when it came out, such as a brightness found since, brings it
+    /// out afresh, holding the level.
+    fn show_indicator(&mut self, change: Option<(Kind, &Levels)>, on: Option<OutputId>) {
+        let changed = change.map(|(k, _)| k);
         let now = Instant::now();
         if let Some(s) = self.indicator.as_mut()
             && !s.gone()
             && on.is_none_or(|o| o == s.output)
+            && changed.is_none_or(|k| s.holds(k))
         {
             s.again(changed, now);
             let output = s.output;
@@ -286,6 +344,12 @@ impl Shell {
         if !m.config.sound.indicator {
             return;
         }
+        let look = Look::new(&m.config);
+        let levels = self.levels_on(output);
+        let kinds = look.kinds(levels.any(), levels.brightness().is_some());
+        if kinds.is_empty() || changed.is_some_and(|k| !kinds.contains(&k)) {
+            return;
+        }
         // The edge is never listed over a fullscreen window, so only a
         // change comes here then.
         let form = match changed {
@@ -297,21 +361,20 @@ impl Shell {
             _ => Form::Columns,
         };
         match changed {
-            Some(t) => {
-                debug!(monitor = %hud::name(&m.output), target = ?t, "sound indicator shown")
-            }
-            None => debug!(monitor = %hud::name(&m.output), "sound indicator from the edge"),
+            Some(k) => debug!(monitor = %hud::name(&m.output), kind = ?k, "indicator shown"),
+            None => debug!(monitor = %hud::name(&m.output), "indicator from the edge"),
         }
         self.fonts.choose(&m.config.font);
-        let columns = Look::new(&m.config).measure(&mut self.fonts);
+        let columns = look.measure(&mut self.fonts, kinds.len());
         // The edge brings the levels out still, as they are.
-        let before = change.map_or(&self.levels, |(_, before)| before);
-        let levels = [before, &self.levels];
+        let before = change.map_or(&levels, |(_, before)| before);
+        let levels = [before, &levels];
         let width = m.size().0;
         self.indicator = Some(Showing::new(
             output,
             form,
             changed,
+            kinds,
             columns,
             width,
             levels,
@@ -341,16 +404,14 @@ impl Shell {
         let now = Instant::now();
         if let Some(rest) = self.edge
             && !rest.brought
-            && rest.since + EDGE_REST <= now
+            && self.edge_due(rest).is_some_and(|due| due <= now)
         {
             self.edge = Some(EdgeRest {
                 brought: true,
                 ..rest
             });
-            // Without the sound to be read, there is nothing to bring out.
-            if self.levels.any() {
-                self.show_indicator(None, Some(rest.output));
-            }
+            // Without a level to hold, it brings nothing out.
+            self.show_indicator(None, Some(rest.output));
         }
         let held = self.indicator_held();
         let Some(s) = &mut self.indicator else {
@@ -369,11 +430,19 @@ impl Shell {
         }
     }
 
+    /// When the rest on the edge brings the indicator out, by the settings
+    /// of the monitor it is on, read at every check so that a new delay
+    /// counts for a rest already begun; none once that monitor has gone.
+    fn edge_due(&self, rest: EdgeRest) -> Option<Instant> {
+        let m = self.monitors.get(&rest.output)?;
+        Some(rest.since + Duration::from_secs_f32(m.config.sound.edge_delay))
+    }
+
     /// When the edge or the indicator next changes by itself.
     pub(super) fn indicator_due(&self) -> Option<Instant> {
         let rest = (self.edge)
             .filter(|e| !e.brought)
-            .map(|e| e.since + EDGE_REST);
+            .and_then(|e| self.edge_due(e));
         let back = (self.indicator.as_ref())
             .filter(|s| !s.going_back() && !self.indicator_held())
             .map(|s| s.until);
@@ -580,8 +649,8 @@ impl Shell {
     /// held button keeps the pointer on the surface it was pressed on.
     /// Returns whether it holds one there.
     fn indicator_dragged(&mut self, on: On, at: (f32, f32)) -> bool {
-        let Some((output, target)) =
-            (self.indicator.as_ref()).and_then(|s| s.held.map(|t| (s.output, t)))
+        let Some((output, kind)) =
+            (self.indicator.as_ref()).and_then(|s| s.held.map(|k| (s.output, k)))
         else {
             return false;
         };
@@ -591,7 +660,7 @@ impl Shell {
             On::Window => false,
         };
         if on_it && let Some((s, look, edge)) = self.indicator_place(output) {
-            indicator::drag(s, &look, &edge, target, at);
+            indicator::drag(s, &look, &edge, kind, at);
         }
         on_it
     }

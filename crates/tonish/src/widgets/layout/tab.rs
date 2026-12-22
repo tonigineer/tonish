@@ -282,6 +282,7 @@ pub(crate) fn surface(look: &Look, hang: &Hang) -> SurfaceSpec {
         margin,
         shade: look.shadow.band(anchor, margin),
         input: false,
+        through: None,
         gpu: false,
     }
 }

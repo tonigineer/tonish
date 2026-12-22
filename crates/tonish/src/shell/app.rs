@@ -185,6 +185,10 @@ impl App for Shell {
                 crate::widgets::powermode::NAME,
             ),
             (
+                crate::widgets::battery::changed,
+                crate::widgets::battery::NAME,
+            ),
+            (
                 crate::widgets::updates::changed,
                 crate::widgets::updates::NAME,
             ),
@@ -201,6 +205,9 @@ impl App for Shell {
             (video::changed, video::NAME),
         ] {
             if changed() {
+                if name == crate::widgets::brightness::NAME {
+                    self.brightness_changed();
+                }
                 // The NZXT devices run the NZXT mode the active mode names,
                 // the NZXT panel says which and why, and the settings mark
                 // the one that runs.
@@ -208,6 +215,11 @@ impl App for Shell {
                     crate::widgets::nzxt::mode_changed();
                     if self.content == Content::Widget(crate::widgets::nzxt::NAME) {
                         self.draw_popup_again();
+                    }
+                    // The battery's panel has the power mode's stops, and a
+                    // row for them once the daemon is read.
+                    if self.content == Content::Widget(crate::widgets::battery::NAME) {
+                        self.panel_resized();
                     }
                 }
                 let nzxt = name == crate::widgets::nzxt::NAME;
@@ -866,6 +878,7 @@ impl App for Shell {
                 if self.handing_back.len() < before {
                     self.reap();
                 }
+                self.column_drew(output, surface);
             }
             On::Window => {}
         }
@@ -951,6 +964,12 @@ impl App for Shell {
             Some(Message::Profile { name }) => reply(self.profile_message(&name.join(" "))),
             Some(Message::Power { action }) => reply(self.power_message(action)),
             Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
+            Some(Message::Battery { action }) => {
+                reply(self.widget_message(crate::widgets::battery::NAME, action))
+            }
+            Some(Message::Bluetooth { action }) => {
+                reply(self.widget_message(crate::widgets::bluetooth::NAME, action))
+            }
             Some(Message::Powermode { action }) => reply(self.powermode_message(action)),
             Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),

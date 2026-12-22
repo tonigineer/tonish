@@ -1,6 +1,6 @@
 # App colours
 
-tonish can colour your other apps in its [colour scheme](settings.md#the-colours): GTK and Qt apps, Hyprland's borders, background and shadows, the terminal programs kitty, btop, cava, yazi, Neovim and lazygit, and Vesktop, Zed, Code, Zen, Spicetify and LibreOffice. For each app you switch on, it writes the scheme's colours where the app reads them, for most apps in a file of tonish's own, points the app's own config at them once, and has a running app read them again. From then on the app follows every change of the scheme, of your [overrides](settings.md#the-colours) of its colours and of the side tonish shows, and kitty and Vesktop follow [`font.family`](settings.md#the-settings) too. Switched off, an app loses them again.
+tonish can colour your other apps in its [colour scheme](settings.md#the-colours): GTK and Qt apps, Hyprland's borders, background and shadows, the terminal programs kitty, btop, cava, yazi, Neovim and lazygit, and Vesktop, Zed, Code, Zen, Spicetify, LibreOffice and Luciole. For each app you switch on, it writes the scheme's colours where the app reads them, for most apps in a file of tonish's own, points the app's own config at them once, and has a running app read them again. From then on the app follows every change of the scheme, of your [overrides](settings.md#the-colours) of its colours and of the side tonish shows, and kitty and Vesktop follow [`font.family`](settings.md#the-settings) too. Switched off, an app loses them again.
 
 Every app is off as shipped, and tonish changes nothing of an app's until you switch it on.
 
@@ -12,7 +12,7 @@ Each app has a switch in [`theme.apps`](settings.md#the-settings), `true` or `fa
 return { theme = { apps = { gtk = true, kitty = true } } }
 ```
 
-In the settings, the switches are in the App Colours area, second in the sidebar, in three groups: Desktop holds GTK, Qt and Hyprland, Terminal holds kitty, btop, cava, yazi, Neovim and lazygit, and Programs holds Vesktop, Zed, Code, Zen, Spicetify and LibreOffice. Each row says what tonish writes for its app.
+In the settings, the switches are in the App Colours area, second in the sidebar, in three groups: Desktop holds GTK, Qt and Hyprland, Terminal holds kitty, btop, cava, yazi, Neovim and lazygit, and Programs holds Vesktop, Zed, Code, Zen, Spicetify, LibreOffice and Luciole. Each row says what tonish writes for its app.
 
 tonish writes the colours of every app that is on, and [takes them back](#switching-an-app-off) from every app that is off, as it starts, at every change of the scheme's colours or of the side it shows, at every change of `font.family`, and when you switch an app on or off. It works on a thread of its own, so the bar never waits for it, and the [log](logging.md) names the apps it wrote and those it took back. A file that already holds what tonish would write isn't written again, so that an app that watches its files, and dotfiles you keep under git, see no change.
 
@@ -20,7 +20,7 @@ tonish colours only the apps it finds. An app whose folder isn't in your config 
 
 ## What tonish changes
 
-Most apps get a file of tonish's own, which tonish writes over at every change, and one change to their own config, such as a line that includes tonish's file, which tonish makes at a write where the config lacks it. lazygit, Spicetify and LibreOffice hold the colours in files of their own, which tonish writes into, and Neovim, Zed and Code get theirs without a change to their config, as the table below says. Every other line of the app's config stays as it was, byte for byte. Where a file is a symbolic link, as into a folder of dotfiles, tonish writes the file it points to and keeps the link. A file keeps its permissions, and is written whole: tonish writes the new text beside it, with `.tonish-new` after its name and never more permissions than the file has, and renames that over it, so that an app never reads half a file.
+Most apps get a file of tonish's own, which tonish writes over at every change, and one change to their own config, such as a line that includes tonish's file, which tonish makes at a write where the config lacks it. lazygit, Spicetify and LibreOffice hold the colours in files of their own, which tonish writes into, and Neovim, Zed, Code and Luciole get theirs without a change to their config, as the table below says. Every other line of the app's config stays as it was, byte for byte. Where a file is a symbolic link, as into a folder of dotfiles, tonish writes the file it points to and keeps the link. A file keeps its permissions, and is written whole: tonish writes the new text beside it, with `.tonish-new` after its name and never more permissions than the file has, and renames that over it, so that an app never reads half a file.
 
 The paths are in your config folder, but for Code's and Zen's:
 
@@ -41,6 +41,7 @@ The paths are in your config folder, but for Code's and Zen's:
 | Zen | `tonish-userChrome.css` and `tonish-userContent.css`, in each profile's `chrome` folder | an `@import` of each on the first line of `userChrome.css` and `userContent.css`, which tonish makes where they are missing, and `toolkit.legacyUserProfileCustomizations.stylesheets` set to true in the profile's `user.js`, where neither it nor `prefs.js` sets it already | Light and dark at once; a new scheme as Zen starts |
 | Spicetify | `spicetify/Extensions/tonish.js`, an extension that has Spotify read its colours again | the section `[tonish]` in the current theme's `color.ini`, which tonish writes over at every change; `color_scheme = tonish` in the `[Setting]` of `config-xpui.ini`, and `tonish.js` at the end of its `extensions` | At once in a Spotify that runs tonish's extension, which it does from its first start after tonish applied Spicetify |
 | LibreOffice | none, since LibreOffice reads its colour schemes only from its own settings | the colour scheme tonish in `libreoffice/4/user/registrymodifications.xcu`, which tonish writes over at every change, selected as `CurrentColorScheme`, and `LibreOfficeTheme` on, all only while LibreOffice is closed; a file LibreOffice hasn't made yet is left for it to make | As LibreOffice starts |
+| Luciole | `luciole/colors.toml`, written over one of yours, since Luciole reads its colours from no other file | none: Luciole reads the file by its name | At once, as Luciole watches its folder |
 
 tonish asks a running app to read its colours again only where something of the app's changed, and not where the app reads them again by itself, as Hyprland does; an app that isn't running takes them as it starts. Colours of your own win over tonish's where they come after the include or the import of tonish's file, in `kitty.conf`, `gtk.css`, `userChrome.css` or `userContent.css`, and anywhere in yazi's `theme.toml`.
 
@@ -120,6 +121,10 @@ tonish colours Spotify through the theme Spicetify shows, `current_theme` in `co
 
 tonish's colour scheme for LibreOffice sets its 27 application colours, those of its windows, menus, toolbars and dialogs; the page, its text and every other colour stay LibreOffice's automatic ones. tonish selects it and turns on `LibreOfficeTheme`, LibreOffice's own theme, without which LibreOffice draws its windows in the toolkit's colours, GTK's or Qt's. LibreOffice writes its whole settings file back from memory as it exits, which would undo an edit made while it runs, so tonish edits the file only while no LibreOffice runs: where one runs as tonish writes, the log says so, and the scheme is written at the next write after LibreOffice has closed, such as `tonish msg colours apply`. tonish edits the file by its lines, one setting to a line as LibreOffice writes it, so that every other byte stays.
 
+### Luciole
+
+Luciole reads its colours from `colors.toml` in its config folder, by that name alone, so tonish writes that file whole, over a `colors.toml` of your own or of another program's, which is gone once the switch is on. The file holds all 28 of Luciole's colours in three tables: `[colors]`, for Luciole's Automatic colour scheme, in the side tonish shows, and `[dark]` and `[light]`, for its Dark and Light, each in the scheme's side of that name, so that Luciole shows tonish's colours whichever of the three you pick. tonish changes nothing else of Luciole's. Luciole watches the folder that holds the file and reads it again as soon as it changes, so a running Luciole changes at once, and tonish has nothing to ask of it.
+
 ## Switching an app off
 
 Switched off, an app loses tonish's colours: tonish takes the change it made out of the app's config, and then deletes its own files, only once the config no longer points at them, so that the app never reads an include of a file that is gone. What the change replaced, such as a theme you had picked before, isn't put back, and the app takes its own default. A value you set in place of tonish's since stays, such as another theme picked in `btop.conf`, another flavour in yazi's `theme.toml`, or another scheme picked in Spicetify or selected in LibreOffice, and so does every other line of the config. A running app reads its colours again, as after a write.
@@ -137,6 +142,7 @@ tonish takes back every app that is off as it starts and at every write, so that
 - **Zen**'s `user.js` keeps `toolkit.legacyUserProfileCustomizations.stylesheets`, which any stylesheet of your own needs too, and Noctalia's imports aren't put back.
 - **Spicetify** shows its theme's first section, and tonish applies Spicetify again, so that Spotify loses the extension. The section goes from every theme's `color.ini`, from a theme you left while the switch was on too.
 - **LibreOffice**'s settings change only while LibreOffice is closed, as when tonish writes them. `LibreOfficeTheme` goes back to its default with tonish's scheme, but stays on where you selected a scheme of your own in place of tonish's, which needs it; otherwise LibreOffice falls back on its automatic colours.
+- **Luciole** loses `colors.toml` only where it opens with tonish's comment, and a running Luciole takes its own colours again at once. A `colors.toml` without that comment is yours, or another program's, and stays.
 
 ## Writing them again
 
@@ -144,7 +150,7 @@ tonish takes back every app that is off as it starts and at every write, so that
 
 ## How the colours are made
 
-tonish makes every colour it writes from the scheme's palette, with your overrides over it, for both sides of the scheme, and names each by its role. The palette's own colours, such as `primary`, `surface` and `on_surface`, pass through as they are. tonish makes the others, under Material's names, such as `primary_container` and `surface_container_high`, by rules of its own, in OKLCH, where a step in lightness looks the same size in every hue: a container mixes its accent into the surface, the raised surfaces climb in steps toward the text, the outline stands out from the surface at 3:1, as WCAG 2 asks of a line, and every text colour tonish makes reads on its background at 4.5:1, as WCAG 2 asks of text. Most apps take the side tonish shows, where Zed and Code take each side in a theme of its own, and Zen both in one stylesheet.
+tonish makes every colour it writes from the scheme's palette, with your overrides over it, for both sides of the scheme, and names each by its role. The palette's own colours, such as `primary`, `surface` and `on_surface`, pass through as they are. tonish makes the others, under Material's names, such as `primary_container` and `surface_container_high`, by rules of its own, in OKLCH, where a step in lightness looks the same size in every hue: a container mixes its accent into the surface, the raised surfaces climb in steps toward the text, the outline stands out from the surface at 3:1, as WCAG 2 asks of a line, and every text colour tonish makes reads on its background at 4.5:1, as WCAG 2 asks of text. Most apps take the side tonish shows, where Zed and Code take each side in a theme of its own, Zen both in one stylesheet, and Luciole the side shown and both sides in one file.
 
 Your [overrides](settings.md#the-colours), `theme.overrides`, each take the place of one of the palette's own colours on their side, before tonish makes any other from them:
 
