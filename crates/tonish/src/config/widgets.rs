@@ -723,6 +723,11 @@ pub struct SoundSettings {
     /// The pointer resting on the monitor's right edge brings the
     /// indicator out; only with `indicator`.
     pub edge: bool,
+    /// How long the pointer rests on the right edge before it brings the
+    /// indicator out, in seconds: long enough that a pointer passing to
+    /// another monitor brings nothing.
+    #[serde(deserialize_with = "sound_edge_delay")]
+    pub edge_delay: f32,
     /// How long the indicator stays out after the last change, its line
     /// too, in seconds.
     #[serde(deserialize_with = "sound_indicator_duration")]
@@ -862,6 +867,10 @@ fn sound_ceilings<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, f3
         within(name, 1.0, 100.0, percent)?;
     }
     Ok(ceilings)
+}
+
+fn sound_edge_delay<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("edge_delay", 0.05, 2.0, f32::deserialize(d)?)
 }
 
 fn sound_indicator_duration<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

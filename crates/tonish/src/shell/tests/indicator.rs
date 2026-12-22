@@ -7,7 +7,7 @@ use renderer::snapshot::Picture;
 use super::*;
 use crate::shell::indicator::right_edge;
 use crate::widgets::brightness;
-use crate::widgets::sound::indicator::{self, EDGE_REST, Form, Kind, LINGER};
+use crate::widgets::sound::indicator::{self, Form, Kind, LINGER};
 use crate::widgets::sound::{self, Target, Want};
 
 /// Settings `source` on DP-1 and DP-3, after the sound's first reading:
@@ -97,6 +97,12 @@ fn showing(shell: &Shell) -> &crate::widgets::sound::indicator::Showing {
 /// settings have it.
 fn stays(shell: &Shell) -> Duration {
     Duration::from_secs_f32(shell.monitors[&DP1].config.sound.indicator_duration)
+}
+
+/// How long the pointer rests on monitor `id`'s right edge before the
+/// indicator comes out, as its settings have it.
+fn edge_delay(shell: &Shell, id: OutputId) -> Duration {
+    Duration::from_secs_f32(shell.monitors[&id].config.sound.edge_delay)
 }
 
 /// Whether `at` is within `by` after `from`.
@@ -290,13 +296,33 @@ fn resting_on_the_edge_brings_the_indicator_out_on_its_monitor() {
     shell.moved(edge, (1.0, 500.0));
     shell.to_redraw();
     assert!(shell.indicator.is_none(), "not at once");
-    assert!(soon_after(shell.indicator_due().unwrap(), came, EDGE_REST));
-    shell.edge.as_mut().unwrap().since -= EDGE_REST;
+    let delay = edge_delay(&shell, DP3);
+    assert!(soon_after(shell.indicator_due().unwrap(), came, delay));
+    shell.edge.as_mut().unwrap().since -= delay;
     shell.to_redraw();
     let s = showing(&shell);
     assert_eq!((s.output, s.form, s.changed), (DP3, Form::Columns, None));
     assert!(spec(&mut shell, DP3, "indicator").is_some());
     assert_eq!(spec(&mut shell, DP1, "indicator"), None);
+}
+
+/// At a delay of a second: still in half way through it, and out once it
+/// has passed, where the shipped delay would have brought it out long
+/// before.
+#[test]
+fn a_longer_edge_delay_keeps_the_indicator_in_until_it_has_passed() {
+    let mut shell = listening("return { sound = { edge_delay = 1 } }");
+    let edge = on(&mut shell, DP3, "indicator-edge");
+    let came = Instant::now();
+    shell.moved(edge, (1.0, 500.0));
+    let second = Duration::from_secs(1);
+    assert!(soon_after(shell.indicator_due().unwrap(), came, second));
+    shell.edge.as_mut().unwrap().since -= second / 2;
+    shell.to_redraw();
+    assert!(shell.indicator.is_none(), "not half way through");
+    shell.edge.as_mut().unwrap().since -= second / 2;
+    shell.to_redraw();
+    assert_eq!(showing(&shell).output, DP3);
 }
 
 /// As a pointer flung past it on its way to the other monitor passes.
@@ -807,7 +833,8 @@ fn the_edge_brings_the_columns_out_still() {
     let mut shell = listening(SHIPPED);
     let edge = on(&mut shell, DP3, "indicator-edge");
     shell.moved(edge, (1.0, 500.0));
-    shell.edge.as_mut().unwrap().since -= EDGE_REST;
+    let delay = edge_delay(&shell, DP3);
+    shell.edge.as_mut().unwrap().since -= delay;
     shell.to_redraw();
     let still = |shell: &Shell| {
         let s = showing(shell);

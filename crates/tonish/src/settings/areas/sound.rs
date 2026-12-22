@@ -73,6 +73,15 @@ pub(in crate::settings) const AREA: Area = Area {
                             get: |c| Value::Bool(c.sound.edge),
                         },
                         Row {
+                            path: "sound.edge_delay",
+                            about: "How long the pointer rests on the edge first.",
+                            when: Some(|c| c.sound.indicator && c.sound.edge),
+                            set: |c, v| c.sound.edge_delay = v.number(),
+                            label: "Edge Delay",
+                            control: slider(0.05, 2.0, 0.05, "s"),
+                            get: |c| Value::Number(c.sound.edge_delay),
+                        },
+                        Row {
                             path: "sound.indicator_duration",
                             about: "Its line over a fullscreen window stays as long.",
                             when: Some(|c| c.sound.indicator),

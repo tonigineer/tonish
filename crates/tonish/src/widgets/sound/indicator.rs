@@ -34,10 +34,6 @@ use crate::widgets::hover::DROP_TEXT;
 use crate::widgets::sheet::{SHADOW_ROUNDS, clip, draw_upright_meter};
 use crate::widgets::{Align, Pen};
 
-/// How long the pointer rests on the right edge before it comes out:
-/// enough that a pointer flung past the edge on its way to another monitor
-/// brings nothing.
-pub(crate) const EDGE_REST: Duration = Duration::from_millis(150);
 /// How long it stays out once the pointer has left it and the edge.
 pub(crate) const LINGER: Duration = Duration::from_millis(600);
 /// The width of the strip along the right edge that takes the pointer, in

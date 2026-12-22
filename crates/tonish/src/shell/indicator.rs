@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::{Button, On, OutputId, Paint, Scroll, Side, SurfaceId, SurfaceSpec};
 use jiff::Zoned;
@@ -11,14 +11,12 @@ use crate::frame;
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::liquid::{self, Edge};
-use crate::widgets::sound::indicator::{
-    self, EDGE_REST, Form, Kind, LINGER, Levels, Look, Showing,
-};
+use crate::widgets::sound::indicator::{self, Form, Kind, LINGER, Levels, Look, Showing};
 use crate::widgets::{Pen, brightness, power};
 
 /// The monitor whose right edge the pointer is on, since when, and
 /// whether it has brought the indicator out there, which it does once
-/// it has rested there for [`EDGE_REST`].
+/// it has rested there for that monitor's `sound.edge_delay`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct EdgeRest {
     pub(super) output: OutputId,
@@ -406,7 +404,7 @@ impl Shell {
         let now = Instant::now();
         if let Some(rest) = self.edge
             && !rest.brought
-            && rest.since + EDGE_REST <= now
+            && self.edge_due(rest).is_some_and(|due| due <= now)
         {
             self.edge = Some(EdgeRest {
                 brought: true,
@@ -432,11 +430,19 @@ impl Shell {
         }
     }
 
+    /// When the rest on the edge brings the indicator out, by the settings
+    /// of the monitor it is on, read at every check so that a new delay
+    /// counts for a rest already begun; none once that monitor has gone.
+    fn edge_due(&self, rest: EdgeRest) -> Option<Instant> {
+        let m = self.monitors.get(&rest.output)?;
+        Some(rest.since + Duration::from_secs_f32(m.config.sound.edge_delay))
+    }
+
     /// When the edge or the indicator next changes by itself.
     pub(super) fn indicator_due(&self) -> Option<Instant> {
         let rest = (self.edge)
             .filter(|e| !e.brought)
-            .map(|e| e.since + EDGE_REST);
+            .and_then(|e| self.edge_due(e));
         let back = (self.indicator.as_ref())
             .filter(|s| !s.going_back() && !self.indicator_held())
             .map(|s| s.until);

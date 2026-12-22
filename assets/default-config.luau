@@ -586,6 +586,11 @@ local settings: Settings = {
         -- brings it out too, for as long as the pointer stays on it.
         edge = true,
 
+        -- With the edge, how long the pointer rests on it before the
+        -- indicator comes out, in seconds, from 0.05 to 2: long enough that
+        -- a pointer passing to another monitor brings nothing.
+        edge_delay = 0.15,
+
         -- How long the indicator stays out after the last change, its line
         -- too, in seconds, from 0.5 to 5.
         indicator_duration = 1.5,

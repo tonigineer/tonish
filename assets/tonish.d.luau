@@ -524,6 +524,7 @@ export type Settings = {
         input: boolean?,
         indicator: boolean?,
         edge: boolean?,
+        edge_delay: number?,
         indicator_duration: number?,
         indicator_place: IndicatorPlace?,
         indicator_scale: number?,

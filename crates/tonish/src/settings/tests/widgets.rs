@@ -1598,6 +1598,7 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         "sound.~indicator_preview",
         "sound.indicator",
         "sound.edge",
+        "sound.edge_delay",
         "sound.indicator_duration",
         "sound.indicator_place",
         "sound.indicator_scale",
@@ -1637,7 +1638,7 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         .flat_map(|s| s.groups)
         .map(|g| (g.title, g.rows.len()))
         .collect();
-    let group = ("Sound › Indicator › Indicator".to_owned(), 11);
+    let group = ("Sound › Indicator › Indicator".to_owned(), 12);
     assert!(found.contains(&group), "{found:?}");
     let shows = ("Sound › Indicator › Shows".to_owned(), 3);
     assert!(found.contains(&shows), "{found:?}");
@@ -1652,6 +1653,7 @@ fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
     let mut s = Settings::default();
     let mut config = Config::default();
     for (path, range, set) in [
+        ("sound.edge_delay", (0.05, 2.0, 0.05), 1.0),
         ("sound.indicator_duration", (0.5, 5.0, 0.1), 3.0),
         ("sound.indicator_scale", (0.6, 2.0, 0.05), 1.5),
     ] {
@@ -1662,6 +1664,7 @@ fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
         (row(path).set)(&mut config, &Value::Number(set));
         assert_eq!((row(path).get)(&config), Value::Number(set), "{path}");
     }
+    assert_eq!(config.sound.edge_delay, 1.0);
     assert_eq!(config.sound.indicator_duration, 3.0);
     assert_eq!(config.sound.indicator_scale, 1.5);
     let places = targets(&show(&mut s, "sound.indicator_place"));

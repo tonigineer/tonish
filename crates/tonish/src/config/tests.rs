@@ -365,6 +365,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             input: true,
             indicator: true,
             edge: true,
+            edge_delay: 0.15,
             indicator_duration: 1.5,
             indicator_place: IndicatorPlace::Middle,
             indicator_scale: 1.0,
@@ -909,6 +910,7 @@ fn the_shipped_file_sets_every_setting() {
         "capsule",
         "ceilings",
         "edge",
+        "edge_delay",
         "fullscreen",
         "indicator",
         "indicator_brightness",
@@ -1461,6 +1463,7 @@ fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
     for value in inside {
         let sound = read(&value.to_string()).unwrap().sound;
         let got = match name {
+            "edge_delay" => sound.edge_delay,
             "indicator_duration" => sound.indicator_duration,
             "indicator_scale" => sound.indicator_scale,
             "line_thickness" => sound.line_thickness,
@@ -1479,6 +1482,11 @@ fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
         let outside = format!("{name} {value} is outside {range}");
         assert!(err.contains(&outside), "{err}");
     }
+}
+
+#[test]
+fn the_edge_s_delay_is_checked_from_0_05_to_2() {
+    checked("edge_delay", [0.05, 2.0], ["0.04", "2.1"], "0.05 to 2");
 }
 
 #[test]
