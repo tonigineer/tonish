@@ -13,12 +13,11 @@ use crate::motion::smoothstep;
 use crate::widgets::look::Own;
 use crate::widgets::{Pen, hover, launcher, sheet};
 
-/// A card going to another widget's place: what it held fades out over the
-/// first of these shares of the way, and what it holds now fades in from
-/// the second, so that the two never show over each other. They are the
-/// timings of the animated sketch the user chose the move from.
-const FADED_OUT: f32 = 0.35;
-const FADES_IN: f32 = 0.55;
+/// A card going to another widget's place: what it held fades out as what
+/// it holds now fades in, over this stretch of the way, as one crossfade,
+/// so that the card is never empty half way, as it was for two frames
+/// while the one faded out before the other faded in.
+const CROSSFADE: (f32, f32) = (0.25, 0.65);
 
 impl Shell {
     /// Whether monitor `output` leaves out its frame and its corners, for a
@@ -312,7 +311,7 @@ impl Shell {
             }
             let pose = p.pose();
             // What the card holds, on the card as it is now.
-            let (rect, mut fade) = (pose.rect(&p.edge), pose.opened() * p.resized());
+            let (rect, mut fade) = (pose.content(&p.edge), pose.opened() * p.resized());
             let surface = p.spec.parent.1;
             // The launcher's list grows and shrinks at every key, and shows
             // through it rather than fading out and in again; a widget that
@@ -335,14 +334,30 @@ impl Shell {
             if moving {
                 fade = pose.opened();
             }
-            let window = moving.then(|| paint.scene.set_window(Some(Window::new(rect))));
+            // Growing as the bar's island, what it holds shows before the
+            // island has grown round it, laid out at its full size, and so
+            // clipped to the island as it is drawn.
+            let growing = pose.island > 0.0 && pose.grow < 1.0;
+            let clip = match growing {
+                true => {
+                    let shapes = liquid::Look::new(&m.config, &m.animation());
+                    let [d0, d1] = liquid::drawn_box(&p.edge, &shapes, &pose);
+                    let [r0, r1] = rect;
+                    Some([
+                        Point::new(r0.x.max(d0.x), r0.y.max(d0.y)),
+                        Point::new(r1.x.min(d1.x).max(r0.x), r1.y.min(d1.y).max(r0.y)),
+                    ])
+                }
+                false => moving.then_some(rect),
+            };
+            let window = clip.map(|c| paint.scene.set_window(Some(Window::new(c))));
             match content {
                 Content::Widget(name) => {
                     let left = leaving.filter(|&(_, id)| moving && id == p.id());
                     if let Some((Content::Widget(from), _)) = left
                         && let Some(w) = m.panel_widget(surface, from)
                     {
-                        let out = fade * (1.0 - smoothstep(0.0, FADED_OUT, arrived));
+                        let out = fade * (1.0 - smoothstep(CROSSFADE.0, CROSSFADE.1, arrived));
                         if out > 0.0 {
                             Own::of(from, &m.config).on_card(&mut pen, |pen| {
                                 w.draw_panel(paint.scene, rect, out, None, pen);
@@ -351,7 +366,7 @@ impl Shell {
                     }
                     if let Some(w) = m.panel_widget(surface, name) {
                         let fade = if moving {
-                            fade * smoothstep(FADES_IN, 1.0, arrived)
+                            fade * smoothstep(CROSSFADE.0, CROSSFADE.1, arrived)
                         } else {
                             fade
                         };
@@ -371,9 +386,10 @@ impl Shell {
             }
             if !p.is_passive() && !p.is_bare() {
                 let [p0, p1] = rect;
-                let at = Point::new(p1.x - p.button.0, p0.y + p.button.1);
+                let button = p.button();
+                let at = Point::new(p1.x - button.0, p0.y + button.1);
                 let lit = p.button_lit();
-                sheet::button(paint.scene, &mut pen, at, p.button.0, pose.pin, lit, fade);
+                sheet::button(paint.scene, &mut pen, at, button.0, pose.pin, lit, fade);
             }
         }
         let corners = m.config.corners;
@@ -396,7 +412,7 @@ impl Shell {
             }
         }
         if let Some((_, id)) = self.leaving
-            && !(self.popup.as_ref()).is_some_and(|p| p.id() == id && p.arrived() < FADED_OUT)
+            && !(self.popup.as_ref()).is_some_and(|p| p.id() == id && p.arrived() < CROSSFADE.1)
         {
             self.drop_leaving();
         }

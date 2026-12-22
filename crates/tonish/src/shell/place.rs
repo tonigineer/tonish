@@ -43,6 +43,12 @@ impl Shell {
         let flush = liquid::flush_at(&bar.corners, half);
         let home = liquid::rest(home, bar.range, flush, anim.detaching.distance);
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
+        // As the bar's island, it holds the bar's row above what it holds,
+        // as a hover the bar grows into does, so that the bar's widgets
+        // keep their place on it and a press on one reaches it.
+        if let Some(s) = bar.edge.bar.filter(|_| bar.island) {
+            card.keep_row(s.behind());
+        }
         // A step of no time, for the input region the engine needs before
         // the first frame.
         card.step(0.0);
@@ -864,7 +870,7 @@ impl Shell {
         let Some(size) = self.panel_widget().map(|w| w.panel_size()) else {
             return;
         };
-        if p.size == size || p.closing() {
+        if p.content_size() == size || p.closing() {
             return;
         }
         let on_bar = !p.out() && !p.pinned();
@@ -995,6 +1001,11 @@ impl Shell {
             if !pinned {
                 self.close();
             }
+            return;
+        }
+        // Past the bar's ends on the island's row, beside the bar's widgets,
+        // where nothing is to press.
+        if p.on_row(at) {
             return;
         }
         if button == Button::Left && p.press_button(at) {

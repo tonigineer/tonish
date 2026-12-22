@@ -801,6 +801,50 @@ fn the_column_hangs_from_the_bar_s_edge_while_the_bar_is_out() {
     assert_eq!(column.margin.0, BAR);
 }
 
+/// What the column draws at each frame for `seconds` from `from`, or until
+/// it goes: how many shapes, and how many of them text.
+fn column_shows(shell: &mut Shell, from: Instant, seconds: f32) -> Vec<(usize, usize)> {
+    let mut seen = Vec::new();
+    column_frames(shell, from, (seconds * 60.0) as u32, |_, scene, _| {
+        seen.push((scene.shapes.len(), written(scene)));
+    });
+    seen
+}
+
+/// Out of the monitor's edge, with nothing of the bar to drop out of, what
+/// it says slides out with it from its first frame, and the bar stays
+/// hidden.
+#[test]
+fn with_the_bar_hidden_a_notification_slides_out_with_its_text() {
+    let mut shell = noted(&bar_hiding("Maximised", ""));
+    let seen = column_shows(&mut shell, Instant::now(), 1.0);
+    let first = seen.iter().position(|s| s.0 > 0).expect("it shows");
+    assert!(first < 3, "{seen:?}");
+    assert!(
+        seen.iter().all(|&(shapes, text)| shapes == 0 || text > 0),
+        "{seen:?}"
+    );
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0));
+}
+
+/// Folding back up at its time, it fades what it says only with its depth,
+/// and leaves nothing along the monitor's edge once it has folded.
+#[test]
+fn with_the_bar_hidden_a_notification_slides_back_without_an_empty_card() {
+    let mut shell = noted(&bar_hiding("Maximised", ""));
+    let start = Instant::now();
+    column_shows(&mut shell, start, 1.0);
+    shell.column.as_mut().unwrap().age(Duration::from_secs(5));
+    shell.to_redraw();
+    let seen = column_shows(&mut shell, start + Duration::from_secs(1), 2.0);
+    assert!(shell.column.is_none(), "{seen:?}");
+    assert!(seen.iter().filter(|s| s.0 > 0).count() >= 3, "{seen:?}");
+    assert!(
+        seen.iter().all(|&(shapes, text)| shapes == 0 || text > 0),
+        "{seen:?}"
+    );
+}
+
 /// Switching to workspace 2, which scrolls where 1 is master, with a
 /// window filling the monitor: the layout widget's hover would hang from a
 /// bar that has gone.

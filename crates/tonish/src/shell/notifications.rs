@@ -427,6 +427,11 @@ impl Shell {
         };
         let island = hang.is_some_and(|h| h.island(c.look()).is_some());
         c.islands(island);
+        let hidden = !self.bar_out(out);
+        let Some(c) = self.column.as_mut() else {
+            return;
+        };
+        c.bar_hidden(hidden);
         c.step(paint.time);
         if !island {
             self.column_hands_back(Instant::now());
@@ -466,6 +471,28 @@ impl Shell {
             fill,
             Instant::now(),
         );
+        // What the bar it carries holds, on the bar it draws, where the
+        // bar's own surface shows it, laid out at that surface's size, as
+        // the popup draws it on a panel's island: the bar's first frame of
+        // its own after the hand-back shows what the column's last did.
+        // Handing the bar back, it still shows them until the bar's own
+        // surface does: without them, its last frame flashed an empty bar.
+        let handing_back = self.column_handing_back.map(|(bar, _)| bar);
+        let carried = (self.column_carrying.or(handing_back))
+            .filter(|&(o, _)| o == out)
+            .and_then(|(_, s)| m.panel(s));
+        if let Some(panel) = carried {
+            let hides = column.hides_bar();
+            if hides < 1.0 {
+                let [at, end] = m.shows(panel);
+                let o = column::origin(column, &hang);
+                let from = paint.scene.shapes.len();
+                let shown = (end.x - at.x, end.y - at.y);
+                let at = renderer::Point::new(at.x - o.x, at.y - o.y);
+                panel.draw_contents(paint.scene, shown, at, &mut pen);
+                paint.scene.fade(from, 1.0 - hides);
+            }
+        }
     }
 
     // ── Pointer ──────────────────────────────────────────────────────────────

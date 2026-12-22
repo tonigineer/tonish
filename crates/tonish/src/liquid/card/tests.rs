@@ -1141,3 +1141,22 @@ fn torn_off_the_end_of_a_bar_it_is_drawn_without_drops_in_no_gap() {
         assert!(p.out() && none > 0, "{:?}", p.pose());
     }
 }
+
+/// Placed once, at once; placed again, as the card goes to another
+/// widget's panel whose heading has it elsewhere, over several frames
+/// rather than at once.
+#[test]
+fn the_close_button_glides_to_the_new_panel_s_place() {
+    let mut p = opened();
+    p.place_button((26.0, 36.0));
+    assert_eq!(p.button(), (26.0, 36.0));
+    p.place_button((26.0, 23.0));
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        p.step(1.0 / 60.0);
+        seen.push(p.button().1);
+    }
+    let between = seen.iter().filter(|&&y| y < 36.0 && y > 23.0).count();
+    assert!(between >= 3, "{seen:?}");
+    assert!((seen.last().unwrap() - 23.0).abs() < 0.1, "{seen:?}");
+}

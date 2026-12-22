@@ -135,7 +135,10 @@ impl Shell {
         if self.filled(output) {
             return None;
         }
-        let on_card = (self.cards_on(output)).any(|p| p.on_card(at) && !p.closing());
+        // The row of the bar a panel's island holds is the bar's, with its
+        // widgets on it.
+        let on_card =
+            (self.cards_on(output)).any(|p| p.on_card(at) && !p.on_row(at) && !p.closing());
         let m = self.monitors.get(&output)?;
         if on_card {
             return None;
@@ -510,10 +513,10 @@ impl Shell {
             .collect();
         let active = (self.popup.as_ref()).map(|p| self.button_of(p, self.content));
         for (o, b) in self.others.iter_mut().filter(|o| on(&o.card)).zip(waiting) {
-            o.card.button = b;
+            o.card.place_button(b);
         }
         if let (Some(p), Some(b)) = (self.popup.as_mut(), active) {
-            p.button = b;
+            p.place_button(b);
         }
     }
 }

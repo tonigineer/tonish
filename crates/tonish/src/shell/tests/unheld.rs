@@ -35,7 +35,8 @@ fn an_unheld_panel_folds_at_a_click_elsewhere() {
     let mut shell = shell_on_dp1(&clock_and(""));
     assert_eq!(shell.message("system open").text, "ok");
     play(&mut shell, 1.5);
-    assert!(shell.popup_grab());
+    // Opened as from a key, it holds the keyboard without the grab.
+    assert!(!shell.popup_grab());
     let at = clock(&mut shell);
     shell.pressed(bar(), at, Button::Left);
     shell.popup_dismissed();

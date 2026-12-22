@@ -64,6 +64,17 @@ const MORE: (f32, f32) = (34.0, 22.0);
 const APART: f32 = 8.0;
 /// How long the column stays once the pointer has left it, at least.
 pub(crate) const LINGER: Duration = Duration::from_secs(1);
+/// How much of the last section still out has yet to fold as the bar it is
+/// the island of starts to draw back: the bar takes over from the fold
+/// while it still moves, as one motion, rather than starting from rest once
+/// the section has gone. The section narrows with the bar, which it hangs
+/// from all of, so no corner of it shows beside the bar's ends.
+const DRAWS_BACK: f32 = 0.25;
+/// Over how much of the bar's draw back into its own length its widgets
+/// fade in on the column, from the island's growth at which they start to
+/// that at which they show in full: over most of the motion, so that they
+/// come back with the bar rather than once it has stopped.
+const SHOWS_BAR: (f32, f32) = (0.1, 0.85);
 
 /// What the column's shape and timing come from, as the settings of the
 /// monitor it shows on have them.
@@ -196,6 +207,10 @@ pub(crate) struct Column {
     /// Whether it is the bar's island where it hangs now, as the shell
     /// tells it.
     islands: bool,
+    /// Whether the bar it hangs from is hidden, as the shell tells it: it
+    /// slides out of the monitor's edge with what it holds on it then,
+    /// since nothing of the bar shows for it to drop out of.
+    slides: bool,
     look: Look,
     /// Since when the pointer has been on the column, which holds every
     /// section, and where it is.
@@ -220,6 +235,7 @@ impl Column {
             more: Spring::new(0.0),
             island: Spring::new(0.0),
             islands: false,
+            slides: false,
             look,
             held: None,
             pointer: None,
@@ -425,23 +441,59 @@ impl Column {
         self.islands && self.island.target > 0.0
     }
 
+    /// Whether the bar it hangs from is hidden, which it slides out of the
+    /// monitor's edge for.
+    pub(crate) fn bar_hidden(&mut self, hidden: bool) {
+        self.slides = hidden;
+    }
+
+    /// From 0 to 1, how far it hides what the bar it is the island of
+    /// holds, as a panel's island does ([`liquid::Card::hides_bar`]): all
+    /// of it while it is out, and back over its draw back into the bar
+    /// ([`SHOWS_BAR`]), so that the bar's own first frame after the
+    /// hand-back shows what the column's last did.
+    pub(crate) fn hides_bar(&self) -> f32 {
+        if !self.islands {
+            return 0.0;
+        }
+        match self.island.target > 0.0 {
+            true => 1.0,
+            false => smoothstep(SHOWS_BAR.0, SHOWS_BAR.1, self.island.value),
+        }
+    }
+
     /// Steps it to `time`, the time of the frame it is drawn in. Sections
-    /// that have closed up go. The bar it is the island of grows into it
-    /// while any section is left, and draws back only once the last has
-    /// closed up: drawn back under a section still closing, the bar would
-    /// leave the section's top corners beside its ends.
+    /// that have folded go. The bar it is the island of grows into it
+    /// while any section stays, and draws back over the last of the fold of
+    /// the last to go ([`DRAWS_BACK`]), on the motion the sections fold on:
+    /// waiting for the section's spring to settle, it held an empty island
+    /// out. Drawn back, only a section that stays brings it out again, and
+    /// not one ringing about its fold. With the bar hidden, nothing of the
+    /// bar shows to grow or draw back: the column is the bar's island at
+    /// once, and stops being one once nothing of it is out.
     pub(crate) fn step(&mut self, time: Instant) {
         let dt = (self.drawn).map_or(1.0 / 60.0, |t| time.duration_since(t).as_secs_f32());
         for s in &mut self.sections {
             s.spring.step(dt);
         }
         self.more.step(dt);
-        self.sections
-            .retain(|s| !(s.going && s.spring.settled() && s.spring.target == 0.0));
-        let out = self.islands && (!self.sections.is_empty() || self.more.value > 0.0);
-        let target = if out { 1.0 } else { 0.0 };
-        if self.island.target != target {
-            let m = self.look.reaching;
+        // Gone once it has folded, rather than once its spring has settled:
+        // the fold may ring about 0, and grown back past it, the section
+        // stood as an empty sliver under the bar.
+        self.sections.retain(|s| {
+            !(s.going && s.spring.target == 0.0 && (s.spring.settled() || s.spring.value <= 0.0))
+        });
+        let staying = self.sections.iter().any(|s| !s.going) || self.more.target > 0.0;
+        let back = if self.slides { 0.0 } else { DRAWS_BACK };
+        let deep = self.sections.iter().any(|s| s.spring.value > back) || self.more.value > back;
+        let out = self.islands && (staying || self.island.target > 0.0 && deep);
+        let (target, m) = match out {
+            true => (1.0, self.look.reaching),
+            false => (0.0, self.look.fold),
+        };
+        if self.slides {
+            self.island = Spring::new(target);
+        } else if self.island.target != target {
             self.island.aim(target, m.stiffness, m.damping);
         }
         self.island.step(dt);
@@ -490,12 +542,14 @@ impl Column {
     }
 
     /// Back in the bar, and the bar back to its own length, for its
-    /// surface to go.
+    /// surface to go: once the bar has drawn back as far as its own length,
+    /// rather than once its spring has settled, which rings for most of a
+    /// second about a length the bar's own surface draws alike.
     pub(crate) fn gone(&self) -> bool {
         self.sections.is_empty()
             && self.more.settled()
             && self.more.target == 0.0
-            && self.island.settled()
+            && (self.island.settled() || self.island.value <= 0.0)
             && self.island.target == 0.0
     }
 
@@ -534,6 +588,20 @@ impl Column {
         for u in self.sections.iter_mut().filter_map(|s| s.until.as_mut()) {
             *u -= by;
         }
+    }
+
+    /// How far the bar it is the island of has grown into it, and how far
+    /// it is headed.
+    pub(crate) fn grown_into(&self) -> (f32, f32) {
+        (self.island.value, self.island.target)
+    }
+
+    /// How far the deepest section on its way out is still out.
+    pub(crate) fn going_out(&self) -> Option<f32> {
+        (self.sections.iter())
+            .filter(|s| s.going)
+            .map(|s| s.spring.value)
+            .reduce(f32::max)
     }
 
     /// What the sections that stay say, the waiting ones too, from the
@@ -942,8 +1010,14 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
 /// lie up to half a pixel off it, which would show a row of the bar's line
 /// across the column at a `scale` such as 1.25.
 fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
+    hang.on_surface(origin(column, hang), size)
+}
+
+/// Where the top left of the column's surface lands on the monitor, as it
+/// hangs as `hang` says.
+pub(crate) fn origin(column: &Column, hang: &Hang) -> Point {
     let [p0, _] = hang.surface_box(&column.look, column.rest());
-    hang.on_surface(landing::point(p0, column.look.zoom), size)
+    landing::point(p0, column.look.zoom)
 }
 
 // ── Layout ───────────────────────────────────────────────────────────────────
@@ -1105,6 +1179,10 @@ pub(crate) fn draw_hung(
         };
         let cover = -edge.overlap;
         match island {
+            // With the bar hidden, the bar's thin edge shows only as the top
+            // of a section sliding out of it: alone, it would stand as a dark
+            // strip along the monitor's edge.
+            Some(_) if column.slides && deep <= 0.0 => {}
             Some(bar) => draw_island(scene, look, &edge, bar, &badge, deep, fill, outline),
             None => {
                 badge.shadow(scene, &edge, &look.shadow);
@@ -1149,12 +1227,20 @@ pub(crate) fn draw_hung(
     let mut y = 0.0;
     for (i, (s, &(top, shows))) in column.sections.iter().zip(&tops).enumerate() {
         y = top + shows;
-        let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value);
+        // Sliding out of the monitor's edge, a section holds what it says
+        // from its first frame, which moves with its far side, and fades
+        // only as it slides back, with its depth: dropping out of the bar,
+        // it shows what it says once it has dropped, where it rests.
+        let (fade, slid) = match column.slides {
+            true if s.spring.target > 0.0 => (1.0, s.height - shows),
+            true => (s.spring.value.clamp(0.0, 1.0), s.height - shows),
+            false => (smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value), 0.0),
+        };
         if shows <= 0.0 || fade <= 0.0 {
             continue;
         }
         let window = hang.stack(look, top, top + shows);
-        let [p0, _] = hang.stack(look, top, top + s.height);
+        let [p0, _] = hang.stack(look, top - slid, top - slid + s.height);
         let before = clip(scene, window, [0.0; 4]);
         if i > 0 {
             rule(scene, pen, look, p0, fade);

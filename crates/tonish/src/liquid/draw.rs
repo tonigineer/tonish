@@ -703,7 +703,8 @@ pub fn add(
             true => -own.behind(),
             false => 0.0,
         };
-        let top = mix(top, back, island);
+        // Below the bar's row an island holds, with the bar's widgets on it.
+        let top = mix(top, back, island) + card.row;
         let [p0, p1] = edge.rect((ends.0, top), (ends.1, far));
         // It moves with the middle of the side it is at.
         let drawn = give.map_or(0.0, |g| match (card.drawn_by, g.form.lifts()) {
@@ -846,7 +847,17 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
         Some(s) => {
             let ri = e.inverse_radius;
             let bar = s.straight();
-            let full = ((l + 2.0 * ri - (bar.1 - bar.0)) / 2.0).max(1.0);
+            // Toward the dock of the bar's island, which runs along all of the
+            // card the island grows to, the card's full length is the dock's:
+            // by its length now, a card going there from one that just fits
+            // the bar would stretch the bar out to the island's sides at once,
+            // past the card's own.
+            let island_dock = edge.straight.1 - edge.straight.0 > bar.1 - bar.0;
+            let span = match island_dock {
+                true => l.max(edge.straight.1 - edge.straight.0),
+                false => l,
+            };
+            let full = ((span + 2.0 * ri - (bar.1 - bar.0)) / 2.0).max(1.0);
             let reach = (ends.1 + ri - bar.1).max(bar.0 - ends.0 + ri);
             let k = (reach / full).clamp(0.0, 1.0) * (1.0 - leave);
             let straight = (

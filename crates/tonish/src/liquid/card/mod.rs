@@ -89,6 +89,12 @@ pub(crate) const ARRIVE_AFTER: f32 = 0.2;
 pub(crate) const ARRIVE: Motion = Motion::within(0.3);
 pub(crate) const LEAVE: Motion = Motion::within(0.08);
 
+/// How far the bar's island has grown when what it holds starts to arrive:
+/// out of the bar's row far enough that what shows of it is more than a
+/// sliver, and early enough that the island is never empty at its full
+/// size, as it was a fifth of a second after it grew out.
+const ISLAND_SHOWS: f32 = 0.35;
+
 /// How far the bar's island is still grown as what the bar holds starts to
 /// come back: late enough that nothing shows in a shape still the panel's,
 /// and early enough that the bar is never back without its widgets.
@@ -271,8 +277,16 @@ pub struct Card {
     button_pressed: bool,
     /// Where its panel's heading has the button that closes it, which
     /// shows the pin while it is pinned: in from its right side and down
-    /// from its top, its middle.
-    pub button: (f32, f32),
+    /// from its top, its middle. On springs, so that it glides to where
+    /// another widget's heading has it as the card goes to that panel,
+    /// rather than jump there; placed at once until the card is first
+    /// drawn, and so by then.
+    button: (Spring, Spring),
+    button_placed: bool,
+    /// As [`Pose::row`], and how deep the bar's row is that it holds
+    /// whenever it is the bar's island.
+    row: Spring,
+    bar_row: f32,
     /// Where waves started on the edge, how far they have run, in seconds
     /// of the waves a broken bridge leaves, and how many of those a second
     /// takes them through: a clock rather than a spring, since
@@ -364,7 +378,10 @@ impl Card {
             hover: false,
             on_button: false,
             button_pressed: false,
-            button: (26.0, 36.0),
+            button: (Spring::new(26.0), Spring::new(36.0)),
+            button_placed: false,
+            row: Spring::new(0.0),
+            bar_row: 0.0,
             ripple: None,
             folded: false,
             was: 0.0,
@@ -379,6 +396,9 @@ impl Card {
     /// Free of every edge, its middle at `middle` on the monitor, as a card
     /// let go there: at once, as it opens, or moving there.
     pub fn float(&mut self, middle: (f32, f32), at_once: bool) {
+        if at_once {
+            self.follow_row(false, true);
+        }
         let (along, across) = self.edge.local(middle);
         self.out = true;
         self.dry();
@@ -396,6 +416,7 @@ impl Card {
     /// Grows or shrinks to `size` where it is, on the edge it hangs from,
     /// or free, about its middle.
     pub fn regrow(&mut self, size: (f32, f32)) {
+        let size = self.with_row(self.edge.side, size);
         self.size = size;
         aim(&mut self.sized.0, size.0, self.anim.paced(RESIZE));
         aim(&mut self.sized.1, size.1, self.anim.paced(RESIZE));
@@ -427,6 +448,8 @@ impl Card {
     /// ([`Card::tuck`]): the island's growth out of the bar's box would fight
     /// that fold.
     pub fn apart(&mut self) {
+        self.bar_row = 0.0;
+        self.follow_row(false, true);
         self.apart = true;
         self.island = Spring::new(0.0);
         self.step(0.0);
@@ -466,7 +489,18 @@ impl Card {
     /// card that came out quicker than [`ARRIVE_AFTER`] would stop drawing
     /// before it arrived.
     fn arriving(&self) -> bool {
-        !self.closing() && !self.tucked && self.opening < ARRIVE_AFTER / self.anim.pace
+        !self.closing() && !self.tucked && self.waits()
+    }
+
+    /// Whether what it holds has yet to arrive: as the bar's island, until
+    /// it has grown far enough for what it holds to show in it, clipped to
+    /// it as it grows on, so that it never stands empty at its full size;
+    /// otherwise for [`ARRIVE_AFTER`].
+    fn waits(&self) -> bool {
+        match self.island.target > 0.0 {
+            true => self.grow.value < ISLAND_SHOWS,
+            false => self.opening < ARRIVE_AFTER / self.anim.pace,
+        }
     }
 
     pub fn gone(&self) -> bool {
@@ -483,7 +517,7 @@ impl Card {
     }
 
     /// Every spring, for what each of them is asked alike.
-    fn springs(&self) -> [&Spring; 18] {
+    fn springs(&self) -> [&Spring; 21] {
         [
             &self.grow,
             &self.along,
@@ -503,10 +537,13 @@ impl Card {
             &self.taut,
             &self.swing,
             &self.sag,
+            &self.button.0,
+            &self.button.1,
+            &self.row,
         ]
     }
 
-    fn springs_mut(&mut self) -> [&mut Spring; 18] {
+    fn springs_mut(&mut self) -> [&mut Spring; 21] {
         [
             &mut self.grow,
             &mut self.along,
@@ -526,6 +563,9 @@ impl Card {
             &mut self.taut,
             &mut self.swing,
             &mut self.sag,
+            &mut self.button.0,
+            &mut self.button.1,
+            &mut self.row,
         ]
     }
 
@@ -567,6 +607,7 @@ impl Card {
             landing: self.landing.value,
             shown: self.shown.value.clamp(0.0, 1.0),
             island: self.island.value.clamp(0.0, 1.0),
+            row: self.row.value.max(0.0),
         };
         card.bond = match self.passive && self.out {
             true => -1.0,
@@ -683,7 +724,7 @@ impl Card {
     /// part of it at once. A hover hides none of it: it says more about the
     /// widget under the pointer, which stays where it is.
     pub fn hides_bar(&self) -> f32 {
-        if self.passive {
+        if self.passive || self.keeps_row() {
             return 0.0;
         }
         let pose = self.pose();
@@ -694,15 +735,103 @@ impl Card {
         pose.island * grown
     }
 
-    /// Its corners once it is open, where it is now, as [`Pose::rect`] has
-    /// them.
+    /// Where what it holds is once it is open, where it is now, as
+    /// [`Pose::content`] has it: its widget's panel is laid out there, and
+    /// takes the pointer there.
     pub fn rect(&self) -> [Point; 2] {
-        self.pose().rect(&self.edge)
+        self.pose().content(&self.edge)
     }
 
-    /// As [`Card::rect`], with its line round it.
+    /// The size of what it holds once it has grown, without the bar's row.
+    pub fn content_size(&self) -> (f32, f32) {
+        let (length, depth) = along_across(self.edge.side, self.size);
+        along_across(self.edge.side, (length, depth - self.row.target))
+    }
+
+    /// Whether `at`, on the monitor, is on the bar's row it holds.
+    pub fn on_row(&self, at: (f32, f32)) -> bool {
+        self.on_card(at) && self.pose().on_row(&self.edge, at)
+    }
+
+    /// Holds the bar's row, `row` deep, at its near side, above what it
+    /// holds, whenever it is the bar's island, as the island of a widget's
+    /// panel does ([`Pose::row`]): at once, for a card yet to grow out.
+    pub fn keep_row(&mut self, row: f32) {
+        self.bar_row = row;
+        let island = self.docks[0].island && !self.apart && !self.out && self.held.is_none();
+        self.follow_row(island, true);
+        self.step(0.0);
+    }
+
+    /// Whether it holds the bar's row, or still lets go of it: it hides
+    /// none of what the bar holds then, which stays on the row.
+    fn keeps_row(&self) -> bool {
+        self.row.target > 0.0 || self.row.value > 0.5
+    }
+
+    /// `size`, what it holds, with the bar's row it holds now.
+    fn with_row(&self, side: Side, size: (f32, f32)) -> (f32, f32) {
+        let (length, depth) = along_across(side, size);
+        along_across(side, (length, depth + self.row.target))
+    }
+
+    /// Grows by the bar's row as it becomes the bar's island, and shrinks by
+    /// it as it stops being one, under a hand: at once, or on the motion the
+    /// island takes, which its size and the row's own keep in step with, so
+    /// that the row goes back to the bar as the island draws back, and what
+    /// it holds stays its size and in its place below the row. On a resize's
+    /// slower motion, the row lagged behind the card being pulled off, and
+    /// what it holds slid up as the row caught up.
+    fn follow_row(&mut self, island: bool, at_once: bool) {
+        let row = if island { self.bar_row } else { 0.0 };
+        let by = row - self.row.target;
+        if by == 0.0 {
+            return;
+        }
+        let side = self.edge.side;
+        let (length, depth) = along_across(side, self.size);
+        self.size = along_across(side, (length, depth + by));
+        let hang = Pose::hanging(self.along.target, self.size, side);
+        let docked = !self.out && self.held.is_none();
+        if at_once {
+            self.sized = (Spring::new(self.size.0), Spring::new(self.size.1));
+            self.row = Spring::new(row);
+            if docked {
+                self.across = Spring::new(hang.across);
+            }
+            return;
+        }
+        let m = self.anim.paced(REACHING);
+        aim(&mut self.sized.0, self.size.0, m);
+        aim(&mut self.sized.1, self.size.1, m);
+        aim(&mut self.row, row, m);
+        if docked {
+            aim(&mut self.across, hang.across, m);
+        }
+    }
+
+    /// Where its button is, as [`Card::place_button`] put it.
+    pub fn button(&self) -> (f32, f32) {
+        (self.button.0.value, self.button.1.value)
+    }
+
+    /// Its button goes to `at`, from its top right corner, where its
+    /// heading has it now.
+    pub fn place_button(&mut self, at: (f32, f32)) {
+        if !self.button_placed || self.drawn.is_none() && self.grow.value <= 0.0 {
+            self.button = (Spring::new(at.0), Spring::new(at.1));
+            self.button_placed = true;
+            return;
+        }
+        let m = self.anim.paced(RESIZE);
+        aim(&mut self.button.0, at.0, m);
+        aim(&mut self.button.1, at.1, m);
+    }
+
+    /// Its corners once it is open, where it is now, as [`Pose::rect`] has
+    /// them, the bar's row it holds included, with its line round it.
     pub fn outline(&self) -> [Point; 2] {
-        self.lined(self.rect())
+        self.lined(self.pose().rect(&self.edge))
     }
 
     /// `[p0, p1]`, what it holds, grown by its line.
@@ -743,11 +872,12 @@ impl Card {
             if island { 1.0 } else { 0.0 },
             a.paced(REACHING),
         );
+        self.follow_row(island, false);
         aim(&mut self.landing, 0.0, a.paced(HANG));
         // At most 0.1 s, as the springs, so that a pause doesn't count as
         // the wait.
         self.opening += dt.min(0.1);
-        let (shown, m) = if self.closing() || self.tucked || self.opening < ARRIVE_AFTER / a.pace {
+        let (shown, m) = if self.closing() || self.tucked || self.waits() {
             (0.0, LEAVE)
         } else {
             (1.0, ARRIVE)
@@ -786,8 +916,19 @@ impl Card {
         aim(&mut self.sag, sag, a.wobble.motion());
         aim(&mut self.squash.0, along, a.wobble.motion());
         aim(&mut self.squash.1, across, a.wobble.motion());
+        let row = self.row.value;
         for s in self.springs_mut() {
             s.step(dt);
+        }
+        // Under a hand, what it holds stays where the hand holds it as the
+        // bar's row leaves it: its middle moves by half of what the row gives
+        // up, as its size does by all of it. Its far side then stays put, and
+        // its near side goes with the row.
+        if let Some((_, from)) = &mut self.held {
+            let by = (self.row.value - row) / 2.0;
+            *from -= by;
+            self.across.value += by;
+            self.across.target += by;
         }
         if self.arrived() >= 1.0 {
             self.rehung = 0.0;

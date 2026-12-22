@@ -440,6 +440,61 @@ fn holds(scene: &Scene, held: &[[Point; 2]]) -> Option<u8> {
         .max()
 }
 
+/// The column's frame on monitor `id` at `time`, where it is listed, shown
+/// and told to the shell as shown, and its surface as listed then.
+fn column_drawn(shell: &mut Shell, id: OutputId, time: Instant) -> Option<(Scene, SurfaceSpec)> {
+    let spec = spec(shell, id, "notifications")?;
+    let on = on(shell, id, "notifications");
+    let mut scene = Scene::new();
+    let mut paint = Paint {
+        scene: &mut scene,
+        size: (spec.size.0 as f32, spec.size.1 as f32),
+        scale: 1.0,
+        time,
+    };
+    let On::Surface(_, si) = on else {
+        unreachable!("the column is a surface");
+    };
+    shell.draw(id, si, &mut paint);
+    shell.drew(on, FRAME);
+    Some((scene, spec))
+}
+
+/// The column's frames on DP-1 at 60 Hz from `from`, `frames` of them or
+/// until it goes, with `each` told after every frame, and the bar's own
+/// frames as the shell asks for them: whether the column has gone.
+fn column_frames(
+    shell: &mut Shell,
+    from: Instant,
+    frames: u32,
+    mut each: impl FnMut(&mut Shell, &Scene, &SurfaceSpec),
+) -> bool {
+    for i in 0..frames {
+        let time = from + std::time::Duration::from_secs_f32(i as f32 / 60.0);
+        let Some((scene, spec)) = column_drawn(shell, DP1, time) else {
+            return true;
+        };
+        each(shell, &scene, &spec);
+        // The bar's own frame, which the column waits for to go.
+        let bar = panel_on(shell);
+        if redraws(shell, bar) {
+            paint(shell, bar);
+            shell.drew(bar, FRAME);
+        }
+    }
+    shell.column.is_none()
+}
+
+/// How strongly `symbol` is drawn among `icons`, if it is.
+fn alpha(
+    icons: &[crate::icons::symbols::Drawn],
+    symbol: crate::icons::symbols::Symbol,
+) -> Option<u8> {
+    (icons.iter().filter(|d| d.symbol == symbol))
+        .map(|d| d.color.a)
+        .max()
+}
+
 /// Asks the shell, which takes its answer, so that a second ask sees only
 /// what changed since.
 fn redraws(shell: &mut Shell, on: On) -> bool {

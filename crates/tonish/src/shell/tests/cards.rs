@@ -455,13 +455,6 @@ fn frames(shell: &mut Shell, seconds: f32, mut each: impl FnMut(&Shell, Vec<Draw
     }
 }
 
-/// How strongly `symbol` is drawn among `icons`, if it is.
-fn alpha(icons: &[Drawn], symbol: Symbol) -> Option<u8> {
-    (icons.iter().filter(|d| d.symbol == symbol))
-        .map(|d| d.color.a)
-        .max()
-}
-
 fn active_id(shell: &Shell) -> u64 {
     shell.popup.as_ref().unwrap().id()
 }
@@ -579,7 +572,7 @@ fn a_click_while_the_panel_folds_opens_a_new_one() {
 }
 
 /// The system's panel is drawn as the card starts on its way, fainter at
-/// each frame, and is gone before the clock's panel shows.
+/// each frame, and is gone by two thirds of the way.
 #[test]
 fn the_old_panel_fades_out_as_the_card_starts_to_move() {
     let mut shell = system_opened();
@@ -588,24 +581,23 @@ fn the_old_panel_fades_out_as_the_card_starts_to_move() {
     click_on_bar(&mut shell, "clock");
     let mut out = Vec::new();
     frames(&mut shell, 1.0, |shell, icons| {
-        let (old, new) = (alpha(&icons, Symbol::Cpu), alpha(&icons, Symbol::Clock));
-        assert!(old.is_none() || new.is_none(), "both at {}", arrived(shell));
-        out.push((arrived(shell), old));
+        out.push((arrived(shell), alpha(&icons, Symbol::Cpu)));
     });
     let shown: Vec<_> = out.iter().map_while(|&(_, a)| a).collect();
     assert!(shown.len() >= 2, "{out:?}");
-    assert!(shown[0] < full, "{out:?}");
-    assert!(shown.windows(2).all(|a| a[1] < a[0]), "{out:?}");
+    assert!(shown[0] <= full, "{out:?}");
+    assert!(shown.windows(2).all(|a| a[1] <= a[0]), "{out:?}");
+    assert!(shown.last() < shown.first(), "{out:?}");
     let (gone, _) = out[shown.len()];
-    assert!(gone < 0.5, "{out:?}");
+    assert!(gone < 0.7, "{out:?}");
     assert!(
         out[shown.len()..].iter().all(|&(_, a)| a.is_none()),
         "{out:?}"
     );
 }
 
-/// The clock's panel shows only in the second half of the way, stronger
-/// at each frame, and as strongly as it shows opened alone once there.
+/// The clock's panel shows only past a quarter of the way, stronger at
+/// each frame, and as strongly as it shows opened alone once there.
 #[test]
 fn the_new_panel_fades_in_as_the_card_settles() {
     let mut alone = shell_on_dp1(FRAMED);
@@ -620,10 +612,35 @@ fn the_new_panel_fades_in_as_the_card_settles() {
         came.push((arrived(shell), alpha(&icons, Symbol::Clock)));
     });
     let first = came.iter().position(|(_, a)| a.is_some()).unwrap();
-    assert!(came[first].0 > 0.5, "{came:?}");
+    assert!(came[first].0 > 0.25, "{came:?}");
     let shown: Vec<_> = came[first..].iter().map(|&(_, a)| a.unwrap()).collect();
     assert!(shown.windows(2).all(|a| a[1] >= a[0]), "{came:?}");
     assert!(shown[0] < full && shown.last() == Some(&full), "{came:?}");
+}
+
+/// The one fades out as the other fades in: at every frame, the two
+/// together show as strongly as one panel alone, where they showed
+/// neither for a frame or two half way.
+#[test]
+fn moving_between_panels_never_shows_an_empty_card() {
+    let mut alone = shell_on_dp1(FRAMED);
+    click_on_bar(&mut alone, "clock");
+    play(&mut alone, 1.5);
+    let (_, icons) = drawn(|| paint(&mut alone, POPUP));
+    let clock = f32::from(alpha(&icons, Symbol::Clock).unwrap());
+    let mut shell = system_opened();
+    let (_, icons) = drawn(|| paint(&mut shell, POPUP));
+    let cpu = f32::from(alpha(&icons, Symbol::Cpu).unwrap());
+    click_on_bar(&mut shell, "clock");
+    let mut seen = Vec::new();
+    frames(&mut shell, 1.0, |shell, icons| {
+        let share = |s, full| alpha(&icons, s).map_or(0.0, |a| f32::from(a) / full);
+        seen.push((
+            arrived(shell),
+            share(Symbol::Cpu, cpu) + share(Symbol::Clock, clock),
+        ));
+    });
+    assert!(seen.iter().all(|&(_, shows)| shows > 0.9), "{seen:?}");
 }
 
 /// The system's widget hears that its panel closed only once the panel
