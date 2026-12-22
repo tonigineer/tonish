@@ -385,6 +385,7 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `input` | `true` shows the input's volume and the inputs to choose from on its panel. | `true` |
 | `indicator` | `true` shows [the indicator](#the-indicator) when the volume or the mute of the output or the input in use changes, or a monitor's brightness changes through tonish. | `true` |
 | `edge` | `true` brings the indicator out while the pointer rests on the monitor's right edge, with `indicator` on. | `true` |
+| `edge_delay` | How long the pointer rests on the right edge before the indicator comes out, with `edge` on, in seconds, from 0.05 to 2: long enough that a pointer passing to another monitor brings nothing. | `0.15` |
 | `indicator_duration` | How long the indicator stays out after the last change, and its line too, in seconds, from 0.5 to 5. | `1.5` |
 | `indicator_place` | Where along the monitor's right edge the indicator comes out: `IndicatorPlace.Top`, as high as the bar and the corner above it leave room for; `IndicatorPlace.Middle`; or `IndicatorPlace.Bottom`. Beside the power menu, it hangs from the middle of the menu's side whatever this says. | `IndicatorPlace.Middle` |
 | `indicator_scale` | How large the whole indicator is, its icons, meters, figures and `indicator_padding`, from 0.6 to 2 times its size at the bar's text size. | `1` |
