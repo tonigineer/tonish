@@ -326,17 +326,18 @@ fn on_a_short_bar_a_notification_takes_the_bar_s_place() {
     let (x0, x1) = (s.margin.3 as f32, (s.margin.3 + s.size.0 as i32) as f32);
     assert!(x0 <= b0.x && b1.x <= x1, "{x0} to {x1}");
     let fill = shell.theme.surface;
-    let middle = (b1.y - b0.y) / 2.0;
+    // Its first row, above what its section holds there.
+    let top = b0.y + 1.0;
     for x in [b0.x - 20.0, (b0.x + b1.x) / 2.0, b1.x + 20.0] {
-        let px = column_frame(&mut shell, Instant::now(), (x, middle)).unwrap();
+        let px = column_frame(&mut shell, Instant::now(), (x, top)).unwrap();
         assert!(is(px, fill), "{x}: {px:?}");
     }
 }
 
-/// The column's first frame draws the bar's body over them, and once it
-/// has shown, the bar's own surface draws nothing, its widgets included.
+/// The column's first frame draws the bar in its place, its widgets
+/// included, and once it has shown, the bar's own surface draws nothing.
 #[test]
-fn the_bar_s_widgets_are_gone_from_the_column_s_first_frame_as_its_island() {
+fn once_the_column_shows_as_its_island_the_bar_s_own_surface_draws_nothing() {
     let mut shell = serving(SHORT);
     let bar = panel_on(&mut shell);
     let [b0, b1] = bar_box(&mut shell);
@@ -348,6 +349,77 @@ fn the_bar_s_widgets_are_gone_from_the_column_s_first_frame_as_its_island() {
     assert!(is(px, shell.theme.surface), "over the bell: {px:?}");
     assert!(redraws(&mut shell, bar));
     assert!(paint(&mut shell, bar).shapes.is_empty());
+}
+
+/// The first part of the frame of each notification as the island grows
+/// out: how opaque the bar's widgets are on it, where they rest on the
+/// bar, and how much of what the notification holds it draws.
+fn growing_out(shell: &mut Shell) -> Vec<(u8, usize)> {
+    let held = bar_holds(shell);
+    assert!(!held.is_empty());
+    sent(shell, note("Hi"));
+    let mut seen = Vec::new();
+    column_frames(shell, Instant::now(), 60, |_, scene, spec| {
+        let (x, y) = (spec.margin.3 as f32, spec.margin.0 as f32);
+        let on = |p: Point| Point::new(p.x - x, p.y - y);
+        let held: Vec<_> = held.iter().map(|&[a, b]| [on(a), on(b)]).collect();
+        let widgets = holds(scene, &held).unwrap_or(0);
+        let own = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some() && s.color().a > 0)
+            .filter(|s| !held.iter().any(|h| *h == s.bounds()))
+            .count();
+        seen.push((widgets, own));
+    });
+    seen
+}
+
+/// Where they rest on the bar, faded out a little more at each frame as
+/// the island grows, rather than gone on its first frame, which left an
+/// empty bar: the column takes their row.
+#[test]
+fn the_bar_s_widgets_fade_out_as_the_notification_s_island_grows() {
+    let mut shell = serving(SHORT);
+    let seen: Vec<u8> = growing_out(&mut shell).iter().map(|s| s.0).collect();
+    assert!(seen[0] > 200, "nearly whole on its first frame: {seen:?}");
+    assert!(seen.is_sorted_by(|a, b| a >= b), "{seen:?}");
+    assert!(
+        seen.iter().filter(|a| (1..255).contains(*a)).count() >= 3,
+        "{seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&0), "{seen:?}");
+}
+
+/// At every frame as the island grows, the bar's widgets show on it or
+/// what the notification says does, and the notification once it has
+/// grown: never the island at its size holding nothing.
+#[test]
+fn the_notification_s_island_is_never_an_empty_card() {
+    let mut shell = serving(SHORT);
+    let seen = growing_out(&mut shell);
+    assert!(seen.iter().all(|&(w, own)| w > 0 || own > 0), "{seen:?}");
+    assert!(seen.last().is_some_and(|&(_, own)| own > 0), "{seen:?}");
+}
+
+/// As the bar's island, its stack starts at the bar's top, in the bar's
+/// place, rather than under an empty band of the bar's row: what it says
+/// is written in that row.
+#[test]
+fn as_the_bar_s_island_the_notification_starts_at_the_island_s_top() {
+    let mut shell = serving(SHORT);
+    let [b0, b1] = bar_box(&mut shell);
+    sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.5);
+    let hang = shell.column_hang(DP1).unwrap();
+    assert_eq!(hang.top, -(b1.y - b0.y));
+    let (scene, spec) = column_drawn(&mut shell, DP1, Instant::now()).unwrap();
+    let top = (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some() && s.color().a > 0)
+        .map(|s| s.bounds()[0].y + spec.margin.0 as f32)
+        .fold(f32::MAX, f32::min);
+    assert!(
+        b0.y < top && top < b1.y,
+        "{top}, the bar from {b0:?} to {b1:?}"
+    );
 }
 
 /// Shrunk back to its own length, the bar draws itself again, and the
@@ -531,28 +603,23 @@ fn no_frame_shows_neither_the_bar_nor_its_island() {
     assert!(bar_shows && !column_shows);
 }
 
-/// The column's surface lets presses over the bar's strip through to the
-/// bar's own, which answers them though it draws nothing: a press on the
-/// bell opens its panel, as with no notification showing.
+/// In the bar's place, the column holds its notification where the bar's
+/// widgets were, and takes the presses there: a press in the bar's row
+/// dismisses the notification and opens no panel of the bell's.
 #[test]
-fn a_press_on_the_island_s_bar_reaches_the_bar() {
+fn a_press_in_the_bar_s_row_reaches_the_island_s_notification() {
     let mut shell = serving(SHORT);
-    sent(&mut shell, note("Hi"));
+    let id = sent(&mut shell, note("Hi"));
     column_frame(&mut shell, Instant::now(), (0.0, 0.0));
     play_column(&mut shell, DP1, 1.5);
-    let surface = panel_surface(&mut shell);
-    assert!(shell.column_carries(DP1, surface));
     let s = spec(&mut shell, DP1, "notifications").unwrap();
-    let (_, y, _, h) = s.through.expect("the bar's strip lets clicks through");
-    let [b0, b1] = bar_box(&mut shell);
-    let bell = widget_on_bar(&mut shell, NAME);
-    let bell_y = b0.y + bell.1;
-    let (h0, h1) = ((s.margin.0 + y) as f32, (s.margin.0 + y + h) as f32);
-    assert!(h0 <= bell_y && bell_y < h1, "{bell_y} in {h0} to {h1}");
-    assert!(h0 <= b0.y && b1.y <= h1, "{b0:?} to {b1:?} in {h0} to {h1}");
+    assert_eq!(s.through, None);
+    let [_, b1] = bar_box(&mut shell);
+    let at = point_on(&mut shell, DP1, Hit::Section(id));
+    assert!(s.margin.0 as f32 + at.1 < b1.y, "{at:?} on {s:?}");
+    press(&mut shell, DP1, Hit::Section(id));
+    assert_eq!(server::told(), [Signal::Closed(id, Reason::Dismissed)]);
     assert!(!shell.shows(Content::Widget(NAME)));
-    click_on_bar(&mut shell, NAME);
-    assert!(shell.shows(Content::Widget(NAME)));
 }
 
 // ── Its time ─────────────────────────────────────────────────────────────────

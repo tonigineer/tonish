@@ -2212,6 +2212,20 @@ mod tests {
         assert!(!maximised_on("", 28.0, &[]));
     }
 
+    /// Laid out under the hidden bar, which keeps no room, below the bar out
+    /// over it, which keeps its room, and still below the bar as it sets out
+    /// to hide and gives the room back, before Hyprland has moved it: judged
+    /// against the room with the bar shown, it fills the monitor every time,
+    /// and the bar's room changing under it starts no loop.
+    #[test]
+    fn a_window_that_makes_room_for_the_bar_still_counts_as_maximised() {
+        let under = [window((12.0, 12.0), (1896.0, 1056.0))];
+        let below = [window((12.0, 40.0), (1896.0, 1028.0))];
+        assert!(maximised_on("", 0.0, &under), "under the hidden bar");
+        assert!(maximised_on("", 28.0, &below), "below the bar out");
+        assert!(maximised_on("", 0.0, &below), "as the room goes");
+    }
+
     /// The scrolling layout keeps the inner gap at a column's sides even at
     /// the monitor's full width, as Spotify's on the user's special
     /// workspace.

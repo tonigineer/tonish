@@ -93,7 +93,7 @@ pub(crate) const LEAVE: Motion = Motion::within(0.08);
 /// out of the bar's row far enough that what shows of it is more than a
 /// sliver, and early enough that the island is never empty at its full
 /// size, as it would be a fifth of a second after it grew out.
-const ISLAND_SHOWS: f32 = 0.35;
+pub(crate) const ISLAND_SHOWS: f32 = 0.35;
 
 /// How far the bar's island is still grown as what the bar holds starts to
 /// come back: late enough that nothing shows in a shape still the panel's,

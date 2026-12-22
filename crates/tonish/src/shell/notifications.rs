@@ -60,13 +60,39 @@ impl Shell {
     /// `notifications.from` says along it, or out of the way of the open
     /// cards that cover that place.
     pub(super) fn column_hang(&self, output: OutputId) -> Option<Hang> {
+        let hang = self.column_place(output)?;
+        Some(self.column.as_ref()?.lifted(hang))
+    }
+
+    /// The column on monitor `output` sets out for where the bar it hangs
+    /// from now has it hang, and draws. At rest it draws no frames of its
+    /// own, and would hang where the bar was until something else drew it.
+    /// Set out here rather than in its next frame, its surface is listed
+    /// round the whole motion before that frame: set out in the frame, the
+    /// frame would be drawn for the surface it is about to get, on the one
+    /// it has.
+    pub(super) fn column_follows(&mut self, output: OutputId) {
+        let Some(place) = self.column_place(output) else {
+            return;
+        };
+        let Some(c) = (self.column.as_mut()).filter(|c| c.lifts_elsewhere(&place)) else {
+            return;
+        };
+        c.lift_to(&place);
+        self.column_resized();
+        self.redraw_column();
+    }
+
+    /// Where the column is to hang on monitor `output`, before its lift
+    /// eases it there.
+    fn column_place(&self, output: OutputId) -> Option<Hang> {
         let hang = self.bar_hang(output)?;
         let below = self.column.as_ref().and_then(|c| c.below);
         Some(below.map_or(hang, |by| hang.below(by)))
     }
 
     /// Where the column would hang on monitor `output` with nothing in its
-    /// way.
+    /// way, as the bar is out or hidden now.
     fn bar_hang(&self, output: OutputId) -> Option<Hang> {
         let c = self.column.as_ref().filter(|c| c.output == output)?;
         let m = self.monitors.get(&output)?;
@@ -79,7 +105,8 @@ impl Shell {
         let (x, y) = place.spec.parent_at;
         let bell = bell.map(|b| edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0);
         let middle = column::along(m.config.notifications.from, bell, edge.straight);
-        Some(Hang::round(edge, middle, look, rest))
+        let hidden = !self.bar_out(output);
+        Some(Hang::round(edge, middle, look, rest).placed(look, hidden))
     }
 
     /// The bar the column hangs from on monitor `output`: the one that
@@ -421,12 +448,15 @@ impl Shell {
     /// surface goes. Hung anywhere but as the bar's island, it gives the
     /// bar back to the bar's own surface at once.
     pub(super) fn draw_column(&mut self, out: OutputId, paint: &mut Paint) {
-        let hang = self.column_hang(out);
+        let place = self.column_place(out);
         let Some(c) = self.column.as_mut().filter(|c| c.output == out) else {
             return;
         };
-        let island = hang.is_some_and(|h| h.island(c.look()).is_some());
+        let island = place.is_some_and(|h| h.island(c.look()).is_some());
         c.islands(island);
+        if let Some(place) = place {
+            c.lift_to(&place);
+        }
         let hidden = !self.bar_out(out);
         let Some(c) = self.column.as_mut() else {
             return;
@@ -440,6 +470,13 @@ impl Shell {
             return;
         }
         self.column_resized();
+        // On its first frame, before the bar's own surface has left the bar
+        // to it, it shows what the bar holds too: covered by the bar it draws
+        // alone, that would go for a frame and come back as it fades out.
+        let grows = (self.column.as_ref()).is_some_and(|c| c.grows_bar());
+        let first = (self.column_carrying.is_none() && island && grows)
+            .then(|| self.column_bar(out).map(|bar| (out, bar)))
+            .flatten();
         let Some(hang) = self.column_hang(out) else {
             return;
         };
@@ -479,7 +516,7 @@ impl Shell {
         // surface does: without them, its last frame would flash an empty
         // bar.
         let handing_back = self.column_handing_back.map(|(bar, _)| bar);
-        let carried = (self.column_carrying.or(handing_back))
+        let carried = (self.column_carrying.or(handing_back).or(first))
             .filter(|&(o, _)| o == out)
             .and_then(|(_, s)| m.panel(s));
         if let Some(panel) = carried {

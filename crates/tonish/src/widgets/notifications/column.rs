@@ -28,7 +28,7 @@ use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::landing;
 use crate::liquid::badge::{self, Badge, into_edge};
-use crate::liquid::{self, Bar, Edge};
+use crate::liquid::{self, Bar, Edge, ISLAND_SHOWS};
 use crate::motion::{Spring, smoothstep};
 use crate::units::ago;
 use crate::widgets::hover::DROP_TEXT;
@@ -75,6 +75,10 @@ const DRAWS_BACK: f32 = 0.25;
 /// that at which they show in full: over most of the motion, so that they
 /// come back with the bar rather than once it has stopped.
 const SHOWS_BAR: (f32, f32) = (0.1, 0.85);
+/// How far, in tonish's pixels, where its stack is to start may move
+/// without the column's lift setting out for it: less than the bar's edge
+/// moves as it lands on whole pixels at any `scale`.
+const LIFT_STILL: f32 = 0.01;
 
 /// What the column's shape and timing come from, as the settings of the
 /// monitor it shows on have them.
@@ -211,6 +215,13 @@ pub(crate) struct Column {
     /// slides out of the monitor's edge with what it holds on it then,
     /// since nothing of the bar shows for it to drop out of.
     slides: bool,
+    /// How far from the monitor's edge its stack starts, across, as
+    /// [`Hang::reach`] has it, and where its motion there set out from. It
+    /// moves on the fold motion as the bar it hangs from hides or comes out,
+    /// between the bar's place and the monitor's edge, rather than in one
+    /// frame as the bar's surface changes. None until the shell first tells
+    /// it where.
+    lift: Option<(Spring, f32)>,
     look: Look,
     /// Since when the pointer has been on the column, which holds every
     /// section, and where it is.
@@ -218,9 +229,9 @@ pub(crate) struct Column {
     pub(crate) pointer: Option<(f32, f32)>,
     /// When its last frame was drawn, while it moves.
     drawn: Option<Instant>,
-    /// How deep its surface was last made, which [`Column::resized`] tells
-    /// a change of.
-    listed: f32,
+    /// How deep its surface was last made, and over which places of its
+    /// lift, which [`Column::resized`] tells a change of.
+    listed: (f32, Option<(f32, f32)>),
     /// How far it moves out of the way of the open cards that cover its
     /// place, as [`Hang::below`] takes it, which the shell sets together
     /// with a new surface.
@@ -236,11 +247,12 @@ impl Column {
             island: Spring::new(0.0),
             islands: false,
             slides: false,
+            lift: None,
             look,
             held: None,
             pointer: None,
             drawn: None,
-            listed: 0.0,
+            listed: (0.0, None),
             below: None,
         }
     }
@@ -425,8 +437,8 @@ impl Column {
     /// Whether its depth at rest changed since this was last asked, for
     /// its surface to change with it.
     pub(crate) fn resized(&mut self) -> bool {
-        let rest = self.rest();
-        rest != std::mem::replace(&mut self.listed, rest)
+        let listed = (self.rest(), self.lift_span());
+        listed != std::mem::replace(&mut self.listed, listed)
     }
 
     /// Whether it hangs as the bar's island now, as [`Hang::island`] has
@@ -448,18 +460,77 @@ impl Column {
     }
 
     /// From 0 to 1, how far it hides what the bar it is the island of
-    /// holds, as a panel's island does ([`liquid::Card::hides_bar`]): all
-    /// of it while it is out, and back over its draw back into the bar
-    /// ([`SHOWS_BAR`]), so that the bar's own first frame after the
-    /// hand-back shows what the column's last did.
+    /// holds, as a panel's island does ([`liquid::Card::hides_bar`]): out
+    /// as the bar grows into it, gone by the time its sections' text shows
+    /// at [`ISLAND_SHOWS`], since the column takes the bar's row and the
+    /// two would be written over each other; and back over its draw back
+    /// into the bar ([`SHOWS_BAR`]), so that the bar's own first frame
+    /// after the hand-back shows what the column's last did. Gone at once
+    /// on the column's first frame, the widgets would leave an empty bar.
     pub(crate) fn hides_bar(&self) -> f32 {
         if !self.islands {
             return 0.0;
         }
         match self.island.target > 0.0 {
-            true => 1.0,
+            true => smoothstep(0.0, ISLAND_SHOWS, self.island.value),
             false => smoothstep(SHOWS_BAR.0, SHOWS_BAR.1, self.island.value),
         }
+    }
+
+    /// Its stack is to start where `hang`, where the shell hangs it now,
+    /// has it ([`Hang::reach`]): there at once the first time, and on the
+    /// fold motion from where it is after that. Moved out of the way of a
+    /// card, it hangs free, and comes back to the bar at once, as it went.
+    pub(crate) fn lift_to(&mut self, hang: &Hang) {
+        if !hang.lifts() {
+            self.lift = None;
+            return;
+        }
+        let (fold, reach) = (self.look.fold, hang.reach());
+        match &mut self.lift {
+            None => self.lift = Some((Spring::new(reach), reach)),
+            // The bar's edge lands on whole pixels, and a place that moved
+            // by less than that is no motion.
+            Some((spring, from)) if (spring.target - reach).abs() > LIFT_STILL => {
+                *from = spring.value;
+                spring.aim(reach, fold.stiffness, fold.damping);
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// Whether its lift is headed elsewhere than where `hang` has its stack
+    /// start, which a frame of its own sets it out for.
+    pub(crate) fn lifts_elsewhere(&self, hang: &Hang) -> bool {
+        let reach = hang.reach();
+        hang.lifts()
+            && (self.lift.as_ref())
+                .is_some_and(|(spring, _)| (spring.target - reach).abs() > LIFT_STILL)
+    }
+
+    /// Between where its lift set out from and where it is headed, while it
+    /// moves, and where it rests otherwise: every place its stack starts at
+    /// until the lift has settled, which its surface covers.
+    fn lift_span(&self) -> Option<(f32, f32)> {
+        let (spring, from) = self.lift.as_ref()?;
+        let to = spring.target;
+        Some(match spring.settled() {
+            true => (to, to),
+            false => (from.min(to), from.max(to)),
+        })
+    }
+
+    /// `hang` with its stack where the lift has it now: within the places
+    /// its surface covers, through which a fold that swings past where it
+    /// is headed would push it.
+    pub(crate) fn lifted(&self, hang: Hang) -> Hang {
+        let (Some((spring, _)), Some((lo, hi))) = (&self.lift, self.lift_span()) else {
+            return hang;
+        };
+        if !hang.lifts() {
+            return hang;
+        }
+        hang.reaching(spring.value.clamp(lo, hi))
     }
 
     /// Steps it to `time`, the time of the frame it is drawn in. Sections
@@ -477,6 +548,9 @@ impl Column {
             s.spring.step(dt);
         }
         self.more.step(dt);
+        if let Some((spring, _)) = &mut self.lift {
+            spring.step(dt);
+        }
         // Gone once it has folded, rather than once its spring has settled:
         // the fold may ring about 0, and grown back past it, the section
         // would stand as an empty sliver under the bar.
@@ -506,6 +580,7 @@ impl Column {
         self.sections.iter().any(|s| !s.spring.settled())
             || !self.more.settled()
             || !self.island.settled()
+            || (self.lift.as_ref()).is_some_and(|(spring, _)| !spring.settled())
     }
 
     /// Whether a section shows its time draining, which takes frames of
@@ -695,6 +770,11 @@ pub(crate) struct Hang {
     /// Below an open card rather than out of the bar: a box of its own,
     /// with no concave corners to join it to an edge it doesn't touch.
     pub free: bool,
+    /// Across, where its stack starts from the edge, behind it where
+    /// negative: at the bar's back as the bar's island, which it takes the
+    /// place of, and at the monitor's edge once the bar has hidden
+    /// ([`Hang::placed`]).
+    pub top: f32,
 }
 
 impl Hang {
@@ -723,6 +803,53 @@ impl Hang {
             edge,
             start,
             free: false,
+            top: 0.0,
+        }
+    }
+
+    /// As it hangs with the bar out, or `hidden`: as the bar's island, its
+    /// stack starts at the bar's back, in the bar's place, rather than under
+    /// an empty band of the bar's row; with the bar hidden, at the monitor's
+    /// edge, where nothing of the bar shows to hang from. A bar inside a
+    /// frame hides into the frame's edge, which it hangs from as before.
+    pub(crate) fn placed(self, look: &Look, hidden: bool) -> Hang {
+        if !self.lifts() {
+            return self;
+        }
+        let top = match self.edge.bar {
+            Some(bar) if hidden && bar.casts => -self.behind(),
+            _ if hidden => 0.0,
+            _ => -self.island(look).map_or(0.0, |bar| bar.thickness),
+        };
+        Hang { top, ..self }
+    }
+
+    /// Whether its stack may start elsewhere than at the edge: out of a bar
+    /// along the top or the bottom. Down a side, it runs along the bar.
+    fn lifts(&self) -> bool {
+        !self.free && self.flat()
+    }
+
+    /// Across, how far the edge lies from the monitor's edge behind it.
+    fn behind(&self) -> f32 {
+        let (w, h) = self.edge.screen;
+        ([(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].into_iter())
+            .map(|p| -self.edge.local(p).1)
+            .fold(0.0, f32::max)
+    }
+
+    /// Across, how far from the monitor's edge its stack starts, which
+    /// [`Column::lift_to`] takes, measured from there rather than from the
+    /// bar's edge, which moves in one frame as the bar's surface changes.
+    pub(crate) fn reach(&self) -> f32 {
+        self.behind() + self.top
+    }
+
+    /// With its stack starting `reach` from the monitor's edge.
+    fn reaching(self, reach: f32) -> Hang {
+        Hang {
+            top: reach - self.behind(),
+            ..self
         }
     }
 
@@ -739,6 +866,7 @@ impl Hang {
             Hang {
                 edge,
                 free: true,
+                top: 0.0,
                 ..self
             }
         } else {
@@ -818,9 +946,9 @@ impl Hang {
     /// The column's box from `from` to `to` down its stack, across its
     /// width.
     fn stack(&self, look: &Look, from: f32, to: f32) -> [Point; 2] {
-        let (s, w) = (self.start, look.width());
+        let (s, w, t) = (self.start, look.width(), self.top);
         if self.flat() {
-            self.edge.rect((s, from), (s + w, to))
+            self.edge.rect((s, t + from), (s + w, t + to))
         } else {
             self.edge.rect((s + from, 0.0), (s + to, w))
         }
@@ -894,8 +1022,10 @@ impl Hang {
         // the bar's: down a side bar, the line ends at the bar.
         let past = time_left::outside(&look.time_left);
         let out = |by: f32, reaches: bool| if reaches { by.max(past) } else { by };
-        // Free of the bar, its line runs across its top too.
-        let near = o.max(b);
+        // Free of the bar, its line runs across its top too. Taken back from
+        // the bar's edge, it covers no line of the bar's there.
+        let near = if self.top < 0.0 { 0.0 } else { o.max(b) };
+        let t = self.top;
         let rect = if self.flat() {
             // Its lower edge: the near side over a bar on the bottom, the far
             // one under a bar on the top.
@@ -906,8 +1036,8 @@ impl Hang {
             };
             let inv = out(inv, own);
             self.edge.rect(
-                (s - inv, -out(near, near_side)),
-                (s + w + inv, rest + out(b, far_side)),
+                (s - inv, t - out(near, near_side)),
+                (s + w + inv, t + rest + out(b, far_side)),
             )
         } else {
             self.edge.rect(
@@ -974,6 +1104,7 @@ impl Hang {
             },
             start: self.start - along,
             free: self.free,
+            top: self.top,
         }
     }
 }
@@ -988,7 +1119,13 @@ fn back(bar: &Bar) -> f32 {
 /// it is at rest. On the overlay layer, the one over a fullscreen window,
 /// for the critical ones that come out over it.
 pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
-    let [p0, p1] = hang.surface_box(&column.look, column.rest());
+    let [p0, p1] = surface_box(column, hang);
+    // In the bar's place, it holds its sections where the bar's widgets
+    // were, and takes their clicks. Hidden, the bar's edge under it brings
+    // the bar out still.
+    let through = hang
+        .through(&column.look, [p0, p1])
+        .filter(|_| column.slides);
     let (anchor, margin) = (Anchor::TOP | Anchor::LEFT, (p0.y as i32, 0, 0, p0.x as i32));
     SurfaceSpec {
         name: "notifications",
@@ -999,9 +1136,25 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
         margin,
         shade: column.look.shadow.band(anchor, margin),
         input: true,
-        through: hang.through(&column.look, [p0, p1]),
+        through,
         gpu: true,
     }
+}
+
+/// The surface's box on the monitor, at the column's depth at rest, round
+/// every place its lift takes its stack to before it settles, so that the
+/// surface stays as it is while the lift moves.
+fn surface_box(column: &Column, hang: &Hang) -> [Point; 2] {
+    let (look, rest) = (&column.look, column.rest());
+    let Some((lo, hi)) = column.lift_span().filter(|_| hang.lifts()) else {
+        return hang.surface_box(look, rest);
+    };
+    let [a0, a1] = hang.reaching(lo).surface_box(look, rest);
+    let [b0, b1] = hang.reaching(hi).surface_box(look, rest);
+    [
+        Point::new(a0.x.min(b0.x), a0.y.min(b0.y)),
+        Point::new(a1.x.max(b1.x), a1.y.max(b1.y)),
+    ]
 }
 
 /// `hang` on the column's surface, `size` large, from where the surface's
@@ -1016,7 +1169,7 @@ fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
 /// Where the top left of the column's surface lands on the monitor, as it
 /// hangs as `hang` says.
 pub(crate) fn origin(column: &Column, hang: &Hang) -> Point {
-    let [p0, _] = hang.surface_box(&column.look, column.rest());
+    let [p0, _] = surface_box(column, hang);
     landing::point(p0, column.look.zoom)
 }
 
@@ -1142,16 +1295,39 @@ pub(crate) fn draw_hung(
     let look = &column.look;
     let hang = *hang;
     let deep = column.depth();
+    // How far it reaches past the bar's edge, from a stack that may start
+    // behind it.
+    let past = deep + hang.top;
     let fitted = hang.edges(look, deep);
     let e = fitted.outside();
     let outline = e.line_color(pen.theme);
     // As the bar's island, the column is as long as the bar has grown into
     // it, and hangs from all of the bar's edge, which runs straight along it.
-    let island = hang.island(look).map(|bar| column.grown(&hang, &bar, deep));
+    // With the bar hidden, nothing of the bar shows to grow into it.
+    let island = (hang.island(look))
+        .filter(|_| !column.slides)
+        .map(|bar| column.grown(&hang, &bar, past.max(0.0)));
+    // Off the bar's edge, from the monitor's or on its way to or from it,
+    // above or below the edge, it has nothing of the bar to curve into: its
+    // card meets its top square, as a hover hung from the monitor's edge
+    // does.
+    let plain = island.is_none() && hang.top != 0.0;
     let edge = match island {
         Some((ends, rounded)) => Edge {
             straight: (ends.0 + rounded.0, ends.1 - rounded.1),
+            // The bar's body reaches back as far as the column does, which
+            // its lift takes past the bar's back as it comes from the
+            // monitor's edge.
+            bar: (hang.edge.bar).map(|bar| Bar {
+                thickness: bar.thickness.max(-hang.top),
+                ..bar
+            }),
             ..hang.edge
+        },
+        None if plain => Edge {
+            overlap: 0.0,
+            bar: None,
+            ..hang.edge.moved(hang.top)
         },
         None => hang.edge,
     };
@@ -1171,19 +1347,23 @@ pub(crate) fn draw_hung(
     } else {
         let badge = match island {
             // Hung from all of the bar, it has no concave corners into it.
+            // The bar's body is its top as far as the bar's edge.
             Some((ends, _)) => Badge {
                 blend: 0.0,
-                ..Badge::lined(&e, (ends.0 + e.border, ends.1 - e.border), 0.0, deep)
+                ..Badge::lined(&e, (ends.0 + e.border, ends.1 - e.border), 0.0, past)
+            },
+            None if plain => Badge {
+                blend: 0.0,
+                ..Badge::lined(&e, (hang.start, hang.start + look.width()), 0.0, deep)
             },
             None => hang.badge(look, deep, &e),
         };
         let cover = -edge.overlap;
         match island {
-            // With the bar hidden, the bar's thin edge shows only as the top
-            // of a section sliding out of it: alone, it would stand as a dark
-            // strip along the monitor's edge.
-            Some(_) if column.slides && deep <= 0.0 => {}
-            Some(bar) => draw_island(scene, look, &edge, bar, &badge, deep, fill, outline),
+            Some(bar) => draw_island(scene, look, &edge, bar, &badge, past, fill, outline),
+            // Before it has depth, its line alone would stand as a strip
+            // along the edge.
+            None if plain && deep <= 0.0 => {}
             None => {
                 badge.shadow(scene, &edge, &look.shadow);
                 badge.draw(scene, &edge, e.border, cover, fill, outline);
@@ -1199,10 +1379,10 @@ pub(crate) fn draw_hung(
     // What it holds, cut to it while the bar grows into it, narrower than
     // its sections.
     let narrowed = island.map(|(ends, _)| {
-        let far = deep + e.border + time_left::outside(&look.time_left);
+        let far = past + e.border + time_left::outside(&look.time_left);
         clip(
             scene,
-            edge.rect((ends.0 + e.border, 0.0), (ends.1 - e.border, far)),
+            edge.rect((ends.0 + e.border, hang.top), (ends.1 - e.border, far)),
             [0.0; 4],
         )
     });
@@ -1231,10 +1411,20 @@ pub(crate) fn draw_hung(
         // from its first frame, which moves with its far side, and fades
         // only as it slides back, with its depth: dropping out of the bar,
         // it shows what it says once it has dropped, where it rests.
+        // In the bar's place, it shows what it says once the island has
+        // grown part of the way, as a panel's island does, cut to the island
+        // as that grows on: from the drop alone, the island would stand empty
+        // at its full size.
+        let dropped = smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value);
         let (fade, slid) = match column.slides {
             true if s.spring.target > 0.0 => (1.0, s.height - shows),
             true => (s.spring.value.clamp(0.0, 1.0), s.height - shows),
-            false => (smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value), 0.0),
+            false if island.is_some() => {
+                let own = if s.spring.target > 0.0 { 1.0 } else { dropped };
+                let grown = smoothstep(ISLAND_SHOWS, 1.0, column.island.value);
+                (own * grown, 0.0)
+            }
+            false => (dropped, 0.0),
         };
         if shows <= 0.0 || fade <= 0.0 {
             continue;
@@ -2192,13 +2382,16 @@ mod tests {
         }
     }
 
-    /// Over the bar's strip, from the surface's back edge to the bar's edge
-    /// and across the whole surface, the bar's surface under it takes the
-    /// clicks, along a bar on the top and on the bottom, while the column's
-    /// own box keeps them.
+    /// With the bar hidden, over the bar's strip, from the surface's back
+    /// edge to the bar's edge and across the whole surface, the bar's
+    /// surface under it takes the clicks, which bring the bar out, along a
+    /// bar on the top and on the bottom, while the column's own box keeps
+    /// them. In the bar's place, the column takes them all.
     #[test]
-    fn as_the_island_the_bar_s_strip_lets_clicks_through_to_the_bar() {
-        let (c, top) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 1.0);
+    fn as_the_island_the_bar_s_strip_lets_clicks_through_only_while_the_bar_is_hidden() {
+        let (mut c, top) = islanded(&Config::default(), vec![staying(1, "Hi")], SHORT, 1.0);
+        assert_eq!(surface(&c, &top).through, None, "in the bar's place");
+        c.slides = true;
         let bottom = Edge {
             side: Side::Above,
             edge: 1036.0,
