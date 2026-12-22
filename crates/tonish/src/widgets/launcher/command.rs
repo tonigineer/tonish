@@ -967,7 +967,9 @@ mod tests {
         let mut config = Config::default();
         let toggle = |config: &Config| found("toggle sound.ind", &with(config, &[]));
         let on = toggle(&config);
-        assert_eq!(texts(&on), ["toggle sound.indicator"]);
+        // The levels' switches begin with the same words, and come after it.
+        assert_eq!(texts(&on)[0], "toggle sound.indicator");
+        assert!(texts(&on).contains(&"toggle sound.indicator_brightness"));
         assert!(!on[0].more);
         assert_eq!(
             on[0].act,

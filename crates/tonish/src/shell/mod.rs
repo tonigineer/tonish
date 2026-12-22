@@ -148,6 +148,10 @@ pub struct Shell {
     /// The output's and the input's volumes as last seen, which tell a
     /// change of either apart.
     levels: Levels,
+    /// Each monitor's brightness as last seen, by the monitor's name, as a
+    /// share of its most, where tonish can set it: the brightness reader
+    /// says only that something changed, not what.
+    brightness_levels: HashMap<String, f32>,
     /// The sound's indicator, from when a change or the right edge brings
     /// it out until it has gone back in.
     indicator: Option<Showing>,
@@ -419,6 +423,7 @@ impl Shell {
             tabs: HashMap::new(),
             hiding: HashMap::new(),
             levels: Levels::default(),
+            brightness_levels: HashMap::new(),
             indicator: None,
             edge: None,
             power_out: None,

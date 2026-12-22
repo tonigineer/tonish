@@ -729,14 +729,20 @@ pub struct SoundSettings {
     pub indicator_duration: f32,
     /// Where along the monitor's right edge the indicator comes out.
     pub indicator_place: IndicatorPlace,
-    /// How large what the indicator holds is, as a share of the bar's text
-    /// size, which it is laid out in. The padding keeps its pixels.
+    /// How large the whole indicator is, what it holds and its padding, as
+    /// a share of its size at the bar's text size, which it is laid out in.
     #[serde(deserialize_with = "sound_indicator_scale")]
     pub indicator_scale: f32,
-    /// The room round the indicator's levels and between the two, in
-    /// pixels.
+    /// The room round the indicator's levels and between them, in pixels
+    /// at an `indicator_scale` of 1.
     #[serde(deserialize_with = "sound_indicator_padding")]
     pub indicator_padding: f32,
+    /// Which levels the indicator holds, and which of their changes bring
+    /// it out: the output's volume, the input's, and the monitor's
+    /// brightness, where tonish can set it.
+    pub indicator_output: bool,
+    pub indicator_input: bool,
+    pub indicator_brightness: bool,
     /// What a change shows over a fullscreen window.
     pub fullscreen: SoundFullscreen,
     /// How the indicator's line looks, over a fullscreen window.
@@ -761,16 +767,23 @@ pub struct SoundSettings {
     /// own.
     #[serde(deserialize_with = "paint")]
     pub input_color: Paint,
+    /// The brightness's, the scheme's good colour where it has none of its
+    /// own.
+    #[serde(deserialize_with = "paint")]
+    pub brightness_color: Paint,
     /// The colour of a level past 100 % on the indicator, the scheme's
     /// alert where it has none of its own.
     #[serde(deserialize_with = "paint")]
     pub amplified_color: Paint,
-    /// The line's own colours for the output's level, the input's and a
-    /// level past 100 %, which follow the scheme as the indicator's do.
+    /// The line's own colours for the output's level, the input's, the
+    /// brightness and a level past 100 %, which follow the scheme as the
+    /// indicator's do.
     #[serde(deserialize_with = "paint")]
     pub line_output_color: Paint,
     #[serde(deserialize_with = "paint")]
     pub line_input_color: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub line_brightness_color: Paint,
     #[serde(deserialize_with = "paint")]
     pub line_amplified_color: Paint,
     /// The track behind the line's level, the scheme's surface where it has

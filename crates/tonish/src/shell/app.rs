@@ -205,6 +205,9 @@ impl App for Shell {
             (video::changed, video::NAME),
         ] {
             if changed() {
+                if name == crate::widgets::brightness::NAME {
+                    self.brightness_changed();
+                }
                 // The NZXT devices run the NZXT mode the active mode names,
                 // the NZXT panel says which and why, and the settings mark
                 // the one that runs.

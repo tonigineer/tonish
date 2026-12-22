@@ -572,12 +572,14 @@ local settings: Settings = {
         input = true,
 
         -- The indicator: when the volume or the mute of the output or the
-        -- input changes, from the keys, the wheel or another app, it comes
-        -- out of the right edge of the focused monitor, the output's level
-        -- above the input's, and goes back `indicator_duration` later. The
-        -- wheel over a level turns it, and a click on its icon mutes it. Over
-        -- a fullscreen window, on Hyprland, it shows what `fullscreen` says
-        -- instead.
+        -- input changes, from the keys, the wheel or another app, or a
+        -- monitor's brightness changes through tonish, it comes out of the
+        -- right edge of the focused monitor, or of the monitor whose
+        -- brightness changed, the output's level above the input's and the
+        -- brightness below them, and goes back `indicator_duration` later.
+        -- The wheel over a level turns it, and a click on a volume's icon
+        -- mutes it. Over a fullscreen window, on Hyprland, it shows what
+        -- `fullscreen` says instead.
         indicator = true,
 
         -- With the indicator, resting the pointer on the monitor's right edge
@@ -595,15 +597,21 @@ local settings: Settings = {
         -- says.
         indicator_place = IndicatorPlace.Middle,
 
-        -- How large its icons, meters and figures are, from 0.6 to 2 times
-        -- their size at the bar's text size. The padding below keeps its
-        -- pixels.
+        -- How large the whole indicator is, its icons, meters, figures and
+        -- padding, from 0.6 to 2 times its size at the bar's text size.
         indicator_scale = 1,
 
-        -- The room round the indicator's levels, and between the two, in
-        -- pixels, from 0 to 24. The indicator is as deep as its levels and
-        -- this room need.
+        -- The room round the indicator's levels, and between them, in pixels
+        -- at a scale of 1, from 0 to 24. The indicator is as deep as its
+        -- levels and this room need.
         indicator_padding = 6,
+
+        -- The levels the indicator holds, whose changes bring it out: the
+        -- output's volume, the input's, and the monitor's brightness, where
+        -- tonish can set it. With none, it never comes out.
+        indicator_output = true,
+        indicator_input = true,
+        indicator_brightness = true,
 
         -- What a change shows over a fullscreen window, on Hyprland, which
         -- alone tells tonish of one: SoundFullscreen.Line, the line below,
@@ -636,13 +644,15 @@ local settings: Settings = {
         -- so that it never shows a level that wasn't set.
         level_stiffness = 300,
 
-        -- The colours of the output's level and of the input's on the
-        -- indicator: the colour scheme's accent and its second colour,
-        -- "scheme"; another of the scheme's by its word, which follows the
-        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
-        -- or "text"; or one of their own, "#rrggbb".
+        -- The colours of the output's level, the input's and the
+        -- brightness's on the indicator: the colour scheme's accent, its
+        -- second colour and its good one, "scheme"; another of the scheme's
+        -- by its word, which follows the scheme as it changes: "accent",
+        -- "second", "alert", "good", "bad" or "text"; or one of their own,
+        -- "#rrggbb".
         output_color = "scheme",
         input_color = "scheme",
+        brightness_color = "scheme",
 
         -- The colour of a level past 100 % on the indicator: the colour
         -- scheme's alert, "scheme"; another of the scheme's by its word,
@@ -651,11 +661,12 @@ local settings: Settings = {
         amplified_color = "scheme",
 
         -- The line's own colours, over a fullscreen window, as the
-        -- indicator's above: the output's level, the input's and a level
-        -- past 100 %, the colour scheme's accent, its second colour and its
-        -- alert for "scheme".
+        -- indicator's above: the output's level, the input's, the brightness
+        -- and a level past 100 %, the colour scheme's accent, its second
+        -- colour, its good one and its alert for "scheme".
         line_output_color = "scheme",
         line_input_color = "scheme",
+        line_brightness_color = "scheme",
         line_amplified_color = "scheme",
 
         -- The track behind the line's level: the colour scheme's surface,

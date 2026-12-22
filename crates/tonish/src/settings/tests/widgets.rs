@@ -1605,7 +1605,11 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         "sound.level_stiffness",
         "sound.output_color",
         "sound.input_color",
+        "sound.brightness_color",
         "sound.amplified_color",
+        "sound.indicator_output",
+        "sound.indicator_input",
+        "sound.indicator_brightness",
     ] {
         assert_eq!(place(path), (sound, 1), "{path}");
     }
@@ -1617,6 +1621,7 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         "sound.line_length",
         "sound.line_output_color",
         "sound.line_input_color",
+        "sound.line_brightness_color",
         "sound.line_amplified_color",
         "sound.line_track_color",
         "sound.line_track_opacity",
@@ -1632,8 +1637,10 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         .flat_map(|s| s.groups)
         .map(|g| (g.title, g.rows.len()))
         .collect();
-    let group = ("Sound › Indicator › Indicator".to_owned(), 10);
+    let group = ("Sound › Indicator › Indicator".to_owned(), 11);
     assert!(found.contains(&group), "{found:?}");
+    let shows = ("Sound › Indicator › Shows".to_owned(), 3);
+    assert!(found.contains(&shows), "{found:?}");
 }
 
 /// Stays Out in seconds and Size in times the text size, each to its
@@ -1674,6 +1681,7 @@ fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
     for (path, role) in [
         ("sound.output_color", "accent"),
         ("sound.input_color", "second"),
+        ("sound.brightness_color", "good"),
     ] {
         let r = row(path);
         assert!(
@@ -1689,7 +1697,8 @@ fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
             (r.set)(&mut config, &Value::Text(text.into()));
             let set = match path {
                 "sound.output_color" => config.sound.output_color,
-                _ => config.sound.input_color,
+                "sound.input_color" => config.sound.input_color,
+                _ => config.sound.brightness_color,
             };
             assert_eq!(set, paint, "{path} {text}");
             assert_eq!((r.get)(&config), Value::Text(config::paint_text(paint)));
@@ -1697,13 +1706,14 @@ fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
     }
 }
 
-const LINE_ROWS: [&str; 10] = [
+const LINE_ROWS: [&str; 11] = [
     "sound.line",
     "sound.line_thickness",
     "sound.line_edge",
     "sound.line_length",
     "sound.line_output_color",
     "sound.line_input_color",
+    "sound.line_brightness_color",
     "sound.line_amplified_color",
     "sound.line_track_color",
     "sound.line_track_opacity",
@@ -1779,6 +1789,7 @@ fn the_line_s_colour_rows_set_its_colours_and_its_track_s_strength() {
     for (path, role) in [
         ("sound.line_output_color", "accent"),
         ("sound.line_input_color", "second"),
+        ("sound.line_brightness_color", "good"),
         ("sound.line_amplified_color", "alert"),
         ("sound.line_track_color", "surface"),
         ("sound.line_mark_color", "#ffffff"),
@@ -1799,6 +1810,7 @@ fn the_line_s_colour_rows_set_its_colours_and_its_track_s_strength() {
             let set = match path {
                 "sound.line_output_color" => s.line_output_color,
                 "sound.line_input_color" => s.line_input_color,
+                "sound.line_brightness_color" => s.line_brightness_color,
                 "sound.line_amplified_color" => s.line_amplified_color,
                 "sound.line_track_color" => s.line_track_color,
                 _ => s.line_mark_color,
