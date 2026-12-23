@@ -659,6 +659,63 @@ fn in_the_corner_it_curves_into_each_edge_with_the_inverse_radius() {
     assert_eq!(filled(&mut square, into), [false; 2]);
 }
 
+/// The clock's panel on [`monitor_at_1_25`] at tonish's scale of 1.25,
+/// opened from a bar down the left 40 thick into the top right corner of a
+/// frame 10 wide in the cards' colour, with `look` set, at rest: the
+/// monitor's physical pixels as [`shown_at_1_25`] has them, the rows the
+/// card's side lies along the frame's right side in, clear of the top's
+/// joint and of its curve into the frame under it, and the cards' fill as
+/// those pixels have it.
+fn cornered_at_1_25(look: &str) -> (Vec<u8>, std::ops::Range<usize>, [u8; 4]) {
+    let source = clock_and(&format!(
+        "scale = 1.25, {look},
+        bar = {{ orientation = Orientation.Vertical, thickness = 40 }},
+        frame = {{ width = 10, inverse_radius = 25 }}"
+    ));
+    let mut shell = Shell::new(source);
+    let listed = shell.surfaces(&monitor_at_1_25());
+    let surface = SurfaceId(listed.iter().position(|s| s.name == "panel").unwrap());
+    let m = &shell.monitors[&DP1];
+    let p = m.panel(surface).unwrap();
+    let k = (p.components.iter())
+        .position(|c| c.widget().is_some_and(|w| w.name() == "clock"))
+        .unwrap();
+    let at = p.middle(k, p.size(m.size()));
+    shell.pressed(On::Surface(DP1, surface), at, Button::Left);
+    play(&mut shell, 1.5);
+    let card = shell.popup.as_ref().unwrap();
+    assert_eq!(card.edge.side, Side::Below);
+    let [p0, p1] = card.rect();
+    // The frame's inside on the right, which lands on 1905 physical pixels.
+    assert_eq!(p1.x, 1219.2);
+    let factor = 1.25 * 1.25;
+    let rows = ((p0.y + 8.0) * factor) as usize..((p1.y - 8.0) * factor) as usize;
+    let fill = shell.theme.surface;
+    let shown = shown_at_1_25(&mut shell, Instant::now());
+    (shown, rows, [fill.b, fill.g, fill.r, 255])
+}
+
+/// On a monitor at 1.25 with tonish's own scale at 1.25: down the side it
+/// lies against, the panel is one colour with the frame, from inside the
+/// panel to the monitor's edge. The popup lies over the frame's tiles, so
+/// what the panel cast past that side would darken the frame beside it, as
+/// a grey line down the panel's whole side.
+#[test]
+fn a_panel_in_the_corner_casts_no_shadow_on_the_frame_beside_it() {
+    for look in ["border = 0", "border = 0, shadow = { softness = 10 }"] {
+        let (shown, rows, fill) = cornered_at_1_25(look);
+        for y in rows {
+            for x in 1890..1920 {
+                let px = crate::testing::at(&shown, 1920, (x, y));
+                assert!(
+                    crate::testing::near(px, fill, 2),
+                    "{look}: ({x}, {y}) is {px:?}, as BGRA"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_click_on_its_widget_closes_a_panel_opened_elsewhere() {
     let mut shell = panel_opening_on(&clock_and(DOWN_THE_LEFT));

@@ -664,12 +664,13 @@ pub fn add(
         // the last of the drop.
         let off = |gap: f32| softness * smoothstep(0.0, softness, gap);
         let own = edge.beyond(off(pull));
-        let windows = std::iter::once(own).chain(joins.iter().map(|j| match j.liquid {
-            Some(_) => own.within(j.edge.beyond(off(j.card.across.0))),
-            None => own,
-        }));
-        (layers.shadows).extend(cast.into_iter().zip(windows).map(|(shape, window)| {
-            Box::new(shape.shadow(offset, softness, color).clip(window)) as Box<dyn Shape>
+        // And toward each edge across a corner it is joined to, the whole
+        // of it, the card's own shade too: the popup lies over the frame's
+        // tiles, and what a card against the frame's side cast past that
+        // side would darken the frame beside it, as a line down the card.
+        let lit = (joins.iter()).fold(own, |w, j| w.within(j.edge.beyond(off(j.card.across.0))));
+        (layers.shadows).extend(cast.into_iter().map(|shape| {
+            Box::new(shape.shadow(offset, softness, color).clip(lit)) as Box<dyn Shape>
         }));
         let moving = EdgeLiquid {
             edge,

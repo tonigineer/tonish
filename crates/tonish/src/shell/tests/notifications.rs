@@ -480,65 +480,6 @@ fn a_notification_moves_out_of_the_way_of_a_panel_at_its_place() {
     assert_eq!(hang.start + w, 1912.0);
 }
 
-/// DP-1 as a monitor of 1920 × 1200 physical pixels at 1.25, 1536 × 960
-/// logical ones.
-fn monitor_at_1_25() -> Output {
-    Output {
-        size: (1536.0, 960.0),
-        mode: Some(((1920, 1200), 60_000)),
-        scale: 2,
-        ..output(1, "DP-1")
-    }
-}
-
-/// The frame's, the bar's and the column's surfaces on [`monitor_at_1_25`],
-/// each drawn as the engine draws it and placed as the compositor places
-/// it, one over another over black: the monitor's physical pixels, as
-/// premultiplied BGRA, 1920 across.
-fn shown_at_1_25(shell: &mut Shell, time: Instant) -> Vec<u8> {
-    let own = 1.25;
-    let (w, h) = (1920usize, 1200usize);
-    let listed = shell.surfaces(&monitor_at_1_25());
-    let m = &shell.monitors[&DP1];
-    let (screen, zoom) = (m.output.size, m.config.scale);
-    let factor = own * zoom;
-    let physical = |v: i32| (v as f32 * own).round() as usize;
-    let mut shown = vec![0u8; w * h * 4];
-    for (i, spec) in listed.iter().enumerate() {
-        if !["frame", "panel", "notifications"].contains(&spec.name) {
-            continue;
-        }
-        let l = engine::lands(spec, screen, zoom);
-        let (top, right, bottom, left) = engine::logical(spec.clone(), zoom).shade;
-        let (x0, y0) = (physical(l.at.0), physical(l.at.1));
-        let x1 = physical(l.at.0 + l.band.0 + l.size.0 + right as i32);
-        let y1 = physical(l.at.1 + l.band.1 + l.size.1 + bottom as i32);
-        let (bw, bh) = (x1 - x0, y1 - y0);
-        let mut scene = Scene::new();
-        let mut paint = Paint {
-            scene: &mut scene,
-            size: (l.size.0 as f32 / zoom, l.size.1 as f32 / zoom),
-            scale: factor,
-            time,
-        };
-        shell.draw(DP1, SurfaceId(i), &mut paint);
-        let mut px = vec![0; bw * bh * 4];
-        let origin = (physical(left as i32) as i32, physical(top as i32) as i32);
-        renderer::cpu::draw_at(&mut px, bw, bh, factor, origin, &scene.shapes);
-        for y in 0..bh.min(h - y0) {
-            for x in 0..bw.min(w - x0) {
-                let over = &px[(y * bw + x) * 4..][..4];
-                let under = &mut shown[((y0 + y) * w + x0 + x) * 4..][..4];
-                let through = 255 - u32::from(over[3]);
-                for c in 0..4 {
-                    under[c] = (u32::from(over[c]) + u32::from(under[c]) * through / 255) as u8;
-                }
-            }
-        }
-    }
-    shown
-}
-
 /// The column at rest in the top right corner of [`monitor_at_1_25`], with
 /// the settings `source`, as [`shown_at_1_25`] has it, and the rows its
 /// side lies along the frame's right side in, clear of the top's joint and
