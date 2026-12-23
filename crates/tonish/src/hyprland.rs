@@ -1568,8 +1568,9 @@ static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// the form its config takes, a Lua one's `eval` and dispatches or a
 /// classic one's batches of `keyword`s and dispatches, each `ok` but for
 /// what it refuses. A classic config's keywords set its options, which an
-/// `eval`'s don't, as reading Lua is beyond it. A dispatch waits for its
-/// answer while it is held.
+/// `eval`'s don't, as reading Lua is beyond it. A `reload` puts its
+/// options back to what its config has. A dispatch waits for its answer
+/// while it is held.
 #[cfg(test)]
 pub(crate) struct Answering {
     _folder: crate::testing::Folder,
@@ -1581,6 +1582,8 @@ pub(crate) struct Answering {
 struct Answers {
     lua: bool,
     options: Vec<(String, Value)>,
+    /// The options as its config has them, which a reload goes back to.
+    config: Vec<(String, Value)>,
     refuses: Vec<String>,
     asked: Vec<String>,
     held: bool,
@@ -1633,7 +1636,12 @@ impl Answering {
 
     /// Sets option `name`, as its config does.
     pub(crate) fn set(&self, name: &str, value: Value) {
-        lock(&self.answers).set(name, value);
+        let mut answers = lock(&self.answers);
+        answers.set(name, value);
+        match answers.config.iter_mut().find(|(n, _)| n == name) {
+            Some((_, v)) => *v = value,
+            None => answers.config.push((name.to_owned(), value)),
+        }
     }
 
     /// Refuses every request that names `name`, an option or what a
@@ -1690,7 +1698,11 @@ impl Answers {
             return self.check(self.lua, request);
         }
         if request == "reload" {
-            return self.check(true, request);
+            let answer = self.check(true, request);
+            if answer == "ok" {
+                self.options.clone_from(&self.config);
+            }
+            return answer;
         }
         let Some(batch) = request.strip_prefix("[[BATCH]]") else {
             return "unknown request".into();

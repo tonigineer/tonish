@@ -11,9 +11,11 @@
 //! borders' colours of tonish's own `tonish.lua`, so the looks are set
 //! again after each.
 //!
-//! Hyprland's values are read before tonish first changes them, and written
-//! back once `hyprland.apply` is off. As tonish ends they stay as they are,
-//! so that a restart shows no change in between.
+//! Once `hyprland.apply` is off, Hyprland reads its config again, which
+//! alone says what its looks are without tonish: the values read before
+//! tonish first changed them are tonish's own of an earlier run after a
+//! restart, and go back only where the reload is refused. As tonish ends the
+//! looks stay as they are, so that a restart shows no change in between.
 //!
 //! While the game mode has an option off, the looks leave it off, and the
 //! game mode puts the looks' value back as it ends ([`gamemode::rebase`]).
@@ -34,7 +36,8 @@ use crate::theme::Theme;
 struct State {
     /// What the settings ask for, none while `hyprland.apply` is off.
     wanted: Values,
-    /// The options tonish has set, with Hyprland's own values to put back.
+    /// The options tonish has set, with the values Hyprland had before, to
+    /// put back where it can't read its config again.
     base: Values,
 }
 
@@ -95,7 +98,7 @@ pub(crate) fn configure(wanted: Values) {
 
 /// Hyprland read its settings again, which set its looks back to what its
 /// config says: tonish's are set over them again, and what the config says
-/// now is what goes back once `hyprland.apply` is off.
+/// now is what is kept to put back.
 pub(crate) fn hyprland_reloaded() {
     let s = lock(&STATE);
     if s.wanted.is_empty() && s.base.is_empty() {
@@ -121,7 +124,7 @@ fn set_options(again: bool) {
         // Forgotten here rather than as the reload is heard of: a thread
         // that was setting the looks then would put back the values it
         // read before the reload as it ends, and they would go back to
-        // Hyprland once `hyprland.apply` is off.
+        // Hyprland where a later reload is refused.
         if again {
             s.base.clear();
         }
@@ -146,6 +149,21 @@ fn set_options(again: bool) {
             if let Some(now) = now {
                 base.push((name, gamemode::beneath(name, now)));
             }
+        }
+    }
+    if wanted.is_empty() && !base.is_empty() {
+        match hyprland::reload() {
+            Ok(()) => {
+                // The game mode reads the config's values as it hears of
+                // the reload. The kept ones are for an option it has off
+                // that the config has off too, which it can't tell from
+                // its own.
+                gamemode::rebase(base, &wanted);
+                info!("Hyprland's config read again for its own window looks");
+                lock(&STATE).base.clear();
+                return;
+            }
+            Err(e) => warn!(error = %e, "Hyprland's config could not be read again"),
         }
     }
     let mut set = wanted.clone();
@@ -238,6 +256,21 @@ mod tests {
             .collect()
     }
 
+    /// How often it was asked to read its config again.
+    fn reloads(hyprland: &Answering) -> usize {
+        let asked = hyprland.asked();
+        asked.iter().filter(|request| *request == "reload").count()
+    }
+
+    /// Sets a border of 7 as a tonish that has ended since left it, which
+    /// the one started after it reads as Hyprland's own. Returns the looks
+    /// it left.
+    fn left_by_an_earlier_run() -> Values {
+        let left = wanted(&looks(|h| h.border_size = 7.0));
+        assert_eq!(hyprland::configure(&left), Vec::new());
+        left
+    }
+
     /// As long as a thread would take to ask.
     fn a_while() {
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -268,19 +301,51 @@ mod tests {
         assert_eq!(hyprland.asked(), asked);
     }
 
+    /// Once, and with nothing set beside it, as the shell hears of the
+    /// reload too. The values go to the config's rather than to those an
+    /// earlier run left.
     #[test]
-    fn turning_apply_off_puts_hyprland_s_own_values_back() {
+    fn turning_apply_off_has_hyprland_read_its_config_again() {
         let hyprland = hyprland();
+        left_by_an_earlier_run();
         let shipped = wanted(&looks(|_| {}));
         configure(shipped.clone());
         assert!(until(|| has(&hyprland, &shipped)));
+        let set = batches(&hyprland);
         let off = wanted(&Config::default().hyprland);
         assert_eq!(off, Vec::new(), "off, as shipped, sets nothing");
         configure(off);
         assert!(until(|| has(&hyprland, &own())));
-        for (name, value) in own() {
-            assert_eq!(hyprland.option(name), Some(value), "{name}");
-        }
+        hyprland_reloaded();
+        a_while();
+        assert_eq!(reloads(&hyprland), 1);
+        assert_eq!(batches(&hyprland), set);
+        assert!(has(&hyprland, &own()));
+    }
+
+    #[test]
+    fn a_refused_reload_puts_the_kept_values_back() {
+        let hyprland = hyprland();
+        let left = left_by_an_earlier_run();
+        let shipped = wanted(&looks(|_| {}));
+        configure(shipped.clone());
+        assert!(until(|| has(&hyprland, &shipped)));
+        hyprland.refuse("reload");
+        configure(Vec::new());
+        assert!(until(|| has(&hyprland, &left)));
+        assert_eq!(reloads(&hyprland), 1);
+    }
+
+    #[test]
+    fn a_change_with_apply_on_reloads_nothing() {
+        let hyprland = hyprland();
+        let shipped = wanted(&looks(|_| {}));
+        configure(shipped.clone());
+        assert!(until(|| has(&hyprland, &shipped)));
+        let wide = wanted(&looks(|h| h.border_size = 4.0));
+        configure(wide.clone());
+        assert!(until(|| has(&hyprland, &wide)));
+        assert_eq!(reloads(&hyprland), 0);
     }
 
     /// Outside Hyprland, and with `hyprland.apply` off as it was from the
@@ -297,7 +362,8 @@ mod tests {
     }
 
     /// As after a reload of a config changed meanwhile, to a border of 5,
-    /// which is what goes back to Hyprland from then on.
+    /// which is what goes back to Hyprland from then on, where it refuses
+    /// to read its config again.
     #[test]
     fn a_reload_sets_the_looks_again() {
         let hyprland = hyprland();
@@ -310,6 +376,7 @@ mod tests {
         hyprland.set("general:border_size", Value::Int(5));
         hyprland_reloaded();
         assert!(until(|| has(&hyprland, &shipped)));
+        hyprland.refuse("reload");
         configure(Vec::new());
         let border = || hyprland.option("general:border_size");
         assert!(until(|| border() == Some(Value::Int(5))));
@@ -350,10 +417,12 @@ mod tests {
     }
 
     /// In either order: the looks first, which the game mode then takes as
-    /// Hyprland has them, and `hyprland.apply` off while a game runs,
-    /// after which the game mode's own go back to Hyprland's.
+    /// Hyprland has them, and `hyprland.apply` off while a game runs. The
+    /// reload sets the config's border over the game mode's, which the
+    /// shell has both set again as it hears of it, and the game mode's own
+    /// go back to the config's as it ends, not to the looks'.
     #[test]
-    fn looks_let_go_of_during_a_game_go_back_to_hyprland_s_own_as_it_ends() {
+    fn after_the_reload_the_game_mode_s_looks_are_set_again() {
         let hyprland = hyprland();
         let shipped = wanted(&looks(|_| {}));
         configure(shipped.clone());
@@ -363,10 +432,39 @@ mod tests {
         let border = || hyprland.option("general:border_size");
         assert!(until(|| border() == Some(Value::Int(0))));
         configure(Vec::new());
-        assert!(until(|| has(&hyprland, &own()[4..])));
-        assert_eq!(border(), Some(Value::Int(0)), "the game mode's still");
+        assert!(until(|| reloads(&hyprland) == 1));
+        gamemode::hyprland_reloaded();
+        hyprland_reloaded();
+        assert!(until(|| border() == Some(Value::Int(0))));
+        assert!(has(&hyprland, &own()[4..]));
         gamemode::set(false, By::User);
         assert!(until(|| has(&hyprland, &own())));
+        assert_eq!(reloads(&hyprland), 1);
+    }
+
+    /// A config without a border, as the game mode has it: the value
+    /// Hyprland has after the reload could be either's, and what goes back
+    /// as the game ends is the one the looks kept, not the looks' own.
+    #[test]
+    fn a_look_the_config_has_off_as_the_game_mode_does_stays_off_after_the_game() {
+        let hyprland = hyprland();
+        hyprland.set("general:border_size", Value::Int(0));
+        let shipped = wanted(&looks(|_| {}));
+        configure(shipped.clone());
+        assert!(until(|| has(&hyprland, &shipped)));
+        gamemode::configure(&Config::default().gamemode);
+        gamemode::set(true, By::User);
+        let rounding = || hyprland.option("decoration:rounding");
+        assert!(until(|| rounding() == Some(Value::Int(0))));
+        configure(Vec::new());
+        assert!(until(|| reloads(&hyprland) == 1));
+        gamemode::hyprland_reloaded();
+        hyprland_reloaded();
+        assert!(until(|| rounding() == Some(Value::Int(0))));
+        gamemode::set(false, By::User);
+        assert!(until(|| rounding() == Some(Value::Int(8))));
+        let border = hyprland.option("general:border_size");
+        assert_eq!(border, Some(Value::Int(0)));
     }
 
     fn rounding(h: &HyprlandSettings, frame: Option<&Frame>) -> Value {
