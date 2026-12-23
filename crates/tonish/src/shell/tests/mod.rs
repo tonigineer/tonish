@@ -291,6 +291,22 @@ fn card_rect(shell: &Shell) -> (f32, f32, f32, f32) {
     (r(a.x), r(a.y), r(b.x), r(b.y))
 }
 
+/// What the popup on DP-1 shows at `points` on it now, drawn by the CPU.
+fn popup_pixels(shell: &mut Shell, points: &[(usize, usize)]) -> Vec<[u8; 4]> {
+    let scene = paint(shell, POPUP);
+    let picture = renderer::snapshot::Picture::paint((1920.0, 1080.0), 1.0, &scene.shapes);
+    let at = |&(x, y): &(usize, usize)| {
+        let i = (y * picture.w as usize + x) * 4;
+        picture.px[i..i + 4].try_into().unwrap()
+    };
+    points.iter().map(at).collect()
+}
+
+/// Whether `px` is the opaque colour `c`.
+fn is(px: [u8; 4], c: renderer::Rgba) -> bool {
+    px == [c.r, c.g, c.b, 255]
+}
+
 /// The active card's box as the popup draws it now.
 fn drawn_box(shell: &Shell) -> [renderer::Point; 2] {
     let card = shell.popup.as_ref().unwrap();

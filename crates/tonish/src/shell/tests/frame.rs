@@ -318,17 +318,6 @@ fn a_card_hangs_from_the_bar_in_the_frame() {
     assert_eq!(open(gap), 58);
 }
 
-/// What the popup on DP-1 shows at `points` on it now, drawn by the CPU.
-fn popup_pixels(shell: &mut Shell, points: &[(usize, usize)]) -> Vec<[u8; 4]> {
-    let scene = paint(shell, POPUP);
-    let picture = renderer::snapshot::Picture::paint((1920.0, 1080.0), 1.0, &scene.shapes);
-    let at = |&(x, y): &(usize, usize)| {
-        let i = (y * picture.w as usize + x) * 4;
-        picture.px[i..i + 4].try_into().unwrap()
-    };
-    points.iter().map(at).collect()
-}
-
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 const NOTHING: [u8; 4] = [0; 4];
 

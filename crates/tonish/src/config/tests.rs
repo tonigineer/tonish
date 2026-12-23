@@ -85,6 +85,8 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             radius: [14.0; 4],
             inverse_radius: 14.0,
             close_after: 1.0,
+            opens: Opens::Auto,
+            along: Along::End,
         },
         animation: Animation {
             max_fps: 0.0,
@@ -1075,7 +1077,7 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("bar").unwrap()), bar);
     assert_eq!(
         keys(&shipped.get("panel").unwrap()),
-        ["close_after", "inverse_radius", "radius"]
+        ["along", "close_after", "inverse_radius", "opens", "radius"]
     );
 }
 
@@ -1216,6 +1218,14 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: From")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in OPENS {
+        assert!(TYPES.contains(&format!("{constant}: Opens")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ALONG {
+        assert!(TYPES.contains(&format!("{constant}: Along")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in RULE {
         assert!(TYPES.contains(&format!("{constant}: Rule")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -1266,6 +1276,37 @@ fn every_hide_has_a_constant() {
     }
     let err = settings("return { bar = { hide = \"always\" } }").unwrap_err();
     assert!(err.contains("bar.hide"), "{err}");
+}
+
+#[test]
+fn every_edge_a_panel_opens_at_and_place_along_it_has_a_constant() {
+    let opens = [
+        Opens::Auto,
+        Opens::Widget,
+        Opens::Top,
+        Opens::Right,
+        Opens::Bottom,
+        Opens::Left,
+    ];
+    assert_eq!(OPENS.len(), opens.len());
+    for ((constant, value), opens) in OPENS.into_iter().zip(opens) {
+        let text = format!("return {{ panel = {{ opens = Opens.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().panel.opens, opens);
+        let text = format!("return {{ panel = {{ opens = \"{value}\" }} }}");
+        assert_eq!(settings(&text).unwrap().panel.opens, opens);
+    }
+    let places = [Along::Start, Along::Middle, Along::End];
+    assert_eq!(ALONG.len(), places.len());
+    for ((constant, value), along) in ALONG.into_iter().zip(places) {
+        let text = format!("return {{ panel = {{ along = Along.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().panel.along, along);
+        let text = format!("return {{ panel = {{ along = \"{value}\" }} }}");
+        assert_eq!(settings(&text).unwrap().panel.along, along);
+    }
+    let err = settings("return { panel = { opens = \"corner\" } }").unwrap_err();
+    assert!(err.contains("panel.opens"), "{err}");
+    let err = settings("return { panel = { along = \"corner\" } }").unwrap_err();
+    assert!(err.contains("panel.along"), "{err}");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use engine::{Cursor, Key, PopupSpec};
+use engine::{Cursor, Key, PopupSpec, Side};
 use renderer::Point;
 
 use super::*;
@@ -25,10 +25,13 @@ fn a_click_on_a_widget_on_a_bar_along_the_top_hangs_its_panel_below_it() {
     assert_eq!(shell.popup(), Some(want));
 }
 
+/// With `Opens.Widget`, which keeps a panel at its widget on a bar down a
+/// side too.
 #[test]
 fn a_click_on_a_widget_on_a_bar_down_the_left_hangs_its_panel_right_of_it() {
     let shell = panel_opening_on(&clock_and(
-        "bar = { orientation = Orientation.Vertical, thickness = 30 }",
+        "bar = { orientation = Orientation.Vertical, thickness = 30 },
+        panel = { opens = Opens.Widget }",
     ));
     // 295 deep from 392.5, centred down the monitor, which the input
     // covers to the whole pixel at either end.
@@ -489,5 +492,193 @@ fn a_panel_that_fits_the_bar_hangs_below_it_as_before() {
         "bar = { length = 1000, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 }",
     ));
     assert_eq!(card(&shell), (740, 44, 440, 295));
+    assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
+}
+
+/// The clock alone on a bar down the left, 44 thick.
+const DOWN_THE_LEFT: &str = "bar = { orientation = Orientation.Vertical }";
+
+/// The clock's panel opened by a click on the clock with `fields` set, at
+/// rest: its box on the monitor, rounded.
+fn opened_with(fields: &str) -> (f32, f32, f32, f32) {
+    let mut shell = panel_opening_on(&clock_and(fields));
+    play(&mut shell, 1.5);
+    card_rect(&shell)
+}
+
+/// At the top right, in the monitor's own corner without a frame; and at
+/// the top left for a bar down the right, whatever `panel.along` says.
+#[test]
+fn on_a_vertical_bar_a_panel_opens_at_the_top_away_from_the_bar() {
+    assert_eq!(opened_with(DOWN_THE_LEFT), (1480.0, 0.0, 1920.0, 295.0));
+    let start = format!("{DOWN_THE_LEFT}, panel = {{ along = Along.Start }}");
+    assert_eq!(opened_with(&start), (1480.0, 0.0, 1920.0, 295.0));
+    let mut shell = shell_on_dp1(&clock_and(DOWN_THE_LEFT));
+    let mut monitor = shell.monitors.remove(&OutputId(1)).unwrap();
+    monitor.screen.panels[0].anchor = Anchor::Right;
+    shell.monitors.insert(OutputId(1), monitor);
+    let on = panel_on(&mut shell);
+    let at = clock(&mut shell);
+    shell.pressed(on, at, Button::Left);
+    play(&mut shell, 1.5);
+    assert_eq!(card_rect(&shell), (0.0, 0.0, 440.0, 295.0));
+    assert_eq!(shell.popup.as_ref().unwrap().edge.side, Side::Below);
+}
+
+/// Below the clock, as `Opens.Widget` has it, whatever `panel.along`
+/// says.
+#[test]
+fn on_a_horizontal_bar_a_panel_opens_at_its_widget() {
+    let at_widget = (740.0, 44.0, 1180.0, 339.0);
+    assert_eq!(opened_with(""), at_widget);
+    assert_eq!(opened_with("panel = { along = Along.Start }"), at_widget);
+    assert_eq!(opened_with("panel = { opens = Opens.Widget }"), at_widget);
+}
+
+/// Docked to the monitor's edge on that side, beside a bar along the top
+/// with its edge at 44: at the start and the end in the corner, against
+/// the bar's edge or the monitor's, and in the middle halfway between
+/// them.
+#[test]
+fn a_panel_opens_at_the_edge_and_place_the_settings_name() {
+    let cases = [
+        ("Right", "Start", (1480.0, 44.0, 1920.0, 339.0)),
+        ("Right", "Middle", (1480.0, 415.0, 1920.0, 710.0)),
+        ("Right", "End", (1480.0, 785.0, 1920.0, 1080.0)),
+        ("Bottom", "Start", (0.0, 785.0, 440.0, 1080.0)),
+        ("Bottom", "Middle", (740.0, 785.0, 1180.0, 1080.0)),
+        ("Bottom", "End", (1480.0, 785.0, 1920.0, 1080.0)),
+        ("Left", "Start", (0.0, 44.0, 440.0, 339.0)),
+        ("Left", "Middle", (0.0, 415.0, 440.0, 710.0)),
+        ("Left", "End", (0.0, 785.0, 440.0, 1080.0)),
+    ];
+    for (opens, along, at) in cases {
+        let fields = format!("panel = {{ opens = Opens.{opens}, along = Along.{along} }}");
+        assert_eq!(opened_with(&fields), at, "{opens} {along}");
+    }
+    // The top edge, beside a bar down the left with its edge at 44.
+    let cases = [
+        ("Start", (44.0, 0.0, 484.0, 295.0)),
+        ("Middle", (762.0, 0.0, 1202.0, 295.0)),
+        ("End", (1480.0, 0.0, 1920.0, 295.0)),
+    ];
+    for (along, at) in cases {
+        let fields =
+            format!("{DOWN_THE_LEFT}, panel = {{ opens = Opens.Top, along = Along.{along} }}");
+        assert_eq!(opened_with(&fields), at, "{along}");
+    }
+}
+
+/// The side the bar lies along is the bar's; and at a `scale` of 3 the
+/// monitor is 360 deep, which leaves the right edge too short for a panel
+/// 295 deep and its curves.
+#[test]
+fn a_panel_that_fits_no_dock_there_opens_at_its_widget() {
+    let top = "panel = { opens = Opens.Top }";
+    assert_eq!(opened_with(top), (740.0, 44.0, 1180.0, 339.0));
+    let widget = format!("{DOWN_THE_LEFT}, panel = {{ opens = Opens.Widget }}");
+    let left = format!("{DOWN_THE_LEFT}, panel = {{ opens = Opens.Left }}");
+    assert_eq!(opened_with(&left), opened_with(&widget));
+    assert_eq!(opened_with(&widget).0, 44.0);
+    let short = opened_with("scale = 3, panel = { opens = Opens.Right }");
+    assert_eq!(short, (100.0, 44.0, 540.0, 339.0));
+}
+
+/// Whether the popup on DP-1 shows the cards' fill at each of `points`.
+fn filled<const N: usize>(shell: &mut Shell, points: [(usize, usize); N]) -> [bool; N] {
+    let fill = shell.theme.surface;
+    let px = popup_pixels(shell, &points);
+    std::array::from_fn(|i| is(px[i], fill))
+}
+
+/// In the middle of the bottom edge of a frame 8 wide, from 740 to 1180
+/// up from the frame's inside at 1072: beside it, its fill curves out into
+/// the frame, as a card pulled there does, rather than meet it square.
+#[test]
+fn opened_at_the_frame_its_joints_curve_with_the_inverse_radius() {
+    let joints = |inverse: f32| {
+        let mut shell = panel_opening_on(&clock_and(&format!(
+            "frame = {{ width = 8 }}, panel = {{ opens = Opens.Bottom,
+            along = Along.Middle, inverse_radius = {inverse} }}"
+        )));
+        play(&mut shell, 1.5);
+        assert_eq!(card_rect(&shell), (740.0, 777.0, 1180.0, 1072.0));
+        (
+            filled(&mut shell, [(736, 1069), (1183, 1069)]),
+            filled(&mut shell, [(727, 1059), (1192, 1059)]),
+        )
+    };
+    assert_eq!(joints(16.0), ([true; 2], [false; 2]));
+    assert_eq!(joints(0.0), ([false; 2], [false; 2]));
+}
+
+/// A bar down the left in a frame 8 wide, whose panels open in the top
+/// right corner, the clock's from 1472 to 1912 and from 8 down to 303.
+fn in_the_corner(inverse: f32) -> Shell {
+    let mut shell = panel_opening_on(&clock_and(&format!(
+        "{DOWN_THE_LEFT}, frame = {{ width = 8, inverse_radius = 16 }},
+        panel = {{ inverse_radius = {inverse} }}"
+    )));
+    play(&mut shell, 1.5);
+    assert_eq!(card_rect(&shell), (1472.0, 8.0, 1912.0, 303.0));
+    shell
+}
+
+/// It takes the place of the frame's curve in the corner: its fill runs
+/// along both edges all the way, with no strip of the windows' room
+/// between it and either.
+#[test]
+fn at_an_edge_s_end_the_panel_fills_the_corner_and_touches_both_edges() {
+    let mut shell = in_the_corner(16.0);
+    let p = shell.popup.as_ref().unwrap();
+    assert_eq!(p.edge.side, Side::Below);
+    assert!(!p.closing());
+    let fill = shell.theme.surface;
+    let top: Vec<_> = (1472..1912).map(|x| (x, 8)).collect();
+    let right: Vec<_> = (8..303).map(|y| (1911, y)).collect();
+    for (points, edge) in [(top, "the top"), (right, "the right")] {
+        let px = popup_pixels(&mut shell, &points);
+        for (at, px) in points.iter().zip(px) {
+            assert!(is(px, fill), "along {edge} at {at:?}: {px:?}");
+        }
+    }
+}
+
+/// Out into the top edge at its left and into the right edge under it,
+/// where it leaves each; and only its corner toward the windows is round.
+#[test]
+fn in_the_corner_it_curves_into_each_edge_with_the_inverse_radius() {
+    let mut shell = in_the_corner(16.0);
+    let into = [(1468, 10), (1909, 306)];
+    let past = [(1459, 20), (1899, 315)];
+    assert_eq!(filled(&mut shell, into), [true; 2], "into the edges");
+    assert_eq!(filled(&mut shell, past), [false; 2]);
+    let round = filled(&mut shell, [(1472, 302), (1484, 290)]);
+    assert_eq!(round, [false, true], "round toward the windows");
+    let mut square = in_the_corner(0.0);
+    assert_eq!(filled(&mut square, into), [false; 2]);
+}
+
+#[test]
+fn a_click_on_its_widget_closes_a_panel_opened_elsewhere() {
+    let mut shell = panel_opening_on(&clock_and(DOWN_THE_LEFT));
+    play(&mut shell, 1.5);
+    assert_eq!(card_rect(&shell), (1480.0, 0.0, 1920.0, 295.0));
+    click_on_bar(&mut shell, "clock");
+    assert!(folding(&shell));
+    play(&mut shell, 2.0);
+    assert_eq!(shell.popup(), None);
+}
+
+/// In [`ISLAND`], whose bar is too short for the system's panel: opened at
+/// the right edge's end, the panel leaves the bar a bar, rather than take
+/// its place from across the monitor.
+#[test]
+fn a_panel_opened_at_another_edge_leaves_a_short_bar_as_it_is() {
+    let source = ISLAND.replacen("return {", "return { panel = { opens = Opens.Right },", 1);
+    let mut shell = shell_on_dp1(&source);
+    click_on_bar(&mut shell, "system");
+    play(&mut shell, 1.5);
+    assert_eq!(card_rect(&shell), (1472.0, 826.0, 1912.0, 1072.0));
     assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
 }

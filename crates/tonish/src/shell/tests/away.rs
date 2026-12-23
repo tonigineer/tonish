@@ -62,3 +62,21 @@ fn a_panel_stays_while_the_pointer_rests_on_its_bar_through_the_popup() {
     past_100_ms(&mut shell);
     assert!(!closing(&shell));
 }
+
+/// At the top edge's end, across the monitor from the bar down the left
+/// whose clock opened it: the bar is not where the panel is, and the
+/// pointer back on the clock holds it no longer.
+#[test]
+fn a_panel_opened_at_another_edge_closes_while_the_pointer_rests_on_its_bar() {
+    let source =
+        clock_and("bar = { orientation = Orientation.Vertical }, panel = { close_after = 0.1 }");
+    let mut shell = panel_opening_on(&source);
+    play(&mut shell, 1.0);
+    let at = clock(&mut shell);
+    let on = panel_on(&mut shell);
+    shell.moved(POPUP, (960.0, 900.0));
+    shell.left(POPUP);
+    shell.moved(on, at);
+    past_100_ms(&mut shell);
+    assert!(closing(&shell));
+}

@@ -51,7 +51,8 @@ fn turned_down_the_side_the_bar_keeps_its_card() {
     let at = clock(&mut shell);
     shell.pressed(bar(), at, Button::Left);
     play(&mut shell, 1.0);
-    let vertical = clock_and("bar = { orientation = Orientation.Vertical }");
+    let vertical =
+        clock_and("bar = { orientation = Orientation.Vertical }, panel = { opens = Opens.Widget }");
     assert!(saved.save(&mut shell, &vertical));
     play(&mut shell, 1.5);
     let p = shell.popup.as_ref().unwrap();
@@ -59,6 +60,25 @@ fn turned_down_the_side_the_bar_keeps_its_card() {
     assert!(!p.pinned() && !p.closing());
     // Beside the bar's edge at 44, where it was along it.
     assert_eq!((card(&shell).0, card(&shell).1), (44, 44));
+}
+
+/// To the top edge, which a panel of a bar down a side opens at as
+/// `panel.opens` ships, rather than stay beside the bar, where the next
+/// one would not open.
+#[test]
+fn turned_down_the_side_the_bar_s_card_goes_where_its_panels_open() {
+    let saved = Saved::new("turned-auto", &clock_and(""));
+    let mut shell = saved.shell();
+    let at = clock(&mut shell);
+    shell.pressed(bar(), at, Button::Left);
+    play(&mut shell, 1.0);
+    let vertical = clock_and("bar = { orientation = Orientation.Vertical }");
+    assert!(saved.save(&mut shell, &vertical));
+    play(&mut shell, 1.5);
+    let p = shell.popup.as_ref().unwrap();
+    assert_eq!(p.edge.side, Side::Below);
+    assert!(!p.closing());
+    assert_eq!(card(&shell).1, 0);
 }
 
 #[test]

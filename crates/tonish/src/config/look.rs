@@ -578,8 +578,38 @@ pub enum Hide {
     Maximised,
 }
 
+/// Where a widget's panel opens: at its widget on the bar, or docked to an
+/// edge of the monitor, the frame's inside edge on that side or the
+/// monitor's own without a frame, as a panel pulled there docks. A side the
+/// bar lies along is the bar's, where a panel opens at its widget.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Opens {
+    /// At its widget on a bar along the top or the bottom, and for a bar
+    /// down a side, at the top edge's end away from the bar, whatever
+    /// [`Panels::along`] says.
+    #[default]
+    Auto,
+    Widget,
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+/// Where along the edge [`Opens`] names a panel opens. At the start or the
+/// end it sits in the corner there, against the edge across too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Along {
+    Start,
+    Middle,
+    #[default]
+    End,
+}
+
 /// What every panel that opens from the bar has in common. A panel always
-/// touches the bar, so it has no gap.
+/// touches the edge it hangs from, so it has no gap.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Panels {
@@ -588,11 +618,14 @@ pub struct Panels {
     pub radius: [f32; 4],
     #[serde(deserialize_with = "inverse_radius")]
     pub inverse_radius: f32,
-    /// How long a panel hanging from the bar stays once the pointer has
-    /// gone from it and from the bar, in seconds; 0 keeps it until a click
-    /// elsewhere.
+    /// How long a panel stays where it opened once the pointer has gone
+    /// from it, and from the bar where it hangs from the bar, in seconds; 0
+    /// keeps it until a click elsewhere.
     #[serde(deserialize_with = "close_after")]
     pub close_after: f32,
+    pub opens: Opens,
+    /// Only for an edge [`Panels::opens`] names.
+    pub along: Along,
 }
 
 fn close_after<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

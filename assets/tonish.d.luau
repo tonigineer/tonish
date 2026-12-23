@@ -9,6 +9,8 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type Hide = "never" | "maximised"
+export type Opens = "auto" | "widget" | "top" | "right" | "bottom" | "left"
+export type Along = "start" | "middle" | "end"
 export type PingStyle = "below" | "behind" | "bars"
 export type Holidays = ""
     | "de"
@@ -238,6 +240,8 @@ export type Settings = {
         radius: Radius?,
         inverse_radius: number?,
         close_after: number?,
+        opens: Opens?,
+        along: Along?,
     }?,
     animation: {
         max_fps: number?,
@@ -1043,4 +1047,19 @@ declare Orientation: {
 declare Hide: {
     Never: Hide,
     Maximised: Hide,
+}
+
+declare Opens: {
+    Auto: Opens,
+    Widget: Opens,
+    Top: Opens,
+    Right: Opens,
+    Bottom: Opens,
+    Left: Opens,
+}
+
+declare Along: {
+    Start: Along,
+    Middle: Along,
+    End: Along,
 }

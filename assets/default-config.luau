@@ -307,13 +307,29 @@ local settings: Settings = {
         -- line turns into the panel's where they meet.
         inverse_radius = 14,
 
-        -- How long a panel hanging from the bar stays once the pointer has
-        -- gone from it and from the bar without a click, in seconds, from
-        -- 0 to 10; then it closes. 0 keeps it open until a click elsewhere.
-        -- A panel pulled off the bar, or opened from a key, stays either
-        -- way, and the power menu closes after its own `power.idle`
-        -- instead.
+        -- How long a panel stays where it opened once the pointer has gone
+        -- from it without a click, and from the bar where it hangs from the
+        -- bar, in seconds, from 0 to 10; then it closes. 0 keeps it open
+        -- until a click elsewhere. A panel pulled off its edge, or opened
+        -- from a key, stays either way, and the power menu closes after its
+        -- own `power.idle` instead.
         close_after = 1,
+
+        -- Where a widget's panel opens: Opens.Widget, at its widget on the
+        -- bar; or Opens.Top, Opens.Right, Opens.Bottom or Opens.Left, docked
+        -- to the frame's inside edge on that side, or the monitor's own
+        -- without a frame, as a panel pulled there. Opens.Auto is
+        -- Opens.Widget for a bar along the top or the bottom, and for a bar
+        -- down a side the top edge, at its end away from the bar. On the
+        -- side the bar lies along, and where a panel is too long for the
+        -- edge, it opens at its widget. The launcher, the power menu and a
+        -- tray icon's menu open where they always do.
+        opens = Opens.Auto,
+
+        -- Where along that edge it opens: Along.Start, Along.Middle or
+        -- Along.End. At the start or the end it sits in the corner, against
+        -- the edge across too. Opens.Auto leaves it aside.
+        along = Along.End,
     },
 
     -- How panels move as they open, close and are pulled off the bar. The

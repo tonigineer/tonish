@@ -1762,11 +1762,7 @@ impl Widget for Updater {
     }
 
     fn show(&self, _now: &Zoned) -> String {
-        match counted(&self.updates()) {
-            0 => "up to date".into(),
-            1 => "1 update".into(),
-            n => format!("{n} updates"),
-        }
+        how_many(&self.updates())
     }
 
     /// Where the other panels with two figures have it, grown as the panel

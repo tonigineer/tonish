@@ -458,6 +458,28 @@ fn at_an_edge_s_end_the_column_fills_the_corner_and_touches_both_edges() {
     assert!(filled(left + 12.5, far - 12.5));
 }
 
+/// The top right corner is where a panel of the bar down the left opens,
+/// as `panel.opens` ships: the column goes below the clock's panel there,
+/// 295 deep from the frame's inside at 8, free of the edge.
+#[test]
+fn a_notification_moves_out_of_the_way_of_a_panel_at_its_place() {
+    let widgets = r#"return { widgets = { left = {}, center = { "clock" }, right = {} },"#;
+    let mut shell = serving(&TOP_RIGHT.replacen("return {", widgets, 1));
+    sent(&mut shell, note("Hi"));
+    let (hang, w, _, _) = hung(&mut shell);
+    assert_eq!(
+        (hang.free, hang.edge.edge, hang.start + w),
+        (false, 8.0, 1912.0)
+    );
+    click_on_bar(&mut shell, "clock");
+    play(&mut shell, 1.5);
+    assert_eq!(card_rect(&shell), (1472.0, 8.0, 1912.0, 303.0));
+    shell.to_redraw();
+    let (hang, w, _, _) = hung(&mut shell);
+    assert!(hang.free && hang.edge.edge >= 303.0, "{hang:?}");
+    assert_eq!(hang.start + w, 1912.0);
+}
+
 /// From the monitor's own edge, and in its corner at the edge's end, on
 /// a surface that stays on the monitor.
 #[test]
@@ -534,11 +556,6 @@ fn column_frame(shell: &mut Shell, time: Instant, at: (f32, f32)) -> Option<[u8;
     } else {
         [0; 4]
     })
-}
-
-/// Whether `px` is the opaque colour `c`.
-fn is(px: [u8; 4], c: Rgba) -> bool {
-    px == [c.r, c.g, c.b, 255]
 }
 
 /// DP-1's bar on the monitor, as its surface lies.

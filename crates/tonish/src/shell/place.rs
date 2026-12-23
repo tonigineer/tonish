@@ -2,7 +2,7 @@ use engine::{Button, OutputId, PopupSpec, Side, SurfaceId};
 use tracing::{debug, info, warn};
 
 use super::{Content, Shell, Spot};
-use crate::config::HoverLook;
+use crate::config::{Along, HoverLook, Opens};
 use crate::frame;
 use crate::hud;
 use crate::landing;
@@ -599,8 +599,9 @@ impl Shell {
     }
 
     /// Hangs the panel, `size` large, of the widget named `name` from where
-    /// the widget is on the bar, in place of any card open now. Where it
-    /// cannot hang, or the widget has no panel, the card open now stays.
+    /// the widget is on the bar, or from the edge `panel.opens` names, in
+    /// place of any card open now. Where it cannot hang, or the widget has
+    /// no panel, the card open now stays.
     pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
         if self.without_panel(at.output, at.surface, name) || self.wait_for_bar(name, size, at) {
             return;
@@ -657,6 +658,10 @@ impl Shell {
             Some(launcher::Placement::Center) => self.hang_center(at, size),
             // From the bar where the right edge is too short for it.
             _ if name == power::NAME => (self.hang_right(at, size))
+                .or_else(|| self.hang(at.output, at.surface, at.middle, size)),
+            // At its widget where it can't dock to the edge the settings
+            // name, rather than free of every edge.
+            _ if opens_by_setting(name) => (self.hang_edge(at, size))
                 .or_else(|| self.hang(at.output, at.surface, at.middle, size)),
             _ => self.hang(at.output, at.surface, at.middle, size),
         };
@@ -733,6 +738,92 @@ impl Shell {
         let m = self.monitors.get(&at.output)?;
         let (anim, border) = (m.animation(), m.config.border);
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
+        card.step(0.0);
+        Some(card)
+    }
+
+    /// The edge a widget's panel opens at from a bar whose cards hang on
+    /// its `bar` side, on monitor `output`, by the side a card hangs on it,
+    /// and where along it, as `panel.opens` and `panel.along` have it. None
+    /// where it opens at its widget, as on the side the bar lies along,
+    /// which is the bar's.
+    fn opens_at(&self, output: OutputId, bar: Side) -> Option<(Side, Along)> {
+        let panel = self.monitors.get(&output)?.config.panel;
+        let (side, along) = match panel.opens {
+            Opens::Widget => return None,
+            Opens::Auto => match bar {
+                Side::Below | Side::Above => return None,
+                Side::Right => (Side::Below, Along::End),
+                Side::Left => (Side::Below, Along::Start),
+            },
+            Opens::Top => (Side::Below, panel.along),
+            Opens::Right => (Side::Left, panel.along),
+            Opens::Bottom => (Side::Above, panel.along),
+            Opens::Left => (Side::Right, panel.along),
+        };
+        (side != bar).then_some((side, along))
+    }
+
+    /// As [`Shell::place`], with the edge `panel.opens` has a widget's panel
+    /// open at first, for a card that grows out of it rather than out of
+    /// the bar, and where along it the card's middle hangs: at the edge's
+    /// start or end in the corner, against the edge across, as a card let go
+    /// there settles, and short of the corner where no edge meets it. None
+    /// where panels open at their widget, and where the card is too long
+    /// for the edge.
+    fn place_edge(
+        &self,
+        output: OutputId,
+        surface: SurfaceId,
+        size: (f32, f32),
+    ) -> Option<(Place, f32)> {
+        let mut place = self.place(output, surface, size)?;
+        let (side, along) = self.opens_at(output, place.docks[0].edge.side)?;
+        let i = place.docks.iter().position(|d| d.edge.side == side)?;
+        place.docks.swap(0, i);
+        let dock = place.docks[0];
+        let border = self.monitors.get(&output)?.config.border;
+        let half = liquid::along_across(side, size).0 / 2.0 + border;
+        let flush = liquid::flush_at(&dock.corners, half);
+        let home = match along {
+            Along::Start => flush[0].unwrap_or(dock.range.0),
+            Along::Middle => (dock.range.0 + dock.range.1) / 2.0,
+            Along::End => flush[1].unwrap_or(dock.range.1),
+        };
+        Some((place, home))
+    }
+
+    /// As [`Shell::place`] for a card that shows `content`, with the edge it
+    /// opens from first: the one [`Shell::place_edge`] finds for a widget's
+    /// panel, where it finds one, or else the bar's.
+    pub(super) fn place_for(
+        &self,
+        content: Content,
+        output: OutputId,
+        surface: SurfaceId,
+        size: (f32, f32),
+    ) -> Option<Place> {
+        let at_edge = matches!(content, Content::Widget(name) if opens_by_setting(name));
+        (at_edge
+            .then(|| self.place_edge(output, surface, size))
+            .flatten())
+        .map(|(place, _)| place)
+        .or_else(|| self.place(output, surface, size))
+    }
+
+    /// A card `size` large out of the edge [`Shell::place_edge`] finds, where
+    /// it has it hang. The bar's surface holds its grab, as any card's.
+    fn hang_edge(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let (place, home) = self.place_edge(at.output, at.surface, size)?;
+        let bar = place.docks.iter().find(|d| d.edge.bar.is_some()).copied();
+        let m = self.monitors.get(&at.output)?;
+        let (anim, border) = (m.animation(), m.config.border);
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
+        // Pulled onto a bar shorter than it, it becomes the bar's island as
+        // a card opened there, with the bar's row above what it holds.
+        if let Some(s) = bar.filter(|d| d.island).and_then(|d| d.edge.bar) {
+            card.keep_row(s.behind());
+        }
         card.step(0.0);
         Some(card)
     }
@@ -878,7 +969,7 @@ impl Shell {
             true if self.content == Content::Widget(power::NAME) => {
                 self.place_right(output, surface, size)
             }
-            true => self.place(output, surface, size),
+            true => self.place_for(self.content, output, surface, size),
             false => None,
         };
         let Some(p) = &mut self.popup else {
@@ -1034,6 +1125,13 @@ impl Shell {
             }
         }
     }
+}
+
+/// Whether the panel of the widget named `name` opens where `panel.opens`
+/// says. The launcher has a position of its own, the power menu comes out of
+/// the right edge, and a tray icon's menu belongs to the icon it opens under.
+fn opens_by_setting(name: &str) -> bool {
+    ![launcher::NAME, power::NAME, crate::widgets::tray::NAME].contains(&name)
 }
 
 /// The command line's rows of the messages that can't do what they say

@@ -53,7 +53,8 @@ impl Shell {
     /// Whether the pointer at `at` on `on` is on the active card or on the
     /// bar it hangs from. The power menu's home is its card alone: it opens
     /// from a key too, and the pointer resting on its widget on the bar is
-    /// not at the menu.
+    /// not at the menu. So is that of a panel that opened from another edge
+    /// than the bar's, which the pointer crosses the monitor to reach.
     ///
     /// The bar counts on the popup too, where no card is. As the grab
     /// starts, Hyprland gives the pointer to the grab's surface, the whole
@@ -66,7 +67,10 @@ impl Shell {
             return false;
         };
         let (output, surface) = p.spec.parent;
-        let bar = self.content != Content::Widget(power::NAME);
+        let from_bar = (self.monitor(output))
+            .and_then(|m| m.panel(surface))
+            .is_some_and(|panel| panel.side() == p.home().side);
+        let bar = self.content != Content::Widget(power::NAME) && from_bar;
         match on {
             engine::On::Surface(o, s) => bar && (o, s) == (output, surface),
             engine::On::Popup(o) if o == output => {
