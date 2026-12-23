@@ -1686,8 +1686,16 @@ fn draw_joined(
             scene.set_window(before);
         }
     }
+    // A pixel deeper into the other's edge than its shadow and its line are
+    // cut, as far as its box runs straight there (`into_edge`). The cut is
+    // antialiased, and falls inside a physical pixel wherever the column's
+    // surface, on whole logical pixels with a band that rounds by itself,
+    // lies off the frame's grid, as at a scale of 1.25: cut where they are,
+    // the fill would cover a part of that pixel alone, and its shadow, its
+    // line or what lies under the surface would show as a line along the
+    // frame.
     for ((badge, edge), other) in joined.iter().zip(others) {
-        let before = within(scene, other, other.overlap);
+        let before = within(scene, other, other.overlap + 1.0);
         scene.push(badge.liquid(edge, line, -edge.overlap, fill));
         scene.set_window(before);
     }
