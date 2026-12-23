@@ -9,7 +9,8 @@ use jiff::Zoned;
 use tracing::debug;
 
 use super::{Content, Extra, HANDING_BACK, Piece, Shell};
-use crate::config::Rule;
+use crate::config::{NotificationsFrom, Rule};
+use crate::frame;
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::ipc::{Action, Message, NotificationAction};
@@ -55,8 +56,9 @@ impl Shell {
             .or(focused)
     }
 
-    /// Where the column hangs on monitor `output`: from the bar that holds
-    /// the bell, or else from the monitor's first bar, where
+    /// Where the column hangs on monitor `output`: from the edge
+    /// `notifications.edge` names, which for the bar's is the bar that
+    /// holds the bell, or else the monitor's first bar, where
     /// `notifications.from` says along it, or out of the way of the open
     /// cards that cover that place.
     pub(super) fn column_hang(&self, output: OutputId) -> Option<Hang> {
@@ -86,13 +88,56 @@ impl Shell {
     /// Where the column is to hang on monitor `output`, before its lift
     /// eases it there.
     fn column_place(&self, output: OutputId) -> Option<Hang> {
-        let hang = self.bar_hang(output)?;
+        let hang = self.clear_hang(output)?;
         let below = self.column.as_ref().and_then(|c| c.below);
         Some(below.map_or(hang, |by| hang.below(by)))
     }
 
     /// Where the column would hang on monitor `output` with nothing in its
-    /// way, as the bar is out or hidden now.
+    /// way: from the edge `notifications.edge` names, or from the bar.
+    fn clear_hang(&self, output: OutputId) -> Option<Hang> {
+        (self.edge_hang(output)).or_else(|| self.bar_hang(output))
+    }
+
+    /// Where the column would hang on monitor `output` off the bar, from
+    /// the side of the monitor `notifications.edge` names: from the
+    /// frame's inside edge there, or the monitor's own without a frame, as
+    /// [`frame::edges`] finds them for the cards. At that edge's start or
+    /// end, along the top or the bottom, it lies in the corner, against the
+    /// edge across, which may be the bar's. None for the bar's edge, and
+    /// for the side the bar lies along, which is the bar's too.
+    fn edge_hang(&self, output: OutputId) -> Option<Hang> {
+        let c = self.column.as_ref().filter(|c| c.output == output)?;
+        let m = self.monitors.get(&output)?;
+        let settings = &m.config.notifications;
+        let side = column::side(settings.edge)?;
+        let (look, rest) = (c.look(), c.rest());
+        let bar = (self.column_bar(output))
+            .and_then(|surface| self.place(output, surface, (look.width(), rest.max(1.0))))
+            .map(|place| place.docks[0].edge);
+        if bar.is_some_and(|bar| bar.side == side) {
+            return None;
+        }
+        let screen = &m.screen;
+        let mut edges = frame::edges(
+            m.size(),
+            screen.frame.as_ref(),
+            screen.corners.radius,
+            &screen.panels,
+        );
+        let edge = edges.iter().copied().find(|e| e.side == side)?;
+        edges.extend(bar);
+        let corner = match settings.from {
+            NotificationsFrom::Start => edge.across_end(0, &edges),
+            NotificationsFrom::End => edge.across_end(1, &edges),
+            NotificationsFrom::Bell | NotificationsFrom::Middle => None,
+        };
+        let middle = column::along(settings.from, None, edge.straight);
+        Some(Hang::round(edge, middle, look, rest).fixed(corner, look))
+    }
+
+    /// Where the column would hang on monitor `output` from its bar with
+    /// nothing in its way, as the bar is out or hidden now.
     fn bar_hang(&self, output: OutputId) -> Option<Hang> {
         let c = self.column.as_ref().filter(|c| c.output == output)?;
         let m = self.monitors.get(&output)?;
@@ -181,7 +226,7 @@ impl Shell {
     /// cover its place on monitor `output`, as [`Hang::below`] takes it.
     fn column_below(&self, output: OutputId) -> Option<f32> {
         let c = self.column.as_ref().filter(|c| c.output == output)?;
-        let hang = self.bar_hang(output)?;
+        let hang = self.clear_hang(output)?;
         let cards: Vec<_> = (self.every())
             .filter(|p| p.spec.parent.0 == output)
             .filter(|p| !p.closing() && !p.is_passive())
@@ -457,7 +502,8 @@ impl Shell {
         if let Some(place) = place {
             c.lift_to(&place);
         }
-        let hidden = !self.bar_out(out);
+        // Off the bar, it hangs as it does whether the bar is out or not.
+        let hidden = !self.bar_out(out) && !place.is_some_and(|h| h.fixed);
         let Some(c) = self.column.as_mut() else {
             return;
         };
@@ -484,10 +530,11 @@ impl Shell {
             return;
         };
         self.fonts.choose(&m.config.font);
-        // The colour of the bar it hangs from: the frame's, where the bar
-        // is a part of the frame.
+        // The colour of what it hangs from: the frame's, where the bar is a
+        // part of the frame, or where it hangs from the frame itself.
         let bar = (m.screen.panels.first()).and_then(|p| p.frame.filter(|_| p.merges()));
-        let fill = bar.map_or(self.theme.surface, |f| self.theme.or_surface(f.color));
+        let frame = if hang.fixed { m.screen.frame } else { bar };
+        let fill = frame.map_or(self.theme.surface, |f| self.theme.or_surface(f.color));
         let now = Zoned::now();
         let mut pen = Pen {
             fonts: &mut self.fonts,

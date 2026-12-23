@@ -20,7 +20,8 @@ use super::server::{Notification, Picture, Timeout, Urgency};
 use super::time_left::{self, Bottom, Card, Corner, Fill};
 use super::{TRACK, draw_icon, initial};
 use crate::config::{
-    Animation, Config, Motion, NotificationsFrom, NotificationsTimeLeft, Paint, Shadow,
+    Animation, Config, Motion, NotificationsEdge, NotificationsFrom, NotificationsTimeLeft, Paint,
+    Shadow,
 };
 use crate::fonts::{self, Family, Fonts};
 use crate::hang::Edges;
@@ -759,10 +760,23 @@ pub(crate) fn along(from: NotificationsFrom, bell: Option<f32>, (lo, hi): (f32, 
     }
 }
 
+/// The side of the edge on which the column hangs from the side of the
+/// monitor `edge` names, and none for the bar's.
+pub(crate) fn side(edge: NotificationsEdge) -> Option<Side> {
+    match edge {
+        NotificationsEdge::Bar => None,
+        NotificationsEdge::Top => Some(Side::Below),
+        NotificationsEdge::Right => Some(Side::Left),
+        NotificationsEdge::Bottom => Some(Side::Above),
+        NotificationsEdge::Left => Some(Side::Right),
+    }
+}
+
 /// Where the column hangs: from the bar's inner edge, starting `start`
 /// along it. From a bar along the top or the bottom, its sections stack
 /// away from the bar, the newest nearest it; from one down a side, they
-/// stack down the monitor beside it.
+/// stack down the monitor beside it. From the frame's inside edge or the
+/// monitor's own, it hangs as from a bar on that side.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Hang {
     pub edge: Edge,
@@ -775,6 +789,14 @@ pub(crate) struct Hang {
     /// place of, and at the monitor's edge once the bar has hidden
     /// ([`Hang::placed`]).
     pub top: f32,
+    /// From an edge that isn't the bar's, the frame's inside edge or the
+    /// monitor's own, which never moves: it is no bar's island there, and
+    /// neither lifts nor slides as a bar hides.
+    pub fixed: bool,
+    /// The edge across the end of its own that it lies against, in the
+    /// corner between the two, which it fills: it curves out into each
+    /// where it leaves it, and only its corner toward the windows is round.
+    pub corner: Option<Edge>,
 }
 
 impl Hang {
@@ -804,7 +826,43 @@ impl Hang {
             start,
             free: false,
             top: 0.0,
+            fixed: false,
+            corner: None,
         }
+    }
+
+    /// As it hangs from an edge that isn't the bar's, and in the corner
+    /// between it and `corner`, the edge across one of its ends, where it
+    /// is given one: against that edge, rather than as far from the end as
+    /// its concave corner would need. Down a side, it keeps out of the
+    /// corner's curve, as it does beside a bar there.
+    pub(crate) fn fixed(self, corner: Option<Edge>, look: &Look) -> Hang {
+        let hang = Hang {
+            fixed: true,
+            ..self
+        };
+        let Some(c) = corner.filter(|_| self.flat()) else {
+            return hang;
+        };
+        let (lo, hi) = self.edge.straight;
+        let start = if c.edge > (lo + hi) / 2.0 {
+            c.edge - look.width()
+        } else {
+            c.edge
+        };
+        Hang {
+            start,
+            corner: Some(c),
+            ..hang
+        }
+    }
+
+    /// The end of its edge at which it lies in the corner, 0 for its start,
+    /// and the edge across it there.
+    fn corner_end(&self) -> Option<(usize, Edge)> {
+        let c = self.corner?;
+        let (lo, hi) = self.edge.straight;
+        Some((usize::from(c.edge > (lo + hi) / 2.0), c))
     }
 
     /// As it hangs with the bar out, or `hidden`: as the bar's island, its
@@ -827,7 +885,7 @@ impl Hang {
     /// Whether its stack may start elsewhere than at the edge: out of a bar
     /// along the top or the bottom. Down a side, it runs along the bar.
     fn lifts(&self) -> bool {
-        !self.free && self.flat()
+        !self.free && !self.fixed && self.flat()
     }
 
     /// Across, how far the edge lies from the monitor's edge behind it.
@@ -867,6 +925,7 @@ impl Hang {
                 edge,
                 free: true,
                 top: 0.0,
+                corner: None,
                 ..self
             }
         } else {
@@ -983,11 +1042,70 @@ impl Hang {
         }
     }
 
+    /// In a corner, its box `deep` down its stack as a badge on each of the
+    /// two edges it lies against, its own first, with the corners `e` of
+    /// the whole shape ([`Edges::outside`]): one box, which reaches into
+    /// both edges, so that the two badges together are the column melted
+    /// into both, curving out into its own edge at its side and into the
+    /// edge across at its far side. Each edge runs on straight past the
+    /// corner, where a frame's turns in a curve the box takes the place of.
+    fn joined(&self, look: &Look, deep: f32, e: &Edges) -> Option<[(Badge, Edge); 2]> {
+        let (end, c) = self.corner_end()?;
+        let (s, w, b) = (self.start, look.width(), e.border);
+        let own = self.edge;
+        let radius = e.radii[0];
+        let out = badge::out(deep, b);
+        // Into the edge across as deep as that one's line, which may be
+        // wider than its own.
+        let (into, into_c) = (into_edge(radius, b), into_edge(radius, b.max(c.overlap)));
+        let past = own.screen.0 + own.screen.1;
+        let (along, straight) = if end == 0 {
+            (
+                (c.edge - into_c, s + w + b),
+                (c.edge - past, own.straight.1),
+            )
+        } else {
+            ((s - b, c.edge + into_c), (own.straight.0, c.edge + past))
+        };
+        let blend = e.inverse_radius.min(out);
+        let [p0, p1] = own.rect((along.0, -into), (along.1, out));
+        let (u, v) = (c.local((p0.x, p0.y)), c.local((p1.x, p1.y)));
+        let c_straight = if own.edge < (c.straight.0 + c.straight.1) / 2.0 {
+            (own.edge - past, c.straight.1)
+        } else {
+            (c.straight.0, own.edge + past)
+        };
+        Some([
+            (
+                Badge {
+                    along,
+                    across: (-into, out),
+                    radius,
+                    blend,
+                },
+                Edge { straight, ..own },
+            ),
+            (
+                Badge {
+                    along: (u.0.min(v.0), u.0.max(v.0)),
+                    across: (u.1.min(v.1), u.1.max(v.1)),
+                    radius,
+                    blend,
+                },
+                Edge {
+                    straight: c_straight,
+                    ..c
+                },
+            ),
+        ])
+    }
+
     /// The card round `fill`, with the corners `e` of the whole shape
     /// ([`Edges::outside`]), where its lower edge on the monitor is its
     /// own: along a bar on the top, its far side; down a side bar, its end,
-    /// which curves out into the bar; free of the bar, wherever that is.
-    /// Along a bar on the bottom, the bar lies under its lower edge.
+    /// which curves out into the bar, as its far side does into the edge
+    /// across a corner it lies in; free of the bar, wherever that is. Along
+    /// a bar on the bottom, the bar lies under its lower edge.
     fn card(&self, fill: Fill, e: Edges) -> Option<Card> {
         if !self.owns_lower_edge() {
             return None;
@@ -996,9 +1114,10 @@ impl Hang {
         let radii = fill.radii();
         let [left, right] = [Corner::Round(radii[3]), Corner::Round(radii[2])];
         let into = Corner::Into(e.inverse_radius + e.border);
-        let corners = match (side, self.free) {
-            (Side::Right, false) => [into, right],
-            (Side::Left, false) => [left, into],
+        let corners = match (side, self.corner_end()) {
+            _ if self.free => [left, right],
+            (Side::Right, _) | (_, Some((0, _))) => [into, right],
+            (Side::Left, _) | (_, Some(_)) => [left, into],
             _ => [left, right],
         };
         Some(Card { fill, corners })
@@ -1034,10 +1153,17 @@ impl Hang {
                 Side::Above => [own, false],
                 _ => [false, own],
             };
-            let inv = out(inv, own);
+            let beside = out(inv, own);
+            // In a corner, it reaches over the line of the edge across it,
+            // and its far side curves out into that edge.
+            let (lo, hi, far) = match self.corner_end() {
+                Some((0, c)) => (c.edge - c.overlap.max(b), s + w + beside, inv),
+                Some((_, c)) => (s - beside, c.edge + c.overlap.max(b), inv),
+                None => (s - beside, s + w + beside, b),
+            };
             self.edge.rect(
-                (s - inv, t - out(near, near_side)),
-                (s + w + inv, t + rest + out(b, far_side)),
+                (lo, t - out(near, near_side)),
+                (hi, t + rest + out(far, far_side)),
             )
         } else {
             self.edge.rect(
@@ -1061,7 +1187,9 @@ impl Hang {
                     Point::new(p1.x.max(q1.x), p1.y.max(q1.y)),
                 ]
             }
-            None => rect,
+            // From the monitor's own edge, or in its corner, its line and
+            // its box reach past the monitor, where no surface can.
+            None => self.edge.clip(rect),
         };
         landing::covering(rect, look.zoom)
     }
@@ -1103,8 +1231,13 @@ impl Hang {
                 ..*e
             },
             start: self.start - along,
-            free: self.free,
-            top: self.top,
+            corner: self.corner.map(|c| Edge {
+                edge: c.edge - along,
+                straight: (c.straight.0 - across, c.straight.1 - across),
+                screen: size,
+                ..c
+            }),
+            ..*self
         }
     }
 }
@@ -1332,6 +1465,8 @@ pub(crate) fn draw_hung(
         },
         None => hang.edge,
     };
+    let joined = hang.joined(look, deep, &e);
+    let edge = joined.map_or(edge, |[(_, own), _]| own);
     let card = if hang.free {
         // Touching no edge, it has its line all round, as a pinned panel has.
         let rect = hang.stack(look, 0.0, deep);
@@ -1346,26 +1481,28 @@ pub(crate) fn draw_hung(
             radii: fitted.radii,
         }
     } else {
-        let badge = match island {
+        let badge = match (island, joined) {
             // Hung from all of the bar, it has no concave corners into it.
             // The bar's body is its top as far as the bar's edge.
-            Some((ends, _)) => Badge {
+            (Some((ends, _)), _) => Badge {
                 blend: 0.0,
                 ..Badge::lined(&e, (ends.0 + e.border, ends.1 - e.border), 0.0, past)
             },
-            None if plain => Badge {
+            (None, _) if plain => Badge {
                 blend: 0.0,
                 ..Badge::lined(&e, (hang.start, hang.start + look.width()), 0.0, deep)
             },
-            None => hang.badge(look, deep, &e),
+            (None, Some([(own, _), _])) => own,
+            (None, None) => hang.badge(look, deep, &e),
         };
         let cover = -edge.overlap;
-        match island {
-            Some(bar) => draw_island(scene, look, &edge, bar, &badge, past, fill, outline),
+        match (island, joined) {
+            (Some(bar), _) => draw_island(scene, look, &edge, bar, &badge, past, fill, outline),
             // Before it has depth, its line alone would stand as a strip
             // along the edge.
-            None if plain && deep <= 0.0 => {}
-            None => {
+            (None, _) if plain && deep <= 0.0 => {}
+            (None, Some(joined)) => draw_joined(scene, look, &joined, e.border, fill, outline),
+            (None, None) => {
                 badge.shadow(scene, &edge, &look.shadow);
                 badge.draw(scene, &edge, e.border, cover, fill, outline);
             }
@@ -1514,6 +1651,45 @@ fn draw_island(
     scene.shapes.extend(shapes.fill);
     if shows {
         scene.push(badge.liquid(edge, b, -edge.overlap, fill));
+    }
+}
+
+/// The column in a corner, as [`Hang::joined`] has it on the two edges it
+/// lies against, as one shape with both. Every shadow goes under every line,
+/// and every line under every fill, as for the bar's island. Each badge is
+/// cut at the other's edge, as deep into it as that badge shows there: past
+/// it, its box and the concave corner at its hidden end would lie over what
+/// the edge belongs to.
+fn draw_joined(
+    scene: &mut Scene,
+    look: &Look,
+    joined: &[(Badge, Edge); 2],
+    line: f32,
+    fill: Rgba,
+    outline: Rgba,
+) {
+    let within = |scene: &mut Scene, other: &Edge, deep: f32| {
+        let far = other.screen.0 + other.screen.1;
+        clip(scene, other.rect((-far, -deep), (far, far)), [0.0; 4])
+    };
+    let others = [&joined[1].1, &joined[0].1];
+    // Its own badge's alone: the two hold the same box, whose shadow both
+    // would cast, one over the other.
+    let (badge, edge) = &joined[0];
+    let before = within(scene, others[0], 0.0);
+    badge.shadow(scene, edge, &look.shadow);
+    scene.set_window(before);
+    if line > 0.0 {
+        for ((badge, edge), other) in joined.iter().zip(others) {
+            let before = within(scene, other, line);
+            scene.push(badge.liquid(edge, 0.0, -line, outline));
+            scene.set_window(before);
+        }
+    }
+    for ((badge, edge), other) in joined.iter().zip(others) {
+        let before = within(scene, other, other.overlap);
+        scene.push(badge.liquid(edge, line, -edge.overlap, fill));
+        scene.set_window(before);
     }
 }
 

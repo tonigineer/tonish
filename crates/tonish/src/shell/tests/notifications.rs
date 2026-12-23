@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use engine::{Anchor, Layer};
+use engine::{Anchor, Layer, Side};
 use jiff::Zoned;
 use renderer::{Point, Rgba};
 
@@ -273,6 +273,244 @@ fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
         let fill = shell.theme.surface;
         let alone = fill_alone(&shown, rows, 2.0 * scale, fill);
         assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
+    }
+}
+
+// ── Off the bar ──────────────────────────────────────────────────────────────
+
+/// A bar down the left and a frame 8 wide, the notifications from the
+/// top's end: the Caelestia profile's place. Without the line of its time,
+/// so that the column is its fill alone along its edges.
+const TOP_RIGHT: &str = r#"return { bar = { orientation = Orientation.Vertical },
+    frame = { width = 8 },
+    notifications = { edge = Edge.Top, from = From.End, time_left = { show = false } } }"#;
+
+/// In the `notifications` table, no line of a notification's time.
+const NO_TIME: &str = "time_left = { show = false }";
+
+/// The column on DP-1 at rest as its surface shows it: its hang, its
+/// width and its depth, and the colour at a point on the monitor, clear
+/// off its surface.
+fn hung(shell: &mut Shell) -> (column::Hang, f32, f32, impl Fn(f32, f32) -> [u8; 4] + use<>) {
+    play_column(shell, DP1, 1.5);
+    let hang = shell.column_hang(DP1).unwrap();
+    let (w, rest) = {
+        let c = column(shell);
+        (c.look().width(), c.rest())
+    };
+    let (scene, spec) = column_drawn(shell, DP1, Instant::now()).unwrap();
+    let size = (spec.size.0 as f32, spec.size.1 as f32);
+    let p = renderer::snapshot::Picture::paint(size, 1.0, &scene.shapes);
+    let at = move |x: f32, y: f32| {
+        let (x, y) = (x - spec.margin.3 as f32, y - spec.margin.0 as f32);
+        if (0.0..size.0).contains(&x) && (0.0..size.1).contains(&y) {
+            crate::testing::at(&p.px, p.w as usize, (x as usize, y as usize))
+        } else {
+            [0; 4]
+        }
+    };
+    (hang, w, rest, at)
+}
+
+/// With the bar down the left, where the bar's own end is the bottom
+/// left: against the frame's inside at the top and at the right, and
+/// nowhere near the monitor's middle.
+#[test]
+fn from_the_top_s_end_a_notification_hangs_at_the_top_right() {
+    let mut shell = serving(TOP_RIGHT);
+    sent(&mut shell, note("Hi"));
+    let (hang, w, rest, at) = hung(&mut shell);
+    assert_eq!((hang.edge.side, hang.edge.edge), (Side::Below, 8.0));
+    assert_eq!(hang.start + w, 1912.0, "{hang:?}");
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    assert_eq!(s.anchor, Anchor::TOP | Anchor::LEFT);
+    assert!(
+        s.margin.0 <= 8 && s.margin.3 + s.size.0 as i32 >= 1912,
+        "{s:?}"
+    );
+    let fill = shell.theme.surface;
+    assert!(is(at(1912.0 - w / 2.0, 9.5), fill));
+    assert_eq!(at(960.0, 8.0 + rest / 2.0), [0; 4]);
+}
+
+/// The edge across its end may be the bar's: from the top's start, beside a
+/// bar down the left, it lies in the corner against the bar's edge.
+#[test]
+fn at_the_top_s_start_the_column_lies_against_a_bar_down_the_left() {
+    let mut shell = serving(&TOP_RIGHT.replace("From.End", "From.Start"));
+    sent(&mut shell, note("Hi"));
+    let (hang, _, rest, at) = hung(&mut shell);
+    let bar = hang.corner.expect("in the corner");
+    assert_eq!(bar.side, Side::Right);
+    assert!((30.0..60.0).contains(&bar.edge), "the bar's edge: {bar:?}");
+    assert_eq!(hang.start, bar.edge);
+    let fill = shell.theme.surface;
+    for y in [8.5, 8.0 + rest - 0.5] {
+        let px = at(bar.edge + 0.5, y);
+        assert!(is(px, fill), "{y}: {px:?}");
+    }
+}
+
+/// From the frame's inside edge on the side the setting names, its line
+/// included, in the middle of it, in the frame's colour; the bell on the
+/// bar counts as the middle there.
+#[test]
+fn off_the_bar_the_column_hangs_from_the_frame_s_inside_edge() {
+    let framed = |edge: &str| {
+        let source = bell_and(&format!("edge = Edge.{edge}, {NO_TIME}")).replacen(
+            "return {",
+            r##"return { border = 2, frame = { width = 8, color = "#ff00ff" },"##,
+            1,
+        );
+        let mut shell = serving(&source);
+        sent(&mut shell, note("Hi"));
+        shell
+    };
+    let magenta = Rgba::from_hex(0xff00ff, 1.0);
+    let cases = [
+        ("Right", Side::Left, 1910.0, 540.0),
+        ("Bottom", Side::Above, 1070.0, 960.0),
+        ("Left", Side::Right, 10.0, 540.0),
+    ];
+    for (edge, side, across, middle) in cases {
+        let mut shell = framed(edge);
+        let (hang, w, rest, at) = hung(&mut shell);
+        assert!(hang.fixed && !hang.free, "{edge}: {hang:?}");
+        assert_eq!((hang.edge.side, hang.edge.edge), (side, across), "{edge}");
+        // Along the top or the bottom, its width is centred; down a side,
+        // its first head is.
+        let (lo, hi) = match side {
+            Side::Above | Side::Below => (hang.start, hang.start + w),
+            _ => (hang.start, hang.start + rest),
+        };
+        assert!(lo < middle && middle < hi, "{edge}: {lo} to {hi}");
+        // In its padding, three from its side and three from the edge.
+        let p = hang.edge.at(hang.start + 3.0, 3.0);
+        assert!(is(at(p.x, p.y), magenta), "{edge}: {:?}", at(p.x, p.y));
+    }
+}
+
+/// Beside it, where it leaves the edge, its fill curves out into the
+/// frame, as a card docked there does, rather than meet it square.
+#[test]
+fn its_joints_to_the_frame_curve_with_the_inverse_radius() {
+    let joint = |inverse: f32| {
+        let source = format!(
+            "return {{ frame = {{ width = 8 }}, hover = {{ inverse_radius = {inverse} }},
+            notifications = {{ edge = Edge.Bottom, from = From.Middle, {NO_TIME} }} }}"
+        );
+        let mut shell = serving(&source);
+        sent(&mut shell, note("Hi"));
+        let (hang, w, _, at) = hung(&mut shell);
+        let fill = shell.theme.surface;
+        let px = |along: f32, across: f32| {
+            let p = hang.edge.at(along, across);
+            is(at(p.x, p.y), fill)
+        };
+        let (s, e) = (hang.start, hang.start + w);
+        (
+            [px(s - 3.5, 2.5), px(e + 3.5, 2.5)],
+            [px(s - 12.5, 12.5), px(e + 12.5, 12.5)],
+        )
+    };
+    assert_eq!(joint(16.0), ([true; 2], [false; 2]));
+    assert_eq!(joint(0.0), ([false; 2], [false; 2]));
+}
+
+/// It takes the place of the frame's curve in the corner: its fill along
+/// both edges all the way, curving out into the top edge at its left and
+/// into the right edge under it, and only its corner toward the windows
+/// round.
+#[test]
+fn at_an_edge_s_end_the_column_fills_the_corner_and_touches_both_edges() {
+    let source = TOP_RIGHT.replace(
+        "width = 8 }",
+        "width = 8, inverse_radius = 16 }, hover = { inverse_radius = 16 }",
+    );
+    let mut shell = serving(&source);
+    sent(&mut shell, note("Hi"));
+    let (hang, w, rest, at) = hung(&mut shell);
+    let across = hang.corner.expect("in the corner");
+    assert_eq!((across.side, across.edge), (Side::Left, 1912.0));
+    let (left, far) = (1912.0 - w, 8.0 + rest);
+    assert_eq!(hang.start, left);
+    let fill = shell.theme.surface;
+    let filled = |x: f32, y: f32| is(at(x, y), fill);
+    let mut x = left + 0.5;
+    while x < 1912.0 {
+        assert!(filled(x, 8.5), "along the top at {x}: {:?}", at(x, 8.5));
+        x += 1.0;
+    }
+    let mut y = 8.5;
+    while y < far {
+        assert!(
+            filled(1911.5, y),
+            "down the right at {y}: {:?}",
+            at(1911.5, y)
+        );
+        y += 1.0;
+    }
+    assert!(filled(left - 3.5, 10.5), "into the top edge");
+    assert!(!filled(left - 12.5, 20.5));
+    assert!(filled(1909.5, far + 3.5), "into the right edge");
+    assert!(!filled(1899.5, far + 12.5));
+    assert!(!filled(left + 0.5, far - 0.5), "round toward the windows");
+    assert!(filled(left + 12.5, far - 12.5));
+}
+
+/// From the monitor's own edge, and in its corner at the edge's end, on
+/// a surface that stays on the monitor.
+#[test]
+fn without_a_frame_it_hangs_from_the_monitor_s_edge() {
+    let unframed = |from: &str| {
+        let source = format!(
+            "return {{ bar = {{ orientation = Orientation.Vertical }},
+            notifications = {{ edge = Edge.Top, from = From.{from}, {NO_TIME} }} }}"
+        );
+        let mut shell = serving(&source);
+        sent(&mut shell, note("Hi"));
+        shell
+    };
+    let mut shell = unframed("Middle");
+    let (hang, w, _, at) = hung(&mut shell);
+    assert_eq!((hang.edge.side, hang.edge.edge), (Side::Below, 0.0));
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    assert_eq!(s.margin.0, 0);
+    let fill = shell.theme.surface;
+    assert!(is(at(hang.start + w / 2.0, 1.5), fill));
+
+    let mut shell = unframed("End");
+    let (hang, w, rest, at) = hung(&mut shell);
+    assert_eq!(hang.corner.map(|c| c.edge), Some(1920.0));
+    assert_eq!(hang.start + w, 1920.0);
+    let s = spec(&mut shell, DP1, "notifications").unwrap();
+    assert_eq!((s.margin.0, s.margin.3 + s.size.0 as i32), (0, 1920));
+    for y in [0.5, rest - 0.5] {
+        assert!(is(at(1919.5, y), fill), "{y}: {:?}", at(1919.5, y));
+    }
+}
+
+/// On the side the bar lies along, the column comes out of the bar as with
+/// `Edge.Bar`, under the bell, and across from it, it doesn't.
+#[test]
+fn the_bar_s_own_edge_is_the_bar() {
+    let side = "bar = { orientation = Orientation.Vertical },";
+    for (bar, own, other) in [("", "Top", "Bottom"), (side, "Left", "Right")] {
+        let hang = |edge: &str| {
+            let source = bell_and(&format!("edge = Edge.{edge}"));
+            let mut shell = serving(&source.replacen("return {", &format!("return {{ {bar}"), 1));
+            sent(&mut shell, note("Hi"));
+            play_column(&mut shell, DP1, 1.5);
+            shell.column_hang(DP1).unwrap()
+        };
+        let from_bar = hang("Bar");
+        assert!(!from_bar.fixed, "{from_bar:?}");
+        assert_eq!(hang(own), from_bar, "{own}");
+        let across = hang(other);
+        assert!(
+            across.fixed && across.edge.side != from_bar.edge.side,
+            "{other}"
+        );
     }
 }
 

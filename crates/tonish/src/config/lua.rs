@@ -193,6 +193,16 @@ pub(super) const PRESET: [(&str, &str); 3] = [
 pub(super) const ANIMATIONS: [(&str, &str); 3] =
     [("AsSet", "as-set"), ("Faster", "faster"), ("Off", "off")];
 
+/// The global `Edge`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NotificationsEdge`].
+pub(super) const EDGE: [(&str, &str); 5] = [
+    ("Bar", "bar"),
+    ("Top", "top"),
+    ("Right", "right"),
+    ("Bottom", "bottom"),
+    ("Left", "left"),
+];
+
 /// The global `From`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NotificationsFrom`].
 pub(super) const FROM: [(&str, &str); 4] = [
@@ -461,6 +471,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "NzxtMode", &NZXT_MODE)?;
     constants(&lua, "Preset", &PRESET)?;
     constants(&lua, "Animations", &ANIMATIONS)?;
+    constants(&lua, "Edge", &EDGE)?;
     constants(&lua, "From", &FROM)?;
     constants(&lua, "Rule", &RULE)?;
     constants(&lua, "TimeLeft", &TIME_LEFT)?;

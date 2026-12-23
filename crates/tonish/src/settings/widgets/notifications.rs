@@ -14,7 +14,7 @@ use super::super::areas::{
 use super::look::look_group;
 use crate::changes::Value;
 use crate::chooser::Choose;
-use crate::config::{self, Config, Drains, NotificationsFrom, Rule, TimeLeft};
+use crate::config::{self, Config, Drains, NotificationsEdge, NotificationsFrom, Rule, TimeLeft};
 use crate::widgets::notifications::sound::{self, Sound};
 use crate::widgets::notifications::{dnd, server};
 use crate::xdg;
@@ -25,6 +25,34 @@ const FROM: &[(&str, &str)] = &[
     ("Start", "start"),
     ("End", "end"),
 ];
+
+const EDGES: &[(&str, &str)] = &[
+    ("Bar", "bar"),
+    ("Top", "top"),
+    ("Right", "right"),
+    ("Bottom", "bottom"),
+    ("Left", "left"),
+];
+
+fn edge(v: &Value) -> NotificationsEdge {
+    match v.text() {
+        "top" => NotificationsEdge::Top,
+        "right" => NotificationsEdge::Right,
+        "bottom" => NotificationsEdge::Bottom,
+        "left" => NotificationsEdge::Left,
+        _ => NotificationsEdge::Bar,
+    }
+}
+
+fn edge_text(e: NotificationsEdge) -> &'static str {
+    match e {
+        NotificationsEdge::Bar => "bar",
+        NotificationsEdge::Top => "top",
+        NotificationsEdge::Right => "right",
+        NotificationsEdge::Bottom => "bottom",
+        NotificationsEdge::Left => "left",
+    }
+}
 
 fn from(v: &Value) -> NotificationsFrom {
     match v.text() {
@@ -222,8 +250,17 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 get: |c| Value::Number(c.notifications.history),
             },
             Row {
+                path: "notifications.edge",
+                about: "The bar's, or the frame's or the monitor's on that side.",
+                when: Some(|c| c.notifications.serve),
+                set: |c, v| c.notifications.edge = edge(v),
+                label: "Edge",
+                control: Control::Choice(EDGES),
+                get: |c| Value::Text(edge_text(c.notifications.edge).into()),
+            },
+            Row {
                 path: "notifications.from",
-                about: "Under the bell, or else from the middle of the bar.",
+                about: "Under the bell, or else from the middle of the edge.",
                 when: Some(|c| c.notifications.serve),
                 set: |c, v| c.notifications.from = from(v),
                 label: "Come Out From",

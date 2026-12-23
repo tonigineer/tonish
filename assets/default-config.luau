@@ -1044,9 +1044,16 @@ local settings: Settings = {
         -- Off, tonish leaves them to other programs.
         serve = true,
 
-        -- Where along the bar they come out: From.Bell, under the bell, or
-        -- from the bar's middle where no bar holds it; From.Middle;
-        -- From.Start; or From.End.
+        -- The edge of the monitor they come out of: Edge.Bar, the bar's; or
+        -- Edge.Top, Edge.Right, Edge.Bottom or Edge.Left, the frame's inside
+        -- edge on that side, or the monitor's own without a frame. On the
+        -- side the bar lies along, they come out of the bar.
+        edge = Edge.Bar,
+
+        -- Where along that edge they come out: From.Bell, under the bell, or
+        -- from the middle where the edge holds no bell; From.Middle;
+        -- From.Start; or From.End. At the start or the end of the top or the
+        -- bottom edge, they sit in the monitor's corner.
         from = From.Bell,
 
         -- How long a notification shows, from 1 to 30 seconds, where its

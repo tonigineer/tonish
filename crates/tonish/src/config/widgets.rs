@@ -1261,7 +1261,9 @@ pub struct NotificationsSettings {
     /// tonish serves the session's notifications, once no other program
     /// does.
     pub serve: bool,
-    /// Where along its bar the column comes out.
+    /// The edge of the monitor the column comes out of.
+    pub edge: NotificationsEdge,
+    /// Where along that edge the column comes out.
     pub from: NotificationsFrom,
     /// How long a notification shows when its app leaves that to tonish,
     /// in seconds.
@@ -1382,8 +1384,24 @@ pub struct QuietHours {
     pub to: jiff::civil::Time,
 }
 
-/// Where along its bar the notifications' column comes out: under the
-/// bell, or from the bar's middle, start or end. `From` in the settings,
+/// The edge of the monitor the notifications' column comes out of: the
+/// bar's, or the frame's inside edge along a side of the monitor, which is
+/// the monitor's own without a frame. A side the bar lies along is the
+/// bar's. `Edge` in the settings, a name that here is the edge a card
+/// hangs from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotificationsEdge {
+    #[default]
+    Bar,
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+/// Where along its edge the notifications' column comes out: under the
+/// bell, or from the edge's middle, start or end. `From` in the settings,
 /// a name that here would hide the `From` trait wherever the settings'
 /// types are all brought in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

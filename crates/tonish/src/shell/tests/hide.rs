@@ -842,6 +842,28 @@ fn the_column_hangs_from_the_bar_s_edge_while_the_bar_is_out() {
     assert_eq!(column.margin.0, BAR);
 }
 
+/// From the bottom edge, with the bar along the top: where it hangs with
+/// the bar out, with no strip that lets clicks through to a bar under it.
+#[test]
+fn off_the_bar_hiding_the_bar_leaves_the_column_where_it_is() {
+    let bottom = "notifications = { edge = Edge.Bottom }";
+    let mut out = noted(&bar_hiding("Never", bottom));
+    assert_eq!(bar_of(&mut out, DP1), (BAR, BAR));
+    let mut shell = noted(&bar_hiding("Maximised", bottom));
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0));
+    let start = Instant::now();
+    column_shows(&mut shell, start, 1.0);
+    column_shows(&mut out, start, 1.0);
+    let hang = shell.column_hang(DP1).unwrap();
+    assert!(hang.fixed, "{hang:?}");
+    assert_eq!(hang, out.column_hang(DP1).unwrap());
+    let column = spec(&mut shell, DP1, "notifications").unwrap();
+    assert_eq!(column, spec(&mut out, DP1, "notifications").unwrap());
+    assert_eq!(column.margin.0 + column.size.1 as i32, 1080);
+    assert_eq!(column.through, None);
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0), "the bar stays hidden");
+}
+
 /// What the column draws at each frame for `seconds` from `from`, or until
 /// it goes: how many shapes, and how many of them text.
 fn column_shows(shell: &mut Shell, from: Instant, seconds: f32) -> Vec<(usize, usize)> {

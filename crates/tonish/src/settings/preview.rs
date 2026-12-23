@@ -18,7 +18,7 @@ use super::demo::{self, BEZEL, BEZEL_ROUND};
 use super::draw::Card;
 use super::layout::{Placed, rect};
 use super::*;
-use crate::config::{Font, IndicatorPlace, Motion, NotificationsFrom};
+use crate::config::{Font, IndicatorPlace, Motion, NotificationsEdge, NotificationsFrom};
 use crate::fonts::Fonts;
 use crate::hang;
 use crate::icons::symbols::{Symbol, Symbols};
@@ -118,12 +118,13 @@ struct NoteReplay {
 }
 
 /// What the notification's preview draws from, a change of which plays it
-/// again: the column's look, the font its text is laid out in, and where
-/// along the bar it comes out.
+/// again: the column's look, the font its text is laid out in, and the
+/// edge and where along it it comes out.
 #[derive(Clone, Debug, PartialEq)]
 struct NoteKey {
     look: column::Look,
     font: Font,
+    edge: NotificationsEdge,
     from: NotificationsFrom,
 }
 
@@ -132,6 +133,7 @@ impl NoteKey {
         Self {
             look: column::Look::new(config, &config.animation),
             font: config.font.clone(),
+            edge: config.notifications.edge,
             from: config.notifications.from,
         }
     }
@@ -307,8 +309,10 @@ impl Settings {
 /// A stretch of the top of a monitor `screen` large: the bar along it, the
 /// bell on the bar, and `column` hanging from it as `config` says, at 1:1,
 /// so that its size, its text and its colours are the ones a notification
-/// comes out with, its time as at `clock`. Behind it, the wallpaper there,
-/// or the desk's colour, as the motions' pictures paint it without one.
+/// comes out with, its time as at `clock`. Off the bar, the stretch is of
+/// the side `notifications.edge` names instead, as [`draw_side_and_column`]
+/// draws it. Behind it, the wallpaper there, or the desk's colour, as the
+/// motions' pictures paint it without one.
 fn draw_bar_and_column(
     card: &mut Card,
     r @ [a, b]: [Point; 2],
@@ -323,6 +327,9 @@ fn draw_bar_and_column(
     let (scale, fade) = (card.pen.scale, card.fade);
     if !demo::wallpaper(card.scene, [p0, p1], part, scale, BEZEL_ROUND, fade) {
         card.fill(r, BEZEL_ROUND, demo::desk(&t).alpha(fade));
+    }
+    if let Some(side) = column::side(config.notifications.edge) {
+        return draw_side_and_column(card, [p0, p1], side, column, config, clock);
     }
     let thickness = config.bar.thickness;
     let line = config.border.max(0.0);
@@ -358,6 +365,93 @@ fn draw_bar_and_column(
     let hang = Hang::round(edge, along, column.look(), column.rest());
     let before = clip(card.scene, [p0, p1], [0.0; 4]);
     column::draw_hung(card.scene, card.pen, column, &hang, t.surface, clock);
+    card.scene.set_window(before);
+}
+
+/// `column` hanging off the bar, from the side of the picture `[p0, p1]` on
+/// the scene whose edge has it on its `side`, as `config` says: from the
+/// frame along that side where there is one, and else from the picture's
+/// own edge, as from the monitor's. At the start or the end of the top or
+/// the bottom, the side across it there is drawn too, and the column lies
+/// in the corner between the two, as the shell hangs it.
+fn draw_side_and_column(
+    card: &mut Card,
+    [p0, p1]: [Point; 2],
+    side: Side,
+    column: &Column,
+    config: &Config,
+    clock: Instant,
+) {
+    let t = card.pen.theme.clone();
+    let frame = config.frame.width.max(0.0);
+    let line = if frame > 0.0 {
+        config.border.max(0.0)
+    } else {
+        0.0
+    };
+    let on = |side: Side| {
+        let inset = frame + line;
+        let (edge, straight) = match side {
+            Side::Below => (p0.y + inset, (p0.x, p1.x)),
+            Side::Above => (p1.y - inset, (p0.x, p1.x)),
+            Side::Right => (p0.x + inset, (p0.y, p1.y)),
+            Side::Left => (p1.x - inset, (p0.y, p1.y)),
+        };
+        Edge {
+            side,
+            edge,
+            overlap: line.ceil(),
+            screen: (p1.x, p1.y),
+            straight,
+            bar: None,
+        }
+    };
+    let from = config.notifications.from;
+    let across = match (side, from) {
+        (Side::Left | Side::Right, _) => None,
+        (_, NotificationsFrom::Start) => Some(on(Side::Right)),
+        (_, NotificationsFrom::End) => Some(on(Side::Left)),
+        _ => None,
+    };
+    let edge = on(side);
+    if frame > 0.0 {
+        // Every line before every body, so that neither side's line runs
+        // across the other's body where the two meet.
+        let sides: Vec<_> = [Some(edge), across].into_iter().flatten().collect();
+        let outline = hang::line_color(config.border_color, &t).faded(card.fade);
+        for e in &sides {
+            let [q0, q1] = e.rect((e.straight.0, -line), (e.straight.1, 0.0));
+            card.scene.push(Rect {
+                p0: q0,
+                p1: q1,
+                color: outline,
+            });
+        }
+        let body = t.or_surface(config.frame.color).faded(card.fade);
+        for e in &sides {
+            let [q0, q1] = e.rect((e.straight.0, -line - frame), (e.straight.1, -line));
+            let mut radii = [0.0; 4];
+            for corner in hang::near(e.side) {
+                radii[corner] = BEZEL_ROUND;
+            }
+            card.scene.push(RoundedRect {
+                p0: q0,
+                p1: q1,
+                radii,
+                color: body,
+            });
+        }
+    }
+    let fill = if frame > 0.0 {
+        t.or_surface(config.frame.color)
+    } else {
+        t.surface
+    };
+    let (look, rest) = (column.look(), column.rest());
+    let along = column::along(from, None, edge.straight);
+    let hang = Hang::round(edge, along, look, rest).fixed(across, look);
+    let before = clip(card.scene, [p0, p1], [0.0; 4]);
+    column::draw_hung(card.scene, card.pen, column, &hang, fill, clock);
     card.scene.set_window(before);
 }
 

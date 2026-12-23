@@ -65,6 +65,7 @@ export type NzxtMode = "quiet" | "normal" | "full"
 -- "performance" as "full". NzxtMode takes its place.
 export type Preset = "power-saver" | "balanced" | "performance"
 export type Animations = "as-set" | "faster" | "off"
+export type Edge = "bar" | "top" | "right" | "bottom" | "left"
 export type From = "bell" | "middle" | "start" | "end"
 export type Rule = "show" | "quietly" | "never"
 export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
@@ -473,6 +474,7 @@ export type Settings = {
         capsule: boolean?,
         look: WidgetLook?,
         serve: boolean?,
+        edge: Edge?,
         from: From?,
         timeout: number?,
         shown: number?,
@@ -891,6 +893,14 @@ declare Animations: {
     AsSet: Animations,
     Faster: Animations,
     Off: Animations,
+}
+
+declare Edge: {
+    Bar: Edge,
+    Top: Edge,
+    Right: Edge,
+    Bottom: Edge,
+    Left: Edge,
 }
 
 declare From: {

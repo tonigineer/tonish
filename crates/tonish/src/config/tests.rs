@@ -281,6 +281,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             serve: true,
+            edge: NotificationsEdge::Bar,
             from: NotificationsFrom::Bell,
             timeout: 5.0,
             shown: 3.0,
@@ -958,6 +959,7 @@ fn the_shipped_file_sets_every_setting() {
     let showing = [
         "capsule",
         "dnd",
+        "edge",
         "from",
         "history",
         "lines",
@@ -1204,6 +1206,10 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in ANIMATIONS {
         assert!(TYPES.contains(&format!("{constant}: Animations")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in EDGE {
+        assert!(TYPES.contains(&format!("{constant}: Edge")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in FROM {
@@ -3018,6 +3024,26 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
         (n.timeout, n.shown, n.history, n.lines),
         (1.0, 2.0, 0.0, 4.0)
     );
+}
+
+#[test]
+fn every_edge_to_come_out_of_has_a_constant() {
+    let edges = [
+        NotificationsEdge::Bar,
+        NotificationsEdge::Top,
+        NotificationsEdge::Right,
+        NotificationsEdge::Bottom,
+        NotificationsEdge::Left,
+    ];
+    assert_eq!(EDGE.len(), edges.len());
+    for ((constant, value), edge) in EDGE.into_iter().zip(edges) {
+        let text = format!("return {{ notifications = {{ edge = Edge.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().notifications.edge, edge);
+        let text = format!("return {{ notifications = {{ edge = \"{value}\" }} }}");
+        assert_eq!(settings(&text).unwrap().notifications.edge, edge);
+    }
+    let text = r#"return { notifications = { edge = "corner" } }"#;
+    assert!(settings(text).is_err());
 }
 
 #[test]
