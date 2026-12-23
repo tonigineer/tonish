@@ -1138,6 +1138,7 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
         input: true,
         through,
         gpu: true,
+        logical: false,
     }
 }
 

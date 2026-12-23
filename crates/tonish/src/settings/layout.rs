@@ -571,6 +571,7 @@ impl Settings {
                     || super::widgets::gamemode::lacking(r.path, config)
                     || super::widgets::powermode::lacking(r.path, config)
                     || super::widgets::nzxt::lacking(r.path)
+                    || areas::window_look_left_out(r.path, config)
             })
             .map(|r| r.path)
             .collect();

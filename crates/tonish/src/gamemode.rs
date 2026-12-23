@@ -27,9 +27,9 @@
 //! It is kept in memory alone, so that tonish starts with it off, as
 //! Hyprland's gamemode does.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Mutex, MutexGuard};
 
 use tracing::{info, warn};
 
@@ -87,6 +87,10 @@ struct State {
     /// Hyprland's options the game mode has changed, with the values to
     /// put back.
     base: Values,
+    /// Hyprland's window looks as tonish's settings have them
+    /// ([`crate::windows`]), none where they set none: what the options
+    /// among them go back to as the game mode ends, rather than to `base`.
+    looks: Values,
     /// The options Hyprland refused the last time they were set.
     refused: Vec<String>,
     /// How many games GameMode runs, none before it was heard of or
@@ -105,6 +109,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     back: None,
     settings: None,
     base: Vec::new(),
+    looks: Vec::new(),
     refused: Vec::new(),
     games: None,
     names: Vec::new(),
@@ -483,7 +488,54 @@ fn released(cookie: u32) {
 // ── Hyprland ─────────────────────────────────────────────────────────────────
 
 /// Hyprland's options, as `name:inner` names them, each with a value.
-type Values = Vec<(&'static str, Value)>;
+pub(crate) type Values = Vec<(&'static str, Value)>;
+
+/// For [`crate::windows`] to hold while it reads and sets Hyprland's
+/// options, as the game mode holds it for its own: both set the gaps, the
+/// borders and the rounding.
+pub(crate) fn syncing() -> MutexGuard<'static, ()> {
+    lock(&SYNCING)
+}
+
+/// The options the game mode has off now, with its values.
+fn held(s: &State) -> Values {
+    match (s.on, &s.settings) {
+        (Some(_), Some(c)) => changes(&c.hyprland),
+        _ => Vec::new(),
+    }
+}
+
+/// What option `name` has beneath the game mode, where Hyprland has `now`:
+/// the value the game mode puts back, where `now` is the game mode's own,
+/// and `now` everywhere else.
+pub(crate) fn beneath(name: &str, now: Value) -> Value {
+    let s = lock(&STATE);
+    let own = held(&s).iter().any(|&(n, v)| n == name && v.same(now));
+    let kept = s.base.iter().find(|(n, _)| *n == name);
+    match kept {
+        Some(&(_, kept)) if own => kept,
+        _ => now,
+    }
+}
+
+/// The window looks are `looks` from here on, and `set` is what they set
+/// for it: their own, and Hyprland's for an option they let go of. Returns
+/// `set` without the options the game mode has off, which stay off, and go
+/// back to the looks' value as it ends, or to the one let go of here.
+pub(crate) fn rebase(set: Values, looks: &[(&'static str, Value)]) -> Values {
+    let mut s = lock(&STATE);
+    s.looks = looks.to_vec();
+    let held = held(&s);
+    let (off, free): (Values, Values) =
+        (set.into_iter()).partition(|&(name, _)| held.iter().any(|&(n, _)| n == name));
+    for (name, value) in off {
+        let let_go = !looks.iter().any(|&(n, _)| n == name);
+        if let_go && let Some(b) = s.base.iter_mut().find(|(n, _)| *n == name) {
+            b.1 = value;
+        }
+    }
+    free
+}
 
 /// What each of Hyprland's looks the game mode turns off sets. Not the
 /// windows' opacity, which a game mode would set to 1, as Hyprland's own
@@ -608,13 +660,9 @@ fn sync(again: bool, command: Option<bool>) {
 
 fn set_options(again: bool) {
     let _one = lock(&SYNCING);
-    let (wanted, base) = {
+    let (wanted, base, looks) = {
         let s = lock(&STATE);
-        let wanted = match (s.on, &s.settings) {
-            (Some(_), Some(c)) => changes(&c.hyprland),
-            _ => Vec::new(),
-        };
-        (wanted, s.base.clone())
+        (held(&s), s.base.clone(), s.looks.clone())
     };
     let names: Vec<&str> = wanted.iter().map(|&(n, _)| n).collect();
     let now = match hyprland::options(&names) {
@@ -624,7 +672,15 @@ fn set_options(again: bool) {
             return;
         }
     };
-    let (set, base) = plan(&wanted, base, &now);
+    let (mut set, base) = plan(&wanted, base, &now);
+    // An option put back that the window looks set goes back to their
+    // value, which may have changed while the game mode had it off.
+    for (name, value) in &mut set {
+        let put_back = !wanted.iter().any(|(n, _)| n == name);
+        if put_back && let Some(&(_, look)) = looks.iter().find(|(n, _)| n == name) {
+            *value = look;
+        }
+    }
     let refused = hyprland::configure(&set);
     for (option, reply) in &refused {
         warn!(option = %option, reply = %reply, "Hyprland refused an option");

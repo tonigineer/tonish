@@ -541,6 +541,7 @@ mod tests {
             input: true,
             through: None,
             gpu: true,
+            logical: false,
         }
     }
 

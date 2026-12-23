@@ -46,7 +46,7 @@ impl Shell {
             }
         };
         let size = config::scaled(out.size, config.scale);
-        let mut screen = Screen::new(&config, size, &mut self.fonts);
+        let mut screen = Screen::new(&config, size, super::own_scale(out), &mut self.fonts);
         screen.on_monitor(out.name.as_deref().unwrap_or_default());
         let monitor = Monitor {
             output: out.clone(),
@@ -380,7 +380,7 @@ impl Shell {
         for (id, config) in configs {
             if let Some(m) = self.monitors.get_mut(&id) {
                 m.config = config;
-                m.screen = Screen::new(&m.config, m.size(), &mut self.fonts);
+                m.screen = Screen::new(&m.config, m.size(), m.own_scale(), &mut self.fonts);
                 m.screen
                     .on_monitor(m.output.name.as_deref().unwrap_or_default());
                 self.tick = None;

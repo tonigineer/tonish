@@ -20,7 +20,10 @@ fn the_sidebar_holds_the_fourteen_areas_and_each_its_parts() {
         ("Appearance", vec!["Colours & Text", "Icons", "Controls"]),
         ("App Colours", vec!["App Colours"]),
         ("Bar", vec!["Bar"]),
-        ("Screens", vec!["Scale & Brightness", "Frame & Corners"]),
+        (
+            "Screens",
+            vec!["Scale & Brightness", "Frame & Corners", "Windows"],
+        ),
         (
             "Panels & Motion",
             vec!["Panels", "Hovers", "Motion", "Liquid"],
@@ -261,6 +264,8 @@ fn on_the_bar_starts_with_the_widget_s_part_of_the_bar_and_its_capsule() {
 /// and the next; and more room between two parts than between two groups.
 #[test]
 fn every_part_of_an_area_follows_the_one_before_under_its_heading() {
+    // Under Hyprland, outside which the part of its windows has no row.
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
     let config = Config::default();
     for size in [size(), FLOATING, NARROW] {
         for (a, area) in AREAS.iter().enumerate() {

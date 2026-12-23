@@ -68,6 +68,7 @@ impl Hud {
             input: false,
             through: None,
             gpu: true,
+            logical: false,
         }
     }
 

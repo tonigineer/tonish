@@ -448,6 +448,42 @@ local settings: Settings = {
         over_fullscreen = false,
     },
 
+    -- Hyprland's window looks, which tonish sets while apply is on, so that
+    -- each profile has its own: they change at once with the settings, and
+    -- are set again after Hyprland reads its own. With apply off, Hyprland's
+    -- config decides them, and takes them back from tonish. The game mode
+    -- still turns off the ones its hyprland table names while it is on.
+    -- Outside Hyprland it changes nothing. The sizes are in Hyprland's own
+    -- pixels, which scale above leaves as they are.
+    hyprland = {
+        apply = false,
+
+        -- How wide the windows' borders are, in pixels, from 0 to 10.
+        border_size = 2,
+
+        -- How round the windows' corners are, in pixels, from 0 to 40.
+        rounding = 10,
+
+        -- The gap between the windows, in pixels, from 0 to 40.
+        gaps_in = 4,
+
+        -- The gap between the windows and the monitor's edges, or the bar
+        -- and the frame along them, in pixels, from 0 to 60.
+        gaps_out = 10,
+
+        -- The border of the window in focus and of every other: "scheme"
+        -- for the colour scheme's accent and its surface, another of the
+        -- scheme's colours by its word, as border_color takes them, or one
+        -- of its own, as #rrggbb, or #rrggbbaa with its opacity.
+        active_border = "accent",
+        inactive_border = "surface",
+
+        -- With a frame, the windows' corners run parallel to the frame's
+        -- inside corners, whatever rounding says: as round as those, less
+        -- gaps_out and border_size.
+        follow_frame = true,
+    },
+
     -- The clock at the end of the bar. A left click on it opens its panel,
     -- with the time, the date, the week and the month, which its arrows go
     -- through, its holidays marked as `holidays` says; `tonish msg clock`

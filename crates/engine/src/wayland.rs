@@ -47,7 +47,7 @@ pub(crate) use scale::Scale;
 use surface::Out;
 pub(crate) use surface::Target;
 use watch::Watch;
-pub use zoom::{Landing, lands};
+pub use zoom::{Landing, lands, logical};
 
 /// Whether surfaces are drawn with OpenGL ES once it has started.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

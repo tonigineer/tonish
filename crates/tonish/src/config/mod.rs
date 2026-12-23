@@ -67,6 +67,7 @@ pub struct Config {
     pub hover: HoverLook,
     pub frame: Frame,
     pub corners: Corners,
+    pub hyprland: HyprlandSettings,
     pub clock: Clock,
     pub os: Os,
     pub sound: SoundSettings,

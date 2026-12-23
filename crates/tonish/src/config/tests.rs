@@ -623,6 +623,16 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             color: Rgba::from_hex(0x000000, 1.0),
             over_fullscreen: false,
         },
+        hyprland: HyprlandSettings {
+            apply: false,
+            border_size: 2.0,
+            rounding: 10.0,
+            gaps_in: 4.0,
+            gaps_out: 10.0,
+            active_border: Paint::Role(Role::Accent),
+            inactive_border: Paint::Role(Role::Surface),
+            follow_frame: true,
+        },
     };
     assert_eq!(Config::default(), want);
 }
@@ -661,6 +671,7 @@ fn the_shipped_file_sets_every_setting() {
             "gpu",
             "hover",
             "hud",
+            "hyprland",
             "icons",
             "launcher",
             "layout",
@@ -3457,6 +3468,56 @@ fn a_misspelt_badge_style_is_an_error() {
     let err = settings(r#"return { icons = { badge_style = "filed" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: icons.badge_style: "), "{err}");
     assert!(err.contains("`filled`, `outlined`, `symbol`"), "{err}");
+}
+
+/// The sizes of Hyprland's windows, each from 0 to its most.
+#[test]
+fn hyprland_s_window_looks_are_checked_against_their_ranges() {
+    for (name, most) in [
+        ("border_size", 10.0),
+        ("rounding", 40.0),
+        ("gaps_in", 40.0),
+        ("gaps_out", 60.0),
+    ] {
+        let read = |value: f32| {
+            let text = format!("return {{ hyprland = {{ {name} = {value} }} }}");
+            settings(&text)
+        };
+        for value in [0.0, most] {
+            let h = read(value).unwrap().hyprland;
+            let got = match name {
+                "border_size" => h.border_size,
+                "rounding" => h.rounding,
+                "gaps_in" => h.gaps_in,
+                _ => h.gaps_out,
+            };
+            assert_eq!(got, value, "{name}");
+        }
+        for value in [-1.0, most + 1.0] {
+            let err = read(value).unwrap_err();
+            let named = format!("config.luau: hyprland.{name}: ");
+            assert!(err.starts_with(&named), "{err}");
+            let outside = format!("{name} {value} is outside 0 to {most}");
+            assert!(err.contains(&outside), "{err}");
+        }
+    }
+}
+
+/// As `border_color` takes one: the scheme's own, a role's word, or a
+/// colour of its own.
+#[test]
+fn a_window_border_s_colour_is_the_scheme_s_a_role_s_or_its_own() {
+    let text = r##"return { hyprland = {
+        active_border = "#C9a96e", inactive_border = "scheme" } }"##;
+    let h = settings(text).unwrap().hyprland;
+    let own = Paint::Own(Rgba::from_hex(0xc9a96e, 1.0));
+    assert_eq!((h.active_border, h.inactive_border), (own, Paint::Scheme));
+    assert!(!h.apply, "off unless the file turns it on");
+    let err = settings(r#"return { hyprland = { active_border = "rose" } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: hyprland.active_border: "),
+        "{err}"
+    );
 }
 
 #[test]

@@ -91,6 +91,15 @@ pub struct SurfaceSpec {
     /// small: the CPU draws it in microseconds, while an EGL window holds
     /// its buffers for as long as the surface lives.
     pub gpu: bool,
+    /// `true` for one given in the compositor's logical pixels already,
+    /// which [`App::zoom`] leaves as it is, while [`Paint`] and the pointer
+    /// stay in the app's pixels: for a surface whose edges have to land on
+    /// logical pixels of the app's choosing, such as those that are whole
+    /// physical ones at a monitor's fractional scale. At a zoom above 1, the
+    /// app's whole pixels land on only some of the logical ones: at 1.25, 41
+    /// lands on 51 and 42 on 53. [`logical`](crate::logical) makes a spec
+    /// so.
+    pub logical: bool,
 }
 
 /// One of the app's surfaces, for the events that happen on it and for

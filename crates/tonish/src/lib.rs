@@ -41,4 +41,5 @@ mod typing;
 mod units;
 mod wallpaper;
 pub mod widgets;
+mod windows;
 mod xdg;

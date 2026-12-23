@@ -56,6 +56,8 @@ fn both_ways(path: &str) -> (Config, Config) {
 
 #[test]
 fn a_row_shows_only_where_it_applies() {
+    // Under Hyprland, outside which the rows of its windows never show.
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
     let waiting: Vec<_> = rows().filter(|r| r.when.is_some()).collect();
     assert!(waiting.len() >= 40, "{}", waiting.len());
     for row in waiting {
@@ -102,6 +104,40 @@ fn the_hyprland_rows_show_only_under_hyprland() {
         let path = format!("gamemode.hyprland.{look}");
         let p = (s.placed(FLOATING, &path)).unwrap_or_else(|| panic!("{path}"));
         assert_eq!(p.indent, 0.0, "{path} hangs on no other row");
+    }
+}
+
+/// Outside Hyprland tonish sets none of its windows' looks: their rows go,
+/// and their part with them. Under it, the borders show only while tonish
+/// sets the looks, in a group of their own, where they hang on no row,
+/// while the gaps hang on the switch above them.
+#[test]
+fn the_window_looks_rows_show_only_under_hyprland_and_the_borders_only_while_set() {
+    let borders = ["border_size", "active_border", "inactive_border"];
+    let rest = ["apply", "gaps_in", "gaps_out", "follow_frame", "rounding"];
+    let path = |look: &str| format!("hyprland.{look}");
+    let mut on = Config::default();
+    on.hyprland.apply = true;
+    let (area, part) = place("hyprland.apply");
+    let mut s = showing(area, part, &on);
+    for look in borders.iter().chain(&rest) {
+        assert!(s.placed(FLOATING, &path(look)).is_none(), "{look}");
+    }
+    assert!(s.shown().iter().all(|section| section.part != Some(part)));
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+    s.take(&on);
+    for look in borders {
+        let p = s
+            .placed(FLOATING, &path(look))
+            .unwrap_or_else(|| panic!("{look}"));
+        assert_eq!(p.indent, 0.0, "{look} hangs on no other row");
+    }
+    let gaps = s.placed(FLOATING, "hyprland.gaps_in").expect("the gaps");
+    assert_eq!(gaps.indent, m().indent());
+    s.take(&Config::default());
+    assert!(s.placed(FLOATING, "hyprland.apply").is_some());
+    for look in borders {
+        assert!(s.placed(FLOATING, &path(look)).is_none(), "{look}");
     }
 }
 

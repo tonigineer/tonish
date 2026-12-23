@@ -304,6 +304,16 @@ export type Settings = {
         color: string?,
         over_fullscreen: boolean?,
     }?,
+    hyprland: {
+        apply: boolean?,
+        border_size: number?,
+        rounding: number?,
+        gaps_in: number?,
+        gaps_out: number?,
+        active_border: string?,
+        inactive_border: string?,
+        follow_frame: boolean?,
+    }?,
     clock: {
         capsule: boolean?,
         look: WidgetLook?,
