@@ -43,6 +43,8 @@ pub struct Frame {
     /// The logical pixels each of the app's takes, `scale`, at which the
     /// engine lands every surface's edges.
     pub zoom: f32,
+    /// The physical pixels of its monitor to a logical one, exactly.
+    pub scale: f32,
     /// How many logical pixels lie between the edges that land on a whole
     /// physical pixel of its monitor, which the edges its surfaces share
     /// keep to: 4 at a monitor's scale of 1.25, where a logical pixel in
@@ -71,6 +73,7 @@ impl Frame {
             border: c.border,
             border_color: c.border_color,
             zoom: c.scale,
+            scale,
             grid: grid(scale),
         })
     }
@@ -402,9 +405,7 @@ pub fn edges(
     let (bar, axes) = Axes::new(screen, panels);
     let Axes { length, depth, .. } = axes;
     let at = |along, across| axes.at(along, across);
-    let (w, ir, overlap) = f.map_or((0.0, 0.0, 0.0), |f| {
-        (f.inner_edge(), f.inner_radius(), f.border.ceil())
-    });
+    let (w, ir) = f.map_or((0.0, 0.0), |f| (f.inner_edge(), f.inner_radius()));
     let cut = cut(f, corners);
     // Where the sides across the bar's edge start, at either end of it,
     // and the stretches along the bar's side, beside the bar.
@@ -451,6 +452,22 @@ pub fn edges(
         };
         // Where the frame's shape has its edge, as `Layout` lands it.
         let edge = f.map_or(edge, |f| landing::landed(edge, f.zoom));
+        // Over the frame's line, and without one, back to where the
+        // physical pixel the edge lands in starts: the edge lands on a
+        // whole logical pixel, which on a monitor at 1.25 ends inside a
+        // physical one. The frame's own surface covers a part of that
+        // pixel, and a fill that began at the edge would cover the rest of
+        // it over that, so that what lies under both would show through
+        // the two, as a line between the frame and the card. Under a line, the
+        // frame's surface is opaque where the fill begins.
+        let overlap = f.map_or(0.0, |f| {
+            let pixel = f.scale * f.zoom;
+            let to_whole = match side {
+                Side::Below | Side::Right => edge - (edge * pixel + ON_PIXEL).floor() / pixel,
+                Side::Above | Side::Left => (edge * pixel - ON_PIXEL).ceil() / pixel - edge,
+            };
+            f.border.ceil().max(to_whole)
+        });
         liquid::Edge {
             side,
             edge,
@@ -504,6 +521,11 @@ struct Snap {
 /// worked out in the app's pixels comes back a rounding error off, and would
 /// otherwise move a whole step.
 const ON_GRID: f32 = 1e-3;
+
+/// How far from a whole physical pixel, in physical pixels, an edge counts
+/// as on it: one that lands on it comes back a rounding error off, and its
+/// overlap would otherwise reach a whole pixel further.
+const ON_PIXEL: f32 = 1e-3;
 
 /// Which way an edge goes onto the grid.
 #[derive(Clone, Copy)]
