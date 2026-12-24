@@ -9,10 +9,10 @@
 //! as it sets out to come back, for a peek too, so that the window makes
 //! room for the bar while it is out. Every change of it has Hyprland lay
 //! out every window on the monitor again, which a change with each frame of
-//! the motion would have it do at every frame. Its surface keeps
-//! its own depth while the bar folds, and becomes the hidden edge once the
-//! bar has, so that the motion is drawn on a surface that stays as it is;
-//! it grows back at once as the bar comes out.
+//! the motion would have it do at every frame. Its surface keeps its own
+//! depth while the bar folds, and becomes the hidden edge once the bar has,
+//! so that the motion is drawn on a surface that stays as it is; it grows
+//! back at once as the bar comes out.
 
 use std::time::{Duration, Instant};
 

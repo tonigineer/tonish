@@ -10,12 +10,12 @@ use crate::motion::Spring;
 
 impl Card {
     /// Hangs it from where the edges are now, after the settings moved
-    /// them. Hanging from the bar, it stays on the bar, wherever the bar
-    /// went, another side of the monitor too; otherwise it goes to the
-    /// nearest edge on the same side, or with none left there, to the bar.
-    /// It keeps its place on the monitor and how it moves there, and
-    /// docked, the edge pulls it in from there, as at any dock, rather than
-    /// it jumping with the edge.
+    /// them. Hanging from the edge it opened from, the first of `docks`, it
+    /// stays on that edge, wherever it went, another side of the monitor
+    /// too; otherwise it goes to the nearest edge on the same side, or with
+    /// none left there, to the edge it opened from. It keeps its place on
+    /// the monitor and how it moves there, and docked, the edge pulls it in
+    /// from there, as at any dock, rather than it jumping with the edge.
     pub fn reframe(&mut self, docks: Vec<Dock>) {
         if self.on_another() {
             // Docked to another card, it stays on it: that card's sides are
@@ -52,9 +52,9 @@ impl Card {
     }
 
     /// Grows or shrinks to `size`, on `docks` made for that size, as a
-    /// widget's panel does to what it holds: docked again on the bar,
-    /// wherever it was, as close to `along` it as it may hang, or else to
-    /// where it hangs now.
+    /// widget's panel does to what it holds: docked again on the edge it
+    /// opened from, the first of `docks`, wherever it was, as close to
+    /// `along` it as it may hang, or else to where it hangs now.
     pub fn resize(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
         let cornered = self.cornered();
         let size = self.with_row(docks[0].edge.side, size);

@@ -1499,7 +1499,8 @@ pub fn configure(values: &[(&str, Value)]) -> Vec<(String, String)> {
 
 /// `values` as one `hl.config` for a Lua config's `eval`, each option a
 /// table inside its section's, as `decoration:shadow:enabled` is
-/// `decoration = { shadow = { enabled = … } }`, and `general:col.active_border`
+/// `decoration = { shadow = { enabled = … } }`, and
+/// `general:col.active_border` is
 /// `general = { col = { active_border = … } }`. The table sets only what it
 /// names: the options beside it keep their values (checked with `shadow`
 /// and `blur`, Hyprland 0.57.2).

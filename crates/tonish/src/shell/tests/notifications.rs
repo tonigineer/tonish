@@ -702,8 +702,8 @@ fn growing_out(shell: &mut Shell) -> Vec<(u8, usize)> {
 }
 
 /// Where they rest on the bar, faded out a little more at each frame as
-/// the island grows, rather than gone on its first frame, which left an
-/// empty bar: the column takes their row.
+/// the island grows, rather than gone on its first frame, which would leave
+/// an empty bar: the column takes their row.
 #[test]
 fn the_bar_s_widgets_fade_out_as_the_notification_s_island_grows() {
     let mut shell = serving(SHORT);

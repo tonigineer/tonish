@@ -406,7 +406,7 @@ impl Frame {
 }
 
 /// Hyprland's window looks, which tonish sets while `apply` is on
-/// ([`crate::windows`]). Its sizes are in Hyprland's own logical pixels,
+/// (`windows.rs`). Its sizes are in Hyprland's own logical pixels,
 /// which tonish's `scale` leaves as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

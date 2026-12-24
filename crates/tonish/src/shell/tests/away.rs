@@ -65,7 +65,7 @@ fn a_panel_stays_while_the_pointer_rests_on_its_bar_through_the_popup() {
 
 /// At the top edge's end, across the monitor from the bar down the left
 /// whose clock opened it: the bar is not where the panel is, and the
-/// pointer back on the clock holds it no longer.
+/// pointer back on the clock doesn't hold it open.
 #[test]
 fn a_panel_opened_at_another_edge_closes_while_the_pointer_rests_on_its_bar() {
     let source =

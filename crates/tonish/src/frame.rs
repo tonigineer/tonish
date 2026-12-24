@@ -50,7 +50,7 @@ pub struct Frame {
     /// keep to: 4 at a monitor's scale of 1.25, where a logical pixel in
     /// between ends inside a physical one, which both surfaces then cover
     /// in part, and what lies under them shows through as a line. 1 where
-    /// every logical pixel lands so, and where none up to [`FARTHEST`]
+    /// every logical pixel lands so, and where none up to `FARTHEST`, 8,
     /// does. In logical pixels whatever the `zoom`, since the app's own
     /// land on only some of them, so that its surfaces are then asked for
     /// in logical pixels ([`engine::SurfaceSpec::logical`]).
@@ -458,8 +458,8 @@ pub fn edges(
         // physical one. The frame's own surface covers a part of that
         // pixel, and a fill that began at the edge would cover the rest of
         // it over that, so that what lies under both would show through
-        // the two, as a line between the frame and the card. Under a line, the
-        // frame's surface is opaque where the fill begins.
+        // the two, as a line between the frame and the card. Under a line,
+        // the frame's surface is opaque where the fill begins.
         let overlap = f.map_or(0.0, |f| {
             let pixel = f.scale * f.zoom;
             let to_whole = match side {
