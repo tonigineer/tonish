@@ -2,7 +2,8 @@
 //! but in tests, and from the environment tonish runs in.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use engine::Output;
 use renderer::Rgba;
@@ -71,6 +72,12 @@ pub(super) type Fact = (&'static str, String, String);
 pub(super) struct Info {
     pub name: String,
     pub user_host: String,
+    /// The user's name as `passwd` has it in full, or the login name where
+    /// it has none.
+    pub user: String,
+    /// The user's picture, `~/.face` or the one AccountsService keeps, with
+    /// when it was last written, so that a new picture is a new one.
+    pub face: Option<(PathBuf, SystemTime)>,
     kernel: String,
     pub uptime: u64,
     packages: Option<usize>,
@@ -97,15 +104,19 @@ impl Info {
         let line = |p: &str| read(p).trim().to_owned();
         let cpuinfo = read("proc/cpuinfo");
         let user = env("USER").unwrap_or_default();
+        let passwd = read("etc/passwd");
         let host = line("proc/sys/kernel/hostname");
         // A compositor started without a login shell has no $SHELL to pass
         // on, so the user's entry says.
         let shell = (env("SHELL"))
-            .or_else(|| login_shell(&read("etc/passwd"), &user))
+            .or_else(|| login_shell(&passwd, &user))
             .unwrap_or_default();
         let shell = shell.rsplit('/').next().unwrap_or_default().to_owned();
         let (packages, managers) = packages(root);
+        let home = env("HOME").unwrap_or_default();
         Self {
+            user: full_name(&passwd, &user).unwrap_or_else(|| user.clone()),
+            face: face(root, &home, &user),
             name: os_release(root).name,
             user_host: match (user.is_empty(), host.is_empty()) {
                 (false, false) => format!("{user}@{host}"),
@@ -258,6 +269,29 @@ fn display_manager(root: &Path) -> String {
     (unit.ok())
         .and_then(|u| Some(u.file_stem()?.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "none".into())
+}
+
+/// `user`'s name in full, the first of the comma-separated fields `passwd`
+/// keeps for it, where it has one.
+fn full_name(passwd: &str, user: &str) -> Option<String> {
+    (passwd.lines())
+        .find(|l| l.split(':').next() == Some(user))
+        .and_then(|l| l.split(':').nth(4))
+        .and_then(|gecos| gecos.split(',').next())
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+/// `user`'s picture under `root`: `.face` in `home`, where display
+/// managers and desktops look for it, or else the one AccountsService
+/// keeps; none where neither is a file.
+fn face(root: &Path, home: &str, user: &str) -> Option<(PathBuf, SystemTime)> {
+    let own = (!home.is_empty()).then(|| root.join(home.trim_start_matches('/')).join(".face"));
+    let kept = (!user.is_empty()).then(|| root.join("var/lib/AccountsService/icons").join(user));
+    own.into_iter().chain(kept).find_map(|path| {
+        let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
+        Some((path, meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
+    })
 }
 
 /// `user`'s shell, as its line in `passwd` names it.
@@ -420,6 +454,7 @@ mod tests {
         let info = Info::read(folder.path(), &env);
         assert_eq!(info.name, "Arch Linux");
         assert_eq!(info.user_host, "toni@forge");
+        assert_eq!((info.user.as_str(), &info.face), ("toni", &None));
         let facts = info.facts();
         let fact = |name| facts.iter().find(|(n, ..)| *n == name).unwrap().clone();
         assert_eq!(fact("Kernel").1, "6.17.7-arch1-1");
