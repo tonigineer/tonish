@@ -23,6 +23,17 @@ pub(super) enum Showing {
     Menu(Open),
 }
 
+impl Showing {
+    /// Whether it hangs from the chevron: the grid, or a menu opened from
+    /// it, rather than a menu from an icon on the bar.
+    fn hangs_from_chevron(&self) -> bool {
+        match self {
+            Showing::Grid => true,
+            Showing::Menu(o) => o.in_grid,
+        }
+    }
+}
+
 /// The apps under the chevron sliding out onto the bar, or back: from
 /// which share of the way out, since when, and whether out.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,11 +128,14 @@ impl View {
     /// Whether the panel shows what hangs from the chevron: the grid, or a
     /// menu opened from it.
     pub(super) fn hangs_from_chevron(&self) -> bool {
-        match &self.showing {
-            Some(Showing::Grid) => true,
-            Some(Showing::Menu(o)) => o.in_grid,
-            None => false,
-        }
+        (self.showing.as_ref()).is_some_and(Showing::hangs_from_chevron)
+    }
+
+    /// As [`View::hangs_from_chevron`], of what the panel is about to show
+    /// where another waits to take its place: the shell places the card for
+    /// that one while this one still shows.
+    pub(super) fn will_hang_from_chevron(&self) -> bool {
+        self.shown().is_some_and(Showing::hangs_from_chevron)
     }
 
     /// Asked for while the panel shows `showing`, or with nothing showing.
@@ -179,4 +193,66 @@ static VIEW: Mutex<View> = Mutex::new(View {
 
 pub(super) fn view() -> MutexGuard<'static, View> {
     lock(&VIEW)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::menu::Room;
+    use super::super::sni::{Item, Look};
+    use super::*;
+
+    /// App "Chat"'s menu, opened from the panel under the chevron where
+    /// `in_grid`, or else from its icon on the bar.
+    fn menu(in_grid: bool) -> Showing {
+        let item = Item {
+            key: "org.example.Chat/StatusNotifierItem".into(),
+            title: "Chat".into(),
+            status: "Active".into(),
+            look: Look::Nothing,
+            menu: false,
+            is_menu: false,
+            tooltip: String::new(),
+        };
+        let room = Room {
+            width: 240.0,
+            padding: 8.0,
+            spacing: 0.0,
+        };
+        Showing::Menu(Open::of(&item, 0.0, room, in_grid))
+    }
+
+    fn showing(showing: Showing) -> View {
+        View {
+            showing: Some(showing),
+            ..View::default()
+        }
+    }
+
+    #[test]
+    fn the_grid_and_a_menu_opened_in_it_hang_from_the_chevron() {
+        assert!(showing(Showing::Grid).will_hang_from_chevron());
+        assert!(showing(menu(true)).will_hang_from_chevron());
+    }
+
+    #[test]
+    fn a_menu_from_an_icon_on_the_bar_does_not_hang_from_the_chevron() {
+        assert!(!showing(menu(false)).will_hang_from_chevron());
+        assert!(!View::default().will_hang_from_chevron());
+    }
+
+    /// The shell places the card for what waits before the panel that
+    /// shows has closed.
+    #[test]
+    fn what_waits_to_show_decides_where_the_panel_will_hang() {
+        let mut view = showing(Showing::Grid);
+        view.ask(menu(false));
+        assert!(!view.will_hang_from_chevron());
+        assert!(view.hangs_from_chevron());
+        let mut view = showing(menu(false));
+        view.ask(Showing::Grid);
+        assert!(view.will_hang_from_chevron());
+        assert!(!view.hangs_from_chevron());
+        view.closed();
+        assert!(view.hangs_from_chevron());
+    }
 }

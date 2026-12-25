@@ -535,6 +535,116 @@ fn on_a_horizontal_bar_a_panel_opens_at_its_widget() {
     assert_eq!(opened_with("panel = { opens = Opens.Widget }"), at_widget);
 }
 
+/// The tray alone in the middle of the bar, "Chat" under its chevron and
+/// "Mail" on the bar after it, with `fields` set.
+fn tray_with(fields: &str) -> Shell {
+    crate::widgets::tray::stand_in(&["Chat", "Mail"]);
+    shell_on_dp1(&format!(
+        r#"return {{ widgets = {{ left = {{}}, center = {{ "tray" }}, right = {{}} }},
+            tray = {{ overflow = {{ apps = {{ "Chat" }} }} }}, {fields} }}"#
+    ))
+}
+
+/// Where the tray's chevron is on DP-1's bar, on the bar's surface, or
+/// "Mail"'s icon: the chevron before the tray's middle along the bar and
+/// the icon after it, each reaching as far as that middle.
+fn in_tray(shell: &mut Shell, chevron: bool) -> (f32, f32) {
+    let (x, y) = widget_on_bar(shell, crate::widgets::tray::NAME);
+    let d = if chevron { -6.0 } else { 6.0 };
+    match shell.monitors[&DP1].config.bar.orientation {
+        crate::panel::Orientation::Horizontal => (x + d, y),
+        crate::panel::Orientation::Vertical => (x, y + d),
+    }
+}
+
+/// A click on the tray's chevron, on the bar's surface.
+fn click_chevron(shell: &mut Shell) {
+    let bar = panel_on(shell);
+    let at = in_tray(shell, true);
+    shell.pressed(bar, at, Button::Left);
+    shell.released(bar, at, Button::Left);
+}
+
+/// The side the open card hangs on its edge.
+fn side(shell: &Shell) -> Side {
+    shell.popup.as_ref().unwrap().edge.side
+}
+
+/// As every widget's panel does there with `Opens.Auto`: at the top right,
+/// away from the bar down the left.
+#[test]
+fn on_a_vertical_bar_the_tray_s_overflow_opens_in_the_corner() {
+    let mut shell = tray_with(DOWN_THE_LEFT);
+    click_chevron(&mut shell);
+    assert!(shell.shows(Content::Widget(crate::widgets::tray::NAME)));
+    play(&mut shell, 1.5);
+    let (_, top, right, _) = card_rect(&shell);
+    assert_eq!((side(&shell), top, right), (Side::Below, 0.0, 1920.0));
+}
+
+/// The menu takes the overflow's place in the same card, which grows to
+/// it where it hangs.
+#[test]
+fn a_menu_opened_in_the_overflow_stays_in_the_corner() {
+    let mut shell = tray_with(DOWN_THE_LEFT);
+    click_chevron(&mut shell);
+    play(&mut shell, 1.5);
+    let grid = card_rect(&shell);
+    // On "Chat"'s tile, the first, 10 in from the panel's edges.
+    let chat = (grid.0 + 25.0, grid.1 + 25.0);
+    shell.pressed(POPUP, chat, Button::Right);
+    shell.released(POPUP, chat, Button::Right);
+    play(&mut shell, 1.5);
+    let menu = card_rect(&shell);
+    assert!(menu.2 - menu.0 > grid.2 - grid.0, "{menu:?} for {grid:?}");
+    assert_eq!((side(&shell), menu.1, menu.2), (Side::Below, 0.0, 1920.0));
+}
+
+/// Beside the bar down the left, whose edge is at 44, as a context menu
+/// opens where it was asked for.
+#[test]
+fn a_tray_icon_s_menu_opens_at_its_icon_whatever_panel_opens_says() {
+    let mut shell = tray_with(DOWN_THE_LEFT);
+    let bar = panel_on(&mut shell);
+    let at = in_tray(&mut shell, false);
+    shell.pressed(bar, at, Button::Right);
+    shell.released(bar, at, Button::Right);
+    assert!(shell.shows(Content::Widget(crate::widgets::tray::NAME)));
+    play(&mut shell, 1.5);
+    assert_eq!((side(&shell), card_rect(&shell).0), (Side::Right, 44.0));
+}
+
+/// The overflow's card folds in the corner while the menu's grows beside
+/// the bar: the shell places the menu's while the overflow still shows.
+#[test]
+fn a_tray_icon_s_menu_opens_at_its_icon_from_the_open_overflow_too() {
+    let mut shell = tray_with(DOWN_THE_LEFT);
+    click_chevron(&mut shell);
+    play(&mut shell, 1.5);
+    assert_eq!(side(&shell), Side::Below);
+    let at = in_tray(&mut shell, false);
+    let over = on_popup(&mut shell, at);
+    shell.pressed(POPUP, over, Button::Right);
+    shell.released(POPUP, over, Button::Right);
+    play(&mut shell, 3.0);
+    assert!(shell.shows(Content::Widget(crate::widgets::tray::NAME)));
+    assert!(!shell.popup.as_ref().unwrap().closing());
+    assert_eq!((side(&shell), card_rect(&shell).0), (Side::Right, 44.0));
+}
+
+/// Below the bar along the top, whose edge is at 44, over the chevron,
+/// where `Opens.Auto` has a panel open at its widget.
+#[test]
+fn on_a_horizontal_bar_the_overflow_hangs_from_the_chevron() {
+    let mut shell = tray_with("");
+    click_chevron(&mut shell);
+    play(&mut shell, 1.5);
+    let chevron = in_tray(&mut shell, true).0;
+    let (left, top, right, _) = card_rect(&shell);
+    assert_eq!((side(&shell), top), (Side::Below, 44.0));
+    assert!(left < chevron && chevron < right, "{left} to {right}");
+}
+
 /// Docked to the monitor's edge on that side, beside a bar along the top
 /// with its edge at 44: at the start and the end in the corner, against
 /// the bar's edge or the monitor's, and in the middle halfway between

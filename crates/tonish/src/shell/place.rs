@@ -659,6 +659,8 @@ impl Shell {
                 Orientation::Vertical => at.middle.1 += d,
             }
         }
+        let widget = (self.monitors.get(&at.output)).and_then(|m| m.panel_widget(at.surface, name));
+        let by_setting = opens_by_setting(name, widget);
         let field = (self.monitors.get(&at.output))
             .filter(|_| name == launcher::NAME)
             .and_then(|m| m.launcher(at.surface));
@@ -672,7 +674,7 @@ impl Shell {
                 .or_else(|| self.hang(at.output, at.surface, at.middle, size)),
             // At its widget where it can't dock to the edge the settings
             // name, rather than free of every edge.
-            _ if opens_by_setting(name) => (self.hang_edge(at, size))
+            _ if by_setting => (self.hang_edge(at, size))
                 .or_else(|| self.hang(at.output, at.surface, at.middle, size)),
             _ => self.hang(at.output, at.surface, at.middle, size),
         };
@@ -828,12 +830,16 @@ impl Shell {
         let drops = (self.monitors.get(&output))
             .and_then(|m| m.launcher(surface))
             .is_some_and(|l| l.placement() == launcher::Placement::Top);
+        let by_setting = |name| {
+            let widget = (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name));
+            opens_by_setting(name, widget)
+        };
         let place = match content {
             Content::Widget(name) if name == power::NAME => self.place_right(output, surface, size),
             Content::Widget(name) if name == launcher::NAME => {
                 (drops.then(|| self.place_top(output, surface, size))).flatten()
             }
-            Content::Widget(name) if opens_by_setting(name) => {
+            Content::Widget(name) if by_setting(name) => {
                 (self.place_edge(output, surface, size)).map(|(place, _)| place)
             }
             _ => None,
@@ -1159,9 +1165,11 @@ impl Shell {
 
 /// Whether the panel of the widget named `name` opens where `panel.opens`
 /// says. The launcher has a position of its own, the power menu comes out of
-/// the right edge, and a tray icon's menu belongs to the icon it opens under.
-fn opens_by_setting(name: &str) -> bool {
-    ![launcher::NAME, power::NAME, crate::widgets::tray::NAME].contains(&name)
+/// the right edge, and `widget` says so of the panel it is about to show,
+/// as the tray does not of a menu from an icon on the bar, which belongs to
+/// that icon. A widget not found counts as opening where the setting says.
+fn opens_by_setting(name: &str, widget: Option<&dyn Widget>) -> bool {
+    ![launcher::NAME, power::NAME].contains(&name) && widget.is_none_or(|w| w.panel_by_setting())
 }
 
 /// The command line's rows of the messages that can't do what they say

@@ -171,6 +171,35 @@ fn a_save_leaves_an_open_tray_menu_under_its_icon() {
     assert_eq!(hangs_at(&shell), before);
 }
 
+/// In the top corner away from a bar down the left, where `panel.opens`
+/// had the apps under the chevron open, rather than beside the tray.
+#[test]
+fn a_save_leaves_the_open_overflow_where_panel_opens_put_it() {
+    let tray = |fields: &str| {
+        format!(
+            r#"return {{ widgets = {{ right = {{ "tray" }} }},
+                bar = {{ orientation = Orientation.Vertical }},
+                tray = {{ overflow = {{ apps = {{ "Chat" }} }} }}, {fields} }}"#
+        )
+    };
+    crate::widgets::tray::stand_in(&["Chat"]);
+    let saved = Saved::new("tray-overflow", &tray(""));
+    let mut shell = saved.shell();
+    // "Chat" under it, the chevron is all of the tray.
+    click_on_bar(&mut shell, crate::widgets::tray::NAME);
+    assert!(shell.shows(Content::Widget(crate::widgets::tray::NAME)));
+    play(&mut shell, 1.5);
+    let before = hangs_at(&shell);
+    assert_eq!(
+        (before.0, before.1.1, before.1.2),
+        (Side::Below, 0.0, 1920.0)
+    );
+    saved.save(&mut shell, &tray("font = { size = 14 }"));
+    play(&mut shell, 1.5);
+    let after = hangs_at(&shell);
+    assert_eq!((after.0, after.1.1, after.1.2), (Side::Below, 0.0, 1920.0));
+}
+
 #[test]
 fn only_a_shell_read_from_a_file_watches_it() {
     // Every shell follows the desktop: its light or dark, and its palettes.

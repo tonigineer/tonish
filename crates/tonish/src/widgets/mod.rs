@@ -590,6 +590,13 @@ pub trait Widget {
         0.0
     }
 
+    /// Whether the panel it shows, or is about to, opens where `panel.opens`
+    /// says rather than at the widget. Asked each time the panel is placed,
+    /// since a widget with more than one panel may answer for each.
+    fn panel_by_setting(&self) -> bool {
+        true
+    }
+
     /// Where its panel's heading has the button that closes it, from the
     /// panel's top right corner: as every panel has it at the shipped size,
     /// grown as its panel is.

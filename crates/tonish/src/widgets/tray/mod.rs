@@ -605,6 +605,13 @@ impl Widget for Tray {
         }
     }
 
+    /// The panel of the apps under the chevron, and a menu opened in it,
+    /// which takes its place; a menu from an icon on the bar belongs to
+    /// that icon, as a context menu does.
+    fn panel_by_setting(&self) -> bool {
+        view().will_hang_from_chevron()
+    }
+
     fn draw_panel(
         &self,
         scene: &mut Scene,
