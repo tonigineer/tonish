@@ -75,9 +75,9 @@ sizes! {
     /// its label to read the two together.
     content = 196.0;
     content_max = 760.0;
-    /// Where the window is wide enough, beside the column: the room before
-    /// it for the parts' names on the scrollbar, and after it the card that
-    /// describes the row under the pointer and the room between the two.
+    /// Where the window is wide enough, after the column: the room for the
+    /// parts' names beside the gauge, then the card that describes the row
+    /// under the pointer, and the room before the card.
     part_names = 200.0;
     card = 340.0;
     card_gap = 28.0;
@@ -129,6 +129,12 @@ sizes! {
     /// An area's line in the sidebar, a group's title above its rows, a
     /// row, and the room between two groups.
     item = 30.0;
+    /// A section's heading in the sidebar, over the first of its areas.
+    side_heading = 24.0;
+    /// In the widgets' index, a tile's height, and the least it is wide,
+    /// which says how many stand in a line.
+    index_tile = 48.0;
+    index_across = 230.0;
     title = 26.0;
     row = 34.0;
     gap = 10.0;

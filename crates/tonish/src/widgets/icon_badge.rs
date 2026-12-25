@@ -2,8 +2,11 @@
 //! speaker, a device on Bluetooth's rune, the VPN and Tailscale on the
 //! network's picture, a power limit on the GPU's chip, unread news on the
 //! updates' box, the count of unseen notifications on the bell, an app in
-//! the tray that asks for attention and a cup on the power symbol while
-//! tonish keeps the machine awake. Each is in the colour of what it means,
+//! the tray that asks for attention, a cup on the power symbol while
+//! tonish keeps the machine awake, and on the battery a bolt while it
+//! charges, an exclamation mark while it is low, a tick when it is full
+//! and a shield while the charge limit holds it. Each is in the colour of
+//! what it means,
 //! in the style `icons.badge_style` gives: a disc in the colour, what it
 //! holds cut out of it in the bar's colour; a line in the colour round the
 //! bar's, what it holds in the colour; or what it holds alone, in the
@@ -12,7 +15,9 @@
 //!
 //! Every badge sits on the one corner `icons.badge_corner` gives, and
 //! several on one icon stack there, each peeking out from under the one
-//! before, away from the icon. [`stack`] places and draws them all, and
+//! before, away from the icon along its bar: to the side on a bar along
+//! the top or the bottom, and down or up on a bar down a side, where the
+//! bar has no room to the side. [`stack`] places and draws them all, and
 //! [`reach`] says how far they run past the icon, so that no widget places
 //! a badge itself, they always match, and a change of their look reaches
 //! every widget at once. "Icon badge" rather than "badge", which is the
@@ -25,6 +30,7 @@ use renderer::{Bitmap, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 use super::Pen;
 use crate::config::{BadgeColors, BadgeCorner, BadgeStyle, Paint, Role};
 use crate::icons::symbols::{self, Symbol, Symbols};
+use crate::panel::Orientation;
 
 /// What a disc holds, as a share of it across: a symbol's box, and the
 /// size of a letter or of digits, to the em, whose capitals then stand
@@ -62,6 +68,14 @@ pub(crate) enum Kind {
     PowerOver,
     /// tonish keeping the machine awake.
     Awake,
+    /// The battery charging.
+    BatteryCharging,
+    /// The battery low, away from the mains.
+    BatteryLow,
+    /// The battery full on the mains.
+    BatteryFull,
+    /// The battery held at its charge limit.
+    BatteryHeld,
 }
 
 /// What a badge holds.
@@ -92,7 +106,7 @@ pub(crate) fn corner(c: Point, side: f32, corner: BadgeCorner) -> Point {
     Point::new(c.x + high * 0.44 * across(corner), c.y + high * y)
 }
 
-/// Which way along the bar `corner` lies from the icon's middle: 1 to the
+/// Which way to the side `corner` lies from the icon's middle: 1 to the
 /// right, −1 to the left.
 fn across(corner: BadgeCorner) -> f32 {
     match corner {
@@ -101,12 +115,22 @@ fn across(corner: BadgeCorner) -> f32 {
     }
 }
 
-/// Which way across the bar `corner` lies from the icon's middle: 1 down,
-/// −1 up.
+/// Which way up or down `corner` lies from the icon's middle: 1 down, −1
+/// up.
 fn down(corner: BadgeCorner) -> f32 {
     match corner {
         BadgeCorner::TopLeft | BadgeCorner::TopRight => -1.0,
         BadgeCorner::BottomLeft | BadgeCorner::BottomRight => 1.0,
+    }
+}
+
+/// Which way a stack on `corner` fans out, one long: away from the icon
+/// along its bar, since a bar has room for more than one badge only along
+/// itself.
+fn fan(corner: BadgeCorner, orientation: Orientation) -> Point {
+    match orientation {
+        Orientation::Horizontal => Point::new(across(corner), 0.0),
+        Orientation::Vertical => Point::new(0.0, down(corner)),
     }
 }
 
@@ -138,22 +162,26 @@ fn scaled(icons: &Symbols, side: f32, px: f32) -> f32 {
 }
 
 /// How far a stack of `n` badges on the icons' corner reaches past its
-/// icon's box, `side` across, before it and after it along the bar, ring
-/// and all, with a tenth of the ink's height for room past it: what a
-/// widget leaves round the icon. A stack on a right corner reaches only
-/// after it, and on a left one only before it.
-pub(crate) fn reach(icons: &Symbols, side: f32, n: usize) -> (f32, f32) {
+/// icon's box, `side` across, before it and after it along a bar of
+/// `orientation`, ring and all, with a tenth of the ink's height for room
+/// past it: what a widget leaves round the icon. Along the top or the
+/// bottom, a stack on a right corner reaches only after it, and on a left
+/// one only before it; down a side, one on a bottom corner only after it,
+/// and on a top one only before it.
+pub(crate) fn reach(icons: &Symbols, side: f32, orientation: Orientation, n: usize) -> (f32, f32) {
     if n == 0 {
         return (0.0, 0.0);
     }
-    // On the bottom right, as every corner lies as far out along the bar,
-    // the left ones mirrored.
-    let at = first(icons, Point::new(0.0, 0.0), side, BadgeCorner::BottomRight);
+    let corner = icons.badge_corner;
+    let fan = fan(corner, orientation);
+    let at = first(icons, Point::new(0.0, 0.0), side, corner);
+    // How far out the first lies the way the stack fans.
+    let out = at.x * fan.x + at.y * fan.y;
     let room = 0.1 * side * symbols::INK;
     let d = size(icons, side);
-    let first = at.x + d / 2.0 + border(icons, side) + room - side / 2.0;
+    let first = out + d / 2.0 + border(icons, side) + room - side / 2.0;
     let reach = (first + (n - 1) as f32 * d * PEEK).max(0.0);
-    if across(icons.badge_corner) < 0.0 {
+    if fan.x + fan.y < 0.0 {
         (reach, 0.0)
     } else {
         (0.0, reach)
@@ -177,6 +205,10 @@ pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
         Kind::PowerUnder => colors.power_under,
         Kind::PowerOver => colors.power_over,
         Kind::Awake => colors.awake,
+        Kind::BatteryCharging => colors.battery_charging,
+        Kind::BatteryLow => colors.battery_low,
+        Kind::BatteryFull => colors.battery_full,
+        Kind::BatteryHeld => colors.battery_held,
     }
 }
 
@@ -184,11 +216,11 @@ pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
 /// means.
 pub(crate) fn role(kind: Kind) -> Role {
     match kind {
-        Kind::Vpn => Role::Good,
-        Kind::Tailnet => Role::Second,
-        Kind::Device => Role::Accent,
+        Kind::Vpn | Kind::BatteryFull => Role::Good,
+        Kind::Tailnet | Kind::BatteryHeld => Role::Second,
+        Kind::Device | Kind::BatteryCharging => Role::Accent,
         Kind::News | Kind::PowerUnder | Kind::Awake => Role::Alert,
-        Kind::Unseen | Kind::PowerOver => Role::Bad,
+        Kind::Unseen | Kind::PowerOver | Kind::BatteryLow => Role::Bad,
     }
 }
 
@@ -213,16 +245,18 @@ pub(crate) fn hue(name: &str) -> Rgba {
 }
 
 /// The badges of an icon in a box `side` square round `c`, each holding
-/// what it holds in its colour, on the icons' corner.
+/// what it holds in its colour, on the icons' corner, on a bar of
+/// `orientation`.
 pub(crate) fn stack(
     scene: &mut Scene,
     pen: &mut Pen,
     c: Point,
     side: f32,
+    orientation: Orientation,
     badges: Vec<(Inside, Rgba)>,
 ) {
     let corner = pen.icons.badge_corner;
-    stack_on(scene, pen, c, side, corner, badges);
+    stack_on(scene, pen, c, side, corner, orientation, badges);
 }
 
 /// [`stack`] on `corner` rather than the icons' corner, for a badge that
@@ -230,20 +264,23 @@ pub(crate) fn stack(
 /// the updates' news dot gives way to their count.
 ///
 /// The first lies on top in the corner, and each after it under the one
-/// before, peeking out from under it away from the icon, as a hand of
-/// cards fans out.
+/// before, peeking out from under it away from the icon along the bar, as
+/// a hand of cards fans out.
 pub(crate) fn stack_on(
     scene: &mut Scene,
     pen: &mut Pen,
     c: Point,
     side: f32,
     corner: BadgeCorner,
+    orientation: Orientation,
     badges: Vec<(Inside, Rgba)>,
 ) {
     let start = first(&pen.icons, c, side, corner);
-    let step = size(&pen.icons, side) * PEEK * across(corner);
+    let step = size(&pen.icons, side) * PEEK;
+    let fan = fan(corner, orientation);
     for (i, (inside, color)) in badges.into_iter().enumerate().rev() {
-        let at = Point::new(start.x + i as f32 * step, start.y);
+        let out = i as f32 * step;
+        let at = Point::new(start.x + out * fan.x, start.y + out * fan.y);
         draw(scene, pen, at, side, inside, color);
     }
 }
@@ -436,16 +473,48 @@ mod tests {
         matches!(corner, BadgeCorner::TopLeft | BadgeCorner::TopRight)
     }
 
-    /// The stack of `badges` on an icon `SIDE` square round `at`, with the
-    /// pen's icons as `set` leaves them: its shapes, and the icons among
-    /// them.
+    /// The stack of `badges` on an icon `SIDE` square round `at` on a bar
+    /// along the top, with the pen's icons as `set` leaves them: its
+    /// shapes, and the icons among them.
     fn stacked(set: impl FnOnce(&mut Symbols), badges: Vec<(Inside, Rgba)>) -> (Scene, Vec<Drawn>) {
+        stacked_along(Orientation::Horizontal, set, badges)
+    }
+
+    /// As [`stacked`], on a bar of `orientation`.
+    fn stacked_along(
+        orientation: Orientation,
+        set: impl FnOnce(&mut Symbols),
+        badges: Vec<(Inside, Rgba)>,
+    ) -> (Scene, Vec<Drawn>) {
         with_pen(|pen| {
             set(&mut pen.icons);
             let mut scene = Scene::new();
-            let ((), icons) = drawn(|| stack(&mut scene, pen, at(), SIDE, badges));
+            let ((), icons) = drawn(|| stack(&mut scene, pen, at(), SIDE, orientation, badges));
             (scene, icons)
         })
+    }
+
+    /// The middles of the discs of three badges stacked on `c` on a bar
+    /// down a side, in the badges' order, the first drawn last so that it
+    /// lies on top.
+    fn fanned_down_a_side(c: BadgeCorner) -> [Point; 3] {
+        let colors = [
+            lilac(),
+            Rgba::from_hex(0xd06060, 1.0),
+            Rgba::from_hex(0x60a060, 1.0),
+        ];
+        let badges = Vec::from(colors.map(|color| (Inside::Symbol(Symbol::Shield), color)));
+        let set = |icons: &mut Symbols| icons.badge_corner = c;
+        let (scene, _) = stacked_along(Orientation::Vertical, set, badges);
+        let discs = colors.map(|color| {
+            let disc = scene.shapes.iter().position(|s| s.color() == color);
+            disc.unwrap()
+        });
+        assert!(
+            discs[0] > discs[1] && discs[1] > discs[2],
+            "{c:?}: {discs:?}"
+        );
+        discs.map(|disc| middle_of(&scene, disc))
     }
 
     /// An app's icon, a red square as large as the shipped disc.
@@ -741,7 +810,7 @@ mod tests {
                 let reach_of = |n| {
                     with_pen(|pen| {
                         set(&mut pen.icons);
-                        reach(&pen.icons, SIDE, n)
+                        reach(&pen.icons, SIDE, Orientation::Horizontal, n)
                     })
                 };
                 assert_eq!(reach_of(0), (0.0, 0.0), "none");
@@ -757,6 +826,110 @@ mod tests {
                         ((at().x - SIDE / 2.0 - start + room).max(0.0), 0.0)
                     } else {
                         (0.0, (end - at().x - SIDE / 2.0 + room).max(0.0))
+                    };
+                    let (before, after) = reach_of(n);
+                    assert!(
+                        (before - want.0).abs() < 1e-3 && (after - want.1).abs() < 1e-3,
+                        "{c:?} at {offset}, {n}: {:?} for {want:?}",
+                        (before, after)
+                    );
+                }
+            }
+        }
+    }
+
+    // ── On a bar down a side ─────────────────────────────────────────────────
+
+    /// Each a peek further down the bar than the one before, and none to
+    /// the side, where a bar down a side has no room.
+    #[test]
+    fn on_a_side_bar_a_stack_fans_down_from_a_bottom_corner() {
+        let (d, _) = shipped();
+        for c in [BadgeCorner::BottomLeft, BadgeCorner::BottomRight] {
+            let first = corner(at(), SIDE, c);
+            for (i, middle) in fanned_down_a_side(c).into_iter().enumerate() {
+                let want = Point::new(first.x, first.y + i as f32 * d * PEEK);
+                assert!(near(middle, want), "{c:?}: {i}");
+            }
+        }
+    }
+
+    /// Away from the icon along the bar, as a stack on a left corner fans
+    /// to the left on a bar along the top.
+    #[test]
+    fn on_a_side_bar_a_stack_fans_up_from_a_top_corner() {
+        let (d, _) = shipped();
+        for c in [BadgeCorner::TopLeft, BadgeCorner::TopRight] {
+            let first = corner(at(), SIDE, c);
+            for (i, middle) in fanned_down_a_side(c).into_iter().enumerate() {
+                let want = Point::new(first.x, first.y - i as f32 * d * PEEK);
+                assert!(near(middle, want), "{c:?}: {i}");
+            }
+        }
+    }
+
+    /// One badge alone on every corner and at every offset, and the first
+    /// of three, which is drawn last: only those after it lie elsewhere.
+    #[test]
+    fn on_a_side_bar_the_first_badge_sits_where_it_does_on_a_bar_along_the_top() {
+        for c in CORNERS {
+            for offset in [-3.0, 0.0, 6.0] {
+                let set = |icons: &mut Symbols| {
+                    icons.badge_corner = c;
+                    icons.badge_offset = offset;
+                };
+                let boxes = |orientation, n: usize| -> Vec<[Point; 2]> {
+                    let badges = (0..n)
+                        .map(|_| (Inside::Symbol(Symbol::Shield), lilac()))
+                        .collect();
+                    let (scene, _) = stacked_along(orientation, set, badges);
+                    scene.shapes.iter().map(|s| s.bounds()).collect()
+                };
+                let along = boxes(Orientation::Horizontal, 1);
+                assert!(!along.is_empty());
+                for n in [1, 3] {
+                    let down = boxes(Orientation::Vertical, n);
+                    let first = &down[down.len() - along.len()..];
+                    assert!(
+                        first.iter().zip(&along).all(|(a, b)| same(*a, *b)),
+                        "{c:?} at {offset}, {n}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// For a stack of one, two or three: after the icon on a bottom corner,
+    /// before it on a top one, from the icon's box to the last badge's
+    /// ring and a tenth of the ink's height past it, at every offset.
+    #[test]
+    fn on_a_side_bar_a_stack_reaches_along_the_bar_on_its_corner_s_side() {
+        let room = 0.1 * SIDE * symbols::INK;
+        for c in CORNERS {
+            for offset in [-3.0, 0.0, 6.0] {
+                let set = |icons: &mut Symbols| {
+                    icons.badge_corner = c;
+                    icons.badge_offset = offset;
+                };
+                let reach_of = |n| {
+                    with_pen(|pen| {
+                        set(&mut pen.icons);
+                        reach(&pen.icons, SIDE, Orientation::Vertical, n)
+                    })
+                };
+                assert_eq!(reach_of(0), (0.0, 0.0), "none");
+                for n in 1..=3 {
+                    let badges = (0..n)
+                        .map(|_| (Inside::Symbol(Symbol::Shield), lilac()))
+                        .collect();
+                    let (scene, _) = stacked_along(Orientation::Vertical, set, badges);
+                    let bounds = scene.shapes.iter().map(|s| s.bounds());
+                    let start = (bounds.clone()).map(|[a, _]| a.y).fold(f32::MAX, f32::min);
+                    let end = bounds.map(|[_, b]| b.y).fold(f32::MIN, f32::max);
+                    let want = if top(c) {
+                        ((at().y - SIDE / 2.0 - start + room).max(0.0), 0.0)
+                    } else {
+                        (0.0, (end - at().y - SIDE / 2.0 + room).max(0.0))
                     };
                     let (before, after) = reach_of(n);
                     assert!(
@@ -974,7 +1147,14 @@ mod tests {
             for k in [1.0, 3.0] {
                 let mut scene = Scene::new();
                 let badges = vec![(Inside::Symbol(Symbol::Shield), lilac())];
-                stack(&mut scene, pen, c, side * k, badges);
+                stack(
+                    &mut scene,
+                    pen,
+                    c,
+                    side * k,
+                    Orientation::Horizontal,
+                    badges,
+                );
                 let line = &scene.shapes[1];
                 let [a, b] = line.bounds();
                 let m = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
@@ -1030,6 +1210,10 @@ mod tests {
                 Kind::PowerUnder,
                 Kind::PowerOver,
                 Kind::Awake,
+                Kind::BatteryCharging,
+                Kind::BatteryLow,
+                Kind::BatteryFull,
+                Kind::BatteryHeld,
             ]
             .map(|kind| color(pen, kind))
             .to_vec()
@@ -1047,12 +1231,16 @@ mod tests {
             power_under: paint,
             power_over: paint,
             awake: paint,
+            battery_charging: paint,
+            battery_low: paint,
+            battery_full: paint,
+            battery_held: paint,
         }
     }
 
     #[test]
     fn each_kind_takes_its_colour() {
-        let own = |i: u8| Rgba::from_rgb(i * 30, 40, 50, 1.0);
+        let own = |i: u8| Rgba::from_rgb(i * 20, 40, 50, 1.0);
         let colors = BadgeColors {
             vpn: Paint::Own(own(1)),
             tailnet: Paint::Own(own(2)),
@@ -1062,10 +1250,14 @@ mod tests {
             power_under: Paint::Own(own(6)),
             power_over: Paint::Own(own(7)),
             awake: Paint::Own(own(8)),
+            battery_charging: Paint::Own(own(9)),
+            battery_low: Paint::Own(own(10)),
+            battery_full: Paint::Own(own(11)),
+            battery_held: Paint::Own(own(12)),
         };
-        assert_eq!(kinds(colors), (1..=8).map(own).collect::<Vec<_>>());
+        assert_eq!(kinds(colors), (1..=12).map(own).collect::<Vec<_>>());
         let text = Theme::builtin().on_surface;
-        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 8]);
+        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 12]);
     }
 
     #[test]
@@ -1080,6 +1272,10 @@ mod tests {
             Role::Alert,
             Role::Bad,
             Role::Alert,
+            Role::Accent,
+            Role::Bad,
+            Role::Good,
+            Role::Second,
         ];
         let want: Vec<Rgba> = roles.iter().map(|r| r.of(&t)).collect();
         assert_eq!(kinds(every(Paint::Scheme)), want);

@@ -197,7 +197,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     },
     look_group!(notifications),
     Group {
-        title: "Notifications",
+        title: "Behaviour",
         rows: &[
             Row {
                 path: "notifications.serve",
@@ -310,8 +310,13 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+];
+
+/// How the notifications look as they show, a part of its own, which is no
+/// widget's: the widget's part holds what the bell and its panel do.
+pub(in crate::settings) const AS_THEY_SHOW: &[Group] = &[
     Group {
-        title: "As They Show",
+        title: "Look",
         rows: &[
             Row {
                 path: "notifications.width",
@@ -340,6 +345,11 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 control: Control::Toggle,
                 get: |c| Value::Bool(c.notifications.pictures),
             },
+        ],
+    },
+    Group {
+        title: "Time left",
+        rows: &[
             Row {
                 path: "notifications.time_left.show",
                 about: "A line along the bottom that drains as it goes.",
@@ -435,7 +445,7 @@ const CLOCK: Control = Control::Slider(Slider {
 /// back, and the quiet hours that turn it on every day.
 pub(in crate::settings) const DND_GROUPS: &[Group] = &[
     Group {
-        title: "Do Not Disturb",
+        title: "Switch",
         rows: &[
             // Do not disturb itself holds while tonish runs, as the bell's
             // panel and the messages turn it, and goes to no file.

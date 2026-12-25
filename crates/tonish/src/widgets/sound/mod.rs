@@ -204,7 +204,9 @@ impl Sound {
             size,
             k,
             side: symbols.side,
-            reach: std::array::from_fn(|i| icon_badge::reach(symbols, speaker, i + 1)),
+            reach: std::array::from_fn(|i| {
+                icon_badge::reach(symbols, speaker, fit.orientation, i + 1)
+            }),
             length,
             orientation: fit.orientation,
             percent: settings.percent,
@@ -349,7 +351,7 @@ impl Sound {
     }
 
     /// Along the bar, what the microphone takes before the speaker while
-    /// an app hears it.
+    /// an app hears it: nothing down a side, where it doesn't show.
     fn mic_length(&self, faces: &[InUse]) -> f32 {
         let recording = faces.iter().filter(|f| f.doing != Use::Plays).count();
         if recording == 0 || self.orientation != Orientation::Horizontal {
@@ -362,7 +364,7 @@ impl Sound {
     /// Along the bar, how far the stack of `apps` on the speaker's or the
     /// microphone's corner reaches past it, before it and after it.
     fn stack_reach(&self, apps: usize) -> (f32, f32) {
-        if apps == 0 || self.orientation != Orientation::Horizontal {
+        if apps == 0 {
             return (0.0, 0.0);
         }
         let (before, after) = self.reach[apps.min(MOST_BADGES) - 1];
@@ -382,7 +384,7 @@ impl Sound {
     /// whose middle is `c` and whose box is `side` square. Each is its own
     /// icon, or its first letter on a disc of a colour from its name where
     /// the theme has no icon.
-    fn draw_stack(scene: &mut Scene, pen: &mut Pen, stack: &[&InUse], c: Point, side: f32) {
+    fn draw_stack(&self, scene: &mut Scene, pen: &mut Pen, stack: &[&InUse], c: Point, side: f32) {
         let px = (icon_badge::size(&pen.icons, side) * pen.scale).round() as u32;
         let badges = (stack.iter())
             .map(|f| match icons::icon(&f.icon, px) {
@@ -394,7 +396,7 @@ impl Sound {
                 }
             })
             .collect();
-        icon_badge::stack(scene, pen, c, side, badges);
+        icon_badge::stack(scene, pen, c, side, self.orientation, badges);
     }
 
     /// The picture of the output `d`, or the input, as the bar and the
@@ -875,7 +877,7 @@ impl Widget for Sound {
                 (Symbol::MicMuted, rest.faded(0.5))
             };
             pen.icon(scene, symbol, m, side, ink);
-            Self::draw_stack(scene, pen, &recording, m, side);
+            self.draw_stack(scene, pen, &recording, m, side);
         }
         let playing = Self::stack(&faces, |u| u == Use::Plays);
         let (before, after) = self.stack_reach(playing.len());
@@ -883,13 +885,13 @@ impl Widget for Sound {
             let x = start + self.mic_length(&faces) + before + side / 2.0;
             Point::new(x, center.y)
         } else {
-            center
+            // After the room its apps take before it along the bar.
+            let top = center.y - self.length() / 2.0 + ROOM * self.k;
+            Point::new(center.x, top + before + side / 2.0)
         };
         let (symbol, color) = Self::speaker(d, pen);
         pen.icon(scene, symbol, c, side, color);
-        if horizontal {
-            Self::draw_stack(scene, pen, &playing, c, side);
-        }
+        self.draw_stack(scene, pen, &playing, c, side);
         if !horizontal || !self.percent {
             return;
         }
@@ -1086,12 +1088,41 @@ mod tests {
     /// The sound on a bar along the top, with the shipped icons as `set`
     /// leaves them.
     fn with_icons(set: impl FnOnce(&mut Symbols)) -> Sound {
+        on_a_bar(Orientation::Horizontal, set)
+    }
+
+    /// As [`with_icons`], on a bar of `orientation`.
+    fn on_a_bar(orientation: Orientation, set: impl FnOnce(&mut Symbols)) -> Sound {
         let config = config::Config::default();
         let mut symbols = Symbols::from_config(&config);
         set(&mut symbols);
-        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let fit = Fit::new(orientation, config.bar.thickness);
         let size = config.font.size;
         with_pen(|pen| Sound::new(&config.sound, &symbols, size, fit, pen.fonts))
+    }
+
+    const CORNERS: [BadgeCorner; 4] = [
+        BadgeCorner::TopLeft,
+        BadgeCorner::TopRight,
+        BadgeCorner::BottomLeft,
+        BadgeCorner::BottomRight,
+    ];
+
+    fn top(corner: BadgeCorner) -> bool {
+        matches!(corner, BadgeCorner::TopLeft | BadgeCorner::TopRight)
+    }
+
+    /// What `s` draws round `center` by a pen with the badges on `corner`,
+    /// and the icons among it.
+    fn on_bar(s: &Sound, center: Point, corner: BadgeCorner) -> (Scene, Vec<symbols::Drawn>) {
+        drawn(|| {
+            with_pen(|pen| {
+                pen.icons.badge_corner = corner;
+                let mut scene = Scene::new();
+                s.draw(&mut scene, center, pen);
+                scene
+            })
+        })
     }
 
     /// The sound on a bar along the top, its badges `share` of the speaker
@@ -1190,7 +1221,7 @@ mod tests {
             let scene = with_pen(|pen| {
                 pen.icons.badge_size = share;
                 let mut scene = Scene::new();
-                Sound::draw_stack(&mut scene, pen, &stack, Point::new(0.0, 0.0), side);
+                s.draw_stack(&mut scene, pen, &stack, Point::new(0.0, 0.0), side);
                 scene
             });
             let end = (scene.shapes.iter())
@@ -1252,6 +1283,77 @@ mod tests {
                 let want = (MIC_ROOM + 0.1 * s.side * symbols::INK) * s.k;
                 assert!((gap - want).abs() < 1e-3, "{corner:?}: {gap}");
             }
+        }
+    }
+
+    /// Two apps that play, on every corner, each a letter on a disc of its
+    /// own colour: the first lies on the speaker's corner and the second a
+    /// peek further along the bar, down from a bottom corner and up from a
+    /// top one, and neither to the side.
+    #[test]
+    fn down_a_side_the_apps_fan_along_the_bar_and_the_speaker_stays_in_its_middle() {
+        let center = Point::new(20.0, 300.0);
+        pulse::playing(&["mpv", "Firefox"]);
+        for corner in CORNERS {
+            let s = on_a_bar(Orientation::Vertical, |symbols| {
+                symbols.badge_corner = corner;
+            });
+            let (scene, icons) = on_bar(&s, center, corner);
+            let [speaker] = icons[..] else {
+                panic!("{corner:?}: {icons:?}");
+            };
+            assert_eq!(speaker.center.x, center.x, "{corner:?}");
+            let disc = |app: &str| {
+                let color = icon_badge::hue(app);
+                let disc = scene.shapes.iter().find(|shape| shape.color() == color);
+                let [p0, p1] = disc.unwrap_or_else(|| panic!("{corner:?}: {app}")).bounds();
+                Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0)
+            };
+            let (first, second) = (disc("mpv"), disc("Firefox"));
+            let at = icon_badge::corner(speaker.center, speaker.side, corner);
+            let off = (first.x - at.x).hypot(first.y - at.y);
+            assert!(off < 1e-3, "{corner:?}: the first off by {off}");
+            assert!((second.x - at.x).abs() < 1e-3, "{corner:?}");
+            let away = second.y - first.y;
+            assert!(
+                if top(corner) { away < 0.0 } else { away > 0.0 },
+                "{corner:?}"
+            );
+        }
+    }
+
+    /// The widget grows by what two apps' badges reach along the bar, on
+    /// the corner's side alone, and they keep the room at the widget's end
+    /// and a tenth of the ink from its end on that side.
+    #[test]
+    fn down_a_side_the_widget_is_as_long_as_its_apps_reach() {
+        let center = Point::new(20.0, 300.0);
+        for corner in CORNERS {
+            let s = on_a_bar(Orientation::Vertical, |symbols| {
+                symbols.badge_corner = corner;
+            });
+            pulse::playing(&[]);
+            let alone = s.length();
+            pulse::playing(&["mpv", "Firefox"]);
+            let (before, after) = s.stack_reach(2);
+            let top = top(corner);
+            assert_eq!((before > 0.0, after > 0.0), (top, !top), "{corner:?}");
+            assert_eq!(s.length(), alone + before + after, "{corner:?}");
+            let (scene, _) = on_bar(&s, center, corner);
+            let surface = with_pen(|pen| pen.theme.surface);
+            let rings = (scene.shapes.iter()).filter(|shape| shape.color() == surface);
+            let (start, end) = rings.fold((f32::MAX, f32::MIN), |(a, b), shape| {
+                let [p0, p1] = shape.bounds();
+                (a.min(p0.y), b.max(p1.y))
+            });
+            let room = (ROOM + 0.1 * s.side * symbols::INK) * s.k;
+            let half = s.length() / 2.0;
+            let gap = if top {
+                start - (center.y - half)
+            } else {
+                center.y + half - end
+            };
+            assert!((gap - room).abs() < 1e-3, "{corner:?}: {gap}");
         }
     }
 

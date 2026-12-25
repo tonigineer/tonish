@@ -863,7 +863,7 @@ mod tests {
         assert!(found[0].more);
         assert_eq!(
             found[0].about,
-            "Thickness · Bar › Size and position · 44 px"
+            "Thickness · Bar › Size & Position › Placement · 44 px"
         );
         let with = shipped();
         let all = offer("set ", 1000, &[], false, &with);
@@ -1001,18 +1001,18 @@ mod tests {
         assert_eq!(
             texts(&found),
             [
-                "reset bar.thickness",
                 "reset animation",
                 "reset animation.wobble",
-                "reset animation.wobble.amount"
+                "reset animation.wobble.amount",
+                "reset bar.thickness"
             ]
         );
-        assert_eq!(found[0].act, Act::Unset(vec!["bar.thickness"]));
-        let Act::Unset(springs) = &found[1].act else {
-            panic!("{:?}", found[1].act);
+        assert_eq!(found[3].act, Act::Unset(vec!["bar.thickness"]));
+        let Act::Unset(springs) = &found[0].act else {
+            panic!("{:?}", found[0].act);
         };
         assert!(springs.len() > 1 && springs.contains(&"animation.wobble.amount"));
-        assert_eq!(found[3].act, Act::Unset(vec!["animation.wobble.amount"]));
+        assert_eq!(found[2].act, Act::Unset(vec!["animation.wobble.amount"]));
     }
 
     // ── The bar and the profiles ─────────────────────────────────────────────

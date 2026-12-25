@@ -485,7 +485,7 @@ impl Shell {
                 }
             }
             settings::Response::Change(change) => {
-                // The About area's switches, the game mode and Do not
+                // The drawing's switches, the game mode and Do not
                 // disturb hold while tonish runs, as the command line's and
                 // the messages' do, and go to no file.
                 let (session, change): (Vec<_>, Vec<_>) = change

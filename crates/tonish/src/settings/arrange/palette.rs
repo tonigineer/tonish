@@ -18,7 +18,7 @@ const CHIP_START: f32 = 4.0;
 const CHIP_END: f32 = 10.0;
 pub(super) const CHIP_SEP: f32 = 7.0;
 pub(super) const COUNT_GAP: f32 = 8.0;
-pub(super) const BADGE: (f32, f32) = (18.0, 16.0);
+pub(in crate::settings) const BADGE: (f32, f32) = (18.0, 16.0);
 /// In a line of the palette: the room over and under its chips, and
 /// between the column of the area's name and them.
 const LINE_PAD: f32 = 5.0;

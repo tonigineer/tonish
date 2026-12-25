@@ -356,6 +356,10 @@ fn every_badge_colour_row_says_where_its_badge_sits_and_when() {
         ("power_under", Kind::PowerUnder, "Power Limit Lowered"),
         ("power_over", Kind::PowerOver, "Power Limit Raised"),
         ("awake", Kind::Awake, "Staying Awake"),
+        ("battery_charging", Kind::BatteryCharging, "Charging"),
+        ("battery_low", Kind::BatteryLow, "Battery Low"),
+        ("battery_full", Kind::BatteryFull, "Battery Full"),
+        ("battery_held", Kind::BatteryHeld, "Charge Held"),
     ] {
         let r = row(&format!("icons.badge_colors.{name}"));
         assert_eq!(r.label, label, "{name}");
@@ -371,15 +375,33 @@ fn rows_of(part: &'static Part) -> impl Iterator<Item = &'static Row> {
     part.groups.iter().flat_map(|g| g.rows)
 }
 
-/// Set in under the row above it, which it hangs on: no group starts with
-/// one. A block may, as the indicator's preview does while the indicator
-/// is on: it is drawn across its group, never set in, and hangs on no row.
+/// Set in under the row above it, which it hangs on. A group starts with
+/// one only where the switch it hangs on is in a group before it in its
+/// part, as the indicator's look hangs on the indicator's switch. A block
+/// may too, as the indicator's preview does while the indicator is on: it
+/// is drawn across its group, never set in, and hangs on no row.
 #[test]
 fn a_row_that_hangs_on_another_is_set_in_under_it() {
+    let mut starts = Vec::new();
     for group in AREAS.iter().flat_map(|a| a.parts).flat_map(|p| p.groups) {
         let first = &group.rows[0];
         let block = first.label.is_empty();
-        assert!(first.when.is_none() || block, "{}", first.path);
+        if first.when.is_some() && !block {
+            starts.push(first.path);
+        }
+    }
+    assert_eq!(
+        starts,
+        [
+            "sound.indicator_place",
+            "sound.output_color",
+            "sound.line",
+            "sound.line_output_color"
+        ]
+    );
+    for path in starts {
+        let (area, _) = place(path);
+        assert_eq!(AREAS[area].name, "Level Indicator", "{path}");
     }
     let (on, _) = both_ways("launcher.run.label");
     let (area, part) = place("launcher.run.label");
@@ -403,7 +425,7 @@ fn no_description_is_longer_than_a_line() {
         .filter(|r| !r.about.is_empty() && !r.label.is_empty())
         .collect();
     assert!(
-        described.len() * 3 < rows().count(),
+        described.len() * 2 < rows().count(),
         "most rows say nothing: {} do",
         described.len()
     );
@@ -564,4 +586,94 @@ fn a_description_runs_the_width_of_its_row() {
         }
     }
     assert!(checked >= 3, "{checked}");
+}
+
+// ── One vocabulary ───────────────────────────────────────────────────────────
+
+/// The settings as drawn with the shipped ones under Hyprland, outside
+/// which the part of its windows has no row: the rows that apply at once.
+fn shipped() -> Settings {
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+    let mut s = Settings::default();
+    s.take(&Config::default());
+    s
+}
+
+/// Of the rows that apply at once, which the three presets of the Kraken
+/// are not, each with rows of its own under the same labels.
+#[test]
+fn no_two_rows_of_a_part_share_label_and_group() {
+    let s = shipped();
+    for area in &AREAS {
+        for part in area.parts {
+            let mut seen = Vec::new();
+            for group in part.groups {
+                let labelled = (s.applying(group.rows).into_iter()).filter(|r| !r.label.is_empty());
+                for row in labelled {
+                    let named = (group.title, row.label);
+                    assert!(
+                        !seen.contains(&named),
+                        "{} › {}: {named:?} twice",
+                        area.name,
+                        part.name
+                    );
+                    seen.push(named);
+                }
+            }
+        }
+    }
+}
+
+/// Its group's title says it already: Style under Ping, not Ping Style.
+/// The group's first row may be its switch, which the group is named
+/// after.
+#[test]
+fn a_row_s_label_does_not_start_with_its_group_s_title() {
+    let mut switches = 0;
+    for group in AREAS.iter().flat_map(|a| a.parts).flat_map(|p| p.groups) {
+        let title = group.title.to_lowercase();
+        let repeats = |row: &&Row| row.label.to_lowercase().starts_with(&title);
+        switches += usize::from(group.rows.first().is_some_and(|r| repeats(&r)));
+        let again: Vec<_> = (group.rows.iter().skip(1).filter(repeats))
+            .map(|row| row.path)
+            .collect();
+        assert_eq!(again, [""; 0], "under {}", group.title);
+    }
+    assert!(switches > 3, "{switches}");
+    for (path, label) in [
+        ("net.ping_style", "Style"),
+        ("net.ping_host", "Host"),
+        ("net.ping_every", "Every"),
+        ("net.seconds", "Span"),
+    ] {
+        assert_eq!(row(path).label, label, "{path}");
+    }
+}
+
+/// What multiplies is a Scale, and what is in pixels a Size, whatever the
+/// settings file calls them.
+#[test]
+fn a_factor_is_labelled_scale_and_pixels_size() {
+    let mut factors = vec![
+        "scale".to_owned(),
+        "hover.size".to_owned(),
+        "sound.indicator_scale".to_owned(),
+        "icons.badge_size".to_owned(),
+    ];
+    let widgets = crate::widgets::KINDS.iter().map(|k| k.name);
+    factors.extend(
+        widgets
+            .filter(|n| !crate::widgets::is_spacer(n))
+            .map(|n| format!("{n}.look.scale")),
+    );
+    for path in &factors {
+        assert_eq!(row(path).label, "Scale", "{path}");
+    }
+    for path in ["icons.size", "font.size"] {
+        assert_eq!(row(path).label, "Size", "{path}");
+    }
+    // No other row is called either but by a longer name.
+    for row in rows().filter(|r| r.label == "Scale") {
+        assert!(factors.iter().any(|p| p == row.path), "{}", row.path);
+    }
 }

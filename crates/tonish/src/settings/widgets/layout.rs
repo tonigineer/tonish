@@ -1,4 +1,4 @@
-//! The layout's part of the Workspaces area: what it shows on the bar.
+//! The layout's part of the Desktop area: what it shows on the bar.
 
 use super::super::areas::{Control, Group, Row, group, place};
 use super::look::look_group;

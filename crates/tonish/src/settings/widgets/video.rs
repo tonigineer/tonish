@@ -1,4 +1,4 @@
-//! The video's part of the Sound area: what it shows on the bar, the
+//! The video's part of the Media area: what it shows on the bar, the
 //! login its card's recommendations load with, and how a video plays and
 //! the card shows it. What it plays comes from `tonish msg video play` and
 //! the recommendations.

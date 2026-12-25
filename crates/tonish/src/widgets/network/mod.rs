@@ -123,7 +123,9 @@ impl Network {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
-            reach: std::array::from_fn(|i| icon_badge::reach(symbols, symbols.side, i + 1)),
+            reach: std::array::from_fn(|i| {
+                icon_badge::reach(symbols, symbols.side, fit.orientation, i + 1)
+            }),
             orientation: fit.orientation,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             signal: settings.signal && fit.orientation == Orientation::Horizontal,

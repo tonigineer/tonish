@@ -2,10 +2,10 @@ use std::time::Instant;
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
-use super::areas::{AREAS, Control, Kind, MIXED, Part, Slider};
+use super::areas::{AREAS, Control, Kind, MIXED, Part, Section, Slider};
 use super::layout::*;
 use super::picker::preview;
-use super::scroll::{Run, mark};
+use super::scroll::{Run, TAG_FADE, in_sight, mark, through};
 use super::*;
 use crate::changes::{Changes, Value};
 use crate::config::Config;
@@ -94,6 +94,9 @@ impl Settings {
             let at = card.at(g[0].x + m.inset(), g[0].y + m.title() / 2.0 + 2.0);
             card.write(title, at, Align::Start, m.small(), card.ink(0.45));
         }
+        if self.indexing() {
+            self.draw_index(card, size);
+        }
         if laid.groups.is_empty() && self.searching() {
             let at = card.at(v0.x + m.inset(), v0.y + m.row() / 2.0);
             let none = "No setting by that name.";
@@ -138,8 +141,9 @@ impl Settings {
             self.draw_stage(card, stage, (config, screen, changes), now);
         }
         card.scene.set_window(shown);
-        if beside {
-            self.draw_marks(card, size);
+        let gauge = self.gauge(size);
+        if !gauge.is_empty() {
+            self.draw_gauge(card, size, &gauge);
         } else if let Some((a, b)) = self.rows_thumb(size).filter(|_| !self.sheet_open()) {
             let lit = self.lit(Hit::Bar(Bar::Rows)) || self.bar == Some(Bar::Rows);
             let x = v1.x + 6.0;
@@ -204,6 +208,8 @@ impl Settings {
         card.icon(Symbol::Close, middle, 13.0, card.ink(0.7));
         let title = if self.searching() {
             format!("“{}”", self.query.trim())
+        } else if self.index {
+            Section::Widgets.name().to_owned()
         } else {
             self.area().name.to_owned()
         };
@@ -215,8 +221,9 @@ impl Settings {
         card.write(&title, at, Align::Start, size_of, card.ink(0.95));
     }
 
-    /// The sidebar: the profile and the areas, the one that shows marked
-    /// in the accent. Folded out over the page, it has a ground of its own.
+    /// The sidebar: the profile and the areas, each section's under its
+    /// heading, the one that shows marked in the accent. Folded out over
+    /// the page, it has a ground of its own.
     fn draw_side(&self, card: &mut Card, size: (f32, f32)) {
         if self.folded(size) {
             let side @ [_, b] = self.side_rect(size);
@@ -235,10 +242,35 @@ impl Settings {
             fade: [0.0, at.min(ROWS_FADE), 0.0, (most - at).min(ROWS_FADE)],
         };
         let shown = card.scene.set_window(Some(window));
+        for section in Section::ALL {
+            let Some([a, b]) = self.section_rect(section, size) else {
+                continue;
+            };
+            // Fainter than an area's name, since it is none; the widgets'
+            // alone takes a press, and so lights up and has an arrow, and
+            // is marked while their index shows.
+            let index = section == Section::Widgets;
+            let (chosen, lit) = (index && self.indexing(), index && self.lit(Hit::Index));
+            let alpha = if chosen || lit {
+                emphasis(chosen, lit)
+            } else {
+                0.4
+            };
+            let (ink, small) = (card.ink(alpha), self.m.small());
+            // Nearer its own areas than the section before.
+            let middle = b.y - small;
+            let at = card.at(a.x + 12.0, middle);
+            card.write(section.name(), at, Align::Start, small, ink);
+            if index {
+                let at = card.at(b.x - 12.0, middle);
+                card.icon(Symbol::ChevronRight, at, small, ink);
+            }
+        }
         for (i, area) in AREAS.iter().enumerate() {
             let r @ [a, b] = self.area_rect(i, size);
-            // What the search found is of every area, and so of none.
-            let chosen = i == self.area && !self.searching();
+            // What the search found is of every area, and so of none, as
+            // the widgets' index is.
+            let chosen = i == self.area && !self.searching() && !self.index;
             let lit = self.lit(Hit::Area(i));
             if chosen {
                 card.fill(r, 7.0, card.ink(0.06));
@@ -554,6 +586,9 @@ impl Settings {
                 .entry(part.name)
                 .or_insert_with(|| pen.width(part.name, self.m.label()));
         }
+        (self.widths)
+            .entry(THROUGH)
+            .or_insert_with(|| pen.width(THROUGH, self.m.small()));
         let across = self.column(size);
         let mut named = Vec::new();
         for s in self.shown().into_iter().flat_map(|s| s.groups) {
@@ -584,37 +619,122 @@ impl Settings {
         self.measure_editor(size, pen);
     }
 
-    /// The page's scrollbar before the column, where the window is wide
-    /// enough: its track down the view, a tick at each part's start with
-    /// the part's name, the part in view marked in the accent as its tab
-    /// is, and the thumb, in the accent too, where the page scrolls.
-    fn draw_marks(&self, card: &mut Card, size: (f32, f32)) {
+    /// The `gauge` of the page's parts after the column: each part's
+    /// stretch faint, and coloured over them in the accent what of the page
+    /// is in sight, across two stretches where two parts are. Beside each
+    /// stretch stands its part's name, where the window has the room, the
+    /// one whose tab is marked with how far the view is through it.
+    fn draw_gauge(&self, card: &mut Card, size: (f32, f32), gauge: &[Stretch]) {
+        if self.sheet_open() {
+            return;
+        }
+        let x = self.gauge_x(size);
+        let bar = |a: f32, b: f32| rect(x - GAUGE / 2.0, a, x + GAUGE / 2.0, b);
         let [v0, v1] = self.view(size);
-        let x = self.track_x(size);
-        card.fill(rect(x - 1.0, v0.y, x + 1.0, v1.y), 1.0, card.ink(0.08));
-        let part = self.part_index();
-        let label = self.m.label();
-        for m in self.marks(size) {
-            let tick = rect(x - 10.0, m.tick - 1.0, x + 2.0, m.tick + 1.0);
-            card.fill(tick, 1.0, card.ink(0.25));
-            let ink = if m.part == part {
-                card.accent(1.0)
-            } else if self.lit(Hit::Tab(m.part)) {
-                card.ink(0.85)
-            } else {
-                card.ink(0.4)
+        let at = self.scrolled().at;
+        let view = (at, at + v1.y - v0.y);
+        let mut seen: Option<(f32, f32)> = None;
+        for s in gauge {
+            let (a, b) = s.span;
+            let lit = self.lit(Hit::Gauge(s.part));
+            card.fill(
+                bar(a, b),
+                GAUGE / 2.0,
+                card.ink(if lit { 0.24 } else { 0.1 }),
+            );
+            let Some((c, d)) = in_sight(view, s.page, s.span) else {
+                continue;
             };
+            seen = Some((seen.map_or(c, |(start, _)| start), d));
+            if d - c >= 1.0 {
+                // A sliver at a stretch's end is no rounder than it is long.
+                let round = (GAUGE / 2.0).min((d - c) / 2.0);
+                card.fill(bar(c, d), round, card.accent(1.0));
+            }
+        }
+        let part = self.part_index();
+        let Some(current) = gauge.iter().find(|s| s.part == part) else {
+            return;
+        };
+        let (from, to) = current.page;
+        let percent = (through(at, (from, to - (view.1 - view.0))) * 100.0).round();
+        let percent = format!("{percent} %");
+        let (label, small) = (self.m.label(), self.m.small());
+        let marks = self.marks(size, gauge);
+        for m in &marks {
             let [a, b] = m.name;
+            let middle = (a.y + b.y) / 2.0;
             let name = self.area().parts[m.part].name;
-            let name = card.pen.fit_in(Family::Sans, name, b.x - a.x, label);
-            let at = card.at(b.x, (a.y + b.y) / 2.0);
-            card.write(&name, at, Align::End, label, ink);
+            if m.part != part {
+                let lit = self.lit(Hit::Tab(m.part)) || self.lit(Hit::Gauge(m.part));
+                let ink = card.ink(if lit { 0.8 } else { 0.4 });
+                let name = card.pen.fit_in(Family::Sans, name, b.x - a.x, label);
+                card.write(&name, card.at(a.x, middle), Align::Start, label, ink);
+                continue;
+            }
+            let room = b.x - a.x - PATH_GAP - card.pen.width(&percent, small);
+            let name = card.pen.fit_in(Family::Sans, name, room, label);
+            let after = a.x + card.pen.width(&name, label) + PATH_GAP;
+            card.write(
+                &name,
+                card.at(a.x, middle),
+                Align::Start,
+                label,
+                card.ink(0.95),
+            );
+            let at = card.at(after, middle);
+            card.write(&percent, at, Align::Start, small, card.accent(1.0));
         }
-        if let Some((a, b)) = self.rows_thumb(size).filter(|_| !self.sheet_open()) {
-            let lit = self.lit(Hit::Bar(Bar::Rows)) || self.bar == Some(Bar::Rows);
-            let alpha = if lit { 1.0 } else { 0.75 };
-            card.fill(rect(x - 2.5, a, x + 2.5, b), 2.5, card.accent(alpha));
+        if !marks.is_empty() {
+            return;
         }
+        // Without the room for the names, a tag by the gauge: the name of
+        // another part's stretch under the pointer, or else of the part at
+        // the top with how far through it, by what is coloured. It stands
+        // after the gauge, and before it only where the column couldn't
+        // make room.
+        let pointed = gauge.iter().find(|s| self.lit(Hit::Gauge(s.part)));
+        let held = self.bar == Some(Bar::Gauge);
+        let alpha = if pointed.is_some() || held || self.scrolled().moving() {
+            1.0
+        } else {
+            (self.tag_left / TAG_FADE).min(1.0)
+        };
+        if alpha <= 0.0 {
+            return;
+        }
+        let other = pointed.filter(|s| s.part != part && !held);
+        let (name, percent, level) = match other {
+            Some(s) => (self.area().parts[s.part].name, None, s.span),
+            None => {
+                let name = self.area().parts[part].name;
+                (name, Some(percent), seen.unwrap_or(current.span))
+            }
+        };
+        let pad = self.m.tab_pad();
+        let h = self.m.about_line() + pad;
+        let figure = (percent.as_deref()).map_or(0.0, |p| card.pen.width(p, small) + PATH_GAP);
+        let w = card.pen.width(name, label) + figure + 2.0 * pad;
+        let start = if self.tag_after(size) {
+            x + GAUGE / 2.0 + pad
+        } else {
+            x - GAUGE / 2.0 - pad - w
+        };
+        let end = start + w;
+        // Level with what it names, as far as the room has it whole.
+        let low = (v1.y - h / 2.0).max(v0.y + h / 2.0);
+        let middle = ((level.0 + level.1) / 2.0).clamp(v0.y + h / 2.0, low);
+        let tag = rect(start, middle - h / 2.0, end, middle + h / 2.0);
+        let surface = card.pen.theme.surface;
+        let card = &mut card.faint(alpha);
+        card.fill(tag, 6.0, surface.alpha(card.fade));
+        card.fill(tag, 6.0, card.ink(0.1));
+        if let Some(percent) = &percent {
+            let at = card.at(end - pad, middle);
+            card.write(percent, at, Align::End, small, card.accent(1.0));
+        }
+        let at = card.at(end - pad - figure, middle);
+        card.write(name, at, Align::End, label, card.ink(0.9));
     }
 
     /// For the card's layout, in a window `size` large with the window's

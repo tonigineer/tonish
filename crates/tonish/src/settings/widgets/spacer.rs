@@ -1,4 +1,4 @@
-//! The spacers' settings, in the Bar area's Widgets group, which the
+//! The spacers' settings, in the Bar area's Widgets part, which the
 //! ruler over the bar's parts sets rather than the part shows them: each
 //! is the width of every spacer of its kind, and the ruler keeps them in
 //! order. The search and the command line still find them as sliders,

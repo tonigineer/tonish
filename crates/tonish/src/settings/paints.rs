@@ -21,6 +21,7 @@ use crate::changes::Value;
 use crate::config::{BadgeColors, Config, Paint, Role, color_text, paint_text, parse_paint};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
+use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::theme::schemes::{self, Scheme};
 use crate::widgets::Align;
@@ -86,6 +87,10 @@ fn on_icon(kind: icon_badge::Kind) -> (Symbol, Inside) {
         Kind::Unseen => (Symbol::Bell, Inside::Digits("3".into())),
         Kind::PowerUnder | Kind::PowerOver => (Symbol::Gpu, Inside::Symbol(Symbol::Bolt)),
         Kind::Awake => (Symbol::Power, Inside::Symbol(Symbol::Cup)),
+        Kind::BatteryCharging => (Symbol::Battery, Inside::Symbol(Symbol::Bolt)),
+        Kind::BatteryLow => (Symbol::Battery, Inside::Letter('!')),
+        Kind::BatteryFull => (Symbol::Battery, Inside::Symbol(Symbol::Check)),
+        Kind::BatteryHeld => (Symbol::Battery, Inside::Symbol(Symbol::Shield)),
     }
 }
 
@@ -472,7 +477,16 @@ impl Settings {
         let from = card.scene.shapes.len();
         let rest = card.pen.icons.rest(theme);
         card.icon(symbol, c, side, rest);
-        icon_badge::stack(card.scene, card.pen, c, side, vec![(inside, color)]);
+        // The tile is no bar; one badge sits the same on either.
+        let badges = vec![(inside, color)];
+        icon_badge::stack(
+            card.scene,
+            card.pen,
+            c,
+            side,
+            Orientation::Horizontal,
+            badges,
+        );
         card.scene.fade(from, card.fade);
         let button @ [b0, b1] = picker_rect(p);
         let lit = self.lit(Hit::PaintButton(p.row.path)) || self.painting == Some(p.row.path);

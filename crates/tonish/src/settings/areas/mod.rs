@@ -19,21 +19,22 @@ use crate::panel::{Orientation, SHORTEST, SPANS_WITHIN};
 
 mod about;
 mod appearance;
-mod apps;
 mod bar;
-mod clock;
 mod colours;
+mod desktop;
+mod drawing;
+mod indicator;
+mod media;
+mod motion;
 mod network;
 mod notifications;
 mod panels;
 mod power;
-mod screens;
-mod sound;
+mod screen;
 mod system;
-mod workspaces;
 
-pub(super) use appearance::override_left_out;
-pub(super) use screens::window_look_left_out;
+pub(super) use colours::override_left_out;
+pub(super) use screen::window_look_left_out;
 
 /// How a row sets its setting.
 #[derive(Clone, Copy, Debug)]
@@ -178,7 +179,7 @@ impl Board {
 }
 
 /// The pictures of what the settings make, each drawn by the shell's own
-/// drawing of it: the Sound area's by the indicator's, and the
+/// drawing of it: the Level Indicator area's by the indicator's, and the
 /// Notifications area's by the column's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Preview {
@@ -639,8 +640,38 @@ pub(super) struct Part {
     pub(super) widget: Option<&'static str>,
 }
 
+/// The sections the sidebar lists the areas in, each under its heading:
+/// how tonish looks, the shell's own surfaces, the bar's widgets, and
+/// tonish itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Section {
+    Look,
+    Shell,
+    Widgets,
+    Tonish,
+}
+
+impl Section {
+    pub(super) const ALL: [Section; 4] = [
+        Section::Look,
+        Section::Shell,
+        Section::Widgets,
+        Section::Tonish,
+    ];
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Section::Look => "Look",
+            Section::Shell => "Shell",
+            Section::Widgets => "Widgets",
+            Section::Tonish => "tonish",
+        }
+    }
+}
+
 pub(super) struct Area {
     pub(super) name: &'static str,
+    pub(super) section: Section,
     pub(super) symbol: Symbol,
     pub(super) parts: &'static [Part],
 }
@@ -698,20 +729,23 @@ pub(super) fn largest(radii: [f32; 4]) -> f32 {
 /// The About area, the last.
 pub(super) const ABOUT: usize = AREAS.len() - 1;
 
-pub(super) const AREAS: [Area; 14] = [
+/// The areas, in the sidebar's order: each section's together, in the
+/// order of [`Section::ALL`].
+pub(super) const AREAS: [Area; 15] = [
     appearance::AREA,
     colours::AREA,
+    motion::AREA,
     bar::AREA,
-    screens::AREA,
+    screen::AREA,
     panels::AREA,
-    sound::AREA,
+    indicator::AREA,
+    notifications::AREA,
+    desktop::AREA,
+    media::AREA,
     network::AREA,
     system::AREA,
-    workspaces::AREA,
-    apps::AREA,
-    notifications::AREA,
-    clock::AREA,
     power::AREA,
+    drawing::AREA,
     about::AREA,
 ];
 

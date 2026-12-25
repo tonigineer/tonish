@@ -7,6 +7,7 @@ use crate::settings::widgets::{battery, gamemode, power, powermode};
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Power",
+    section: Section::Widgets,
     symbol: Symbol::Power,
     parts: &[
         Part {

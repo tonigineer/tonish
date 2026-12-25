@@ -38,9 +38,44 @@ pub(super) fn place(area: &Area, part: &Part) -> String {
     }
 }
 
+/// Words a setting is looked for by that are neither where it is, in its
+/// label, in what the window says it does nor in its path: by the path, or
+/// by a section of the settings, which stands for every row under it.
+const KEYWORDS: &[(&str, &[&str])] = &[
+    ("sound.step", &["volume", "loudness"]),
+    ("sound.most", &["volume", "loudness"]),
+    ("sound.indicator", &["osd"]),
+    ("notifications.dnd", &["dnd", "silence", "mute"]),
+    ("session.dnd", &["dnd", "silence", "mute"]),
+    ("animation.max_fps", &["fps"]),
+    ("session.cpu_only", &["gpu", "software"]),
+    ("network", &["wifi", "vpn", "ethernet"]),
+    ("net", &["speed", "upload", "download"]),
+    ("bar.hide", &["autohide"]),
+    ("theme", &["dark", "light"]),
+    ("hyprland", &["gaps", "rounding"]),
+    ("workspaces", &["desktops"]),
+    ("power", &["shutdown", "reboot", "suspend"]),
+    ("launcher", &["search", "run"]),
+    ("corners", &["border", "rounded"]),
+    ("frame", &["border", "rounded"]),
+];
+
+/// The [`KEYWORDS`] of the setting at `path`: its own, and those of every
+/// section it is under, which ends at a dot, so that `net` is no section
+/// of `network.capsule`.
+fn keywords(path: &str) -> impl Iterator<Item = &'static str> {
+    (KEYWORDS.iter())
+        .filter(move |(key, _)| {
+            (path.strip_prefix(key)).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
+        .flat_map(|(_, words)| words.iter().copied())
+}
+
 /// Whether `row`, in `group` at `place`, is found by `words`, in lower
 /// case with hyphens as spaces: by where it is, by its group, by its label,
-/// or by its name in the settings file. A hyphen in them reads as a space
+/// by what the window says it does, by its name in the settings file, or
+/// by one of its [`KEYWORDS`]. A hyphen in them reads as a space
 /// and as nothing, since a word such as Auto-hide is written open and
 /// closed too, so that "auto hide", "autohide" and "auto-hide" all find it.
 fn matches(words: &str, place: &str, group: &Group, row: &Row) -> bool {
@@ -50,7 +85,13 @@ fn matches(words: &str, place: &str, group: &Group, row: &Row) -> bool {
         let closed = || text.replace('-', "").contains(words);
         text.contains(words) || (text.contains('-') && (open() || closed()))
     };
-    row.found() && (has(place) || has(group.title) || has(row.label) || has(row.path))
+    row.found()
+        && (has(place)
+            || has(group.title)
+            || has(row.label)
+            || has(row.about)
+            || has(row.path)
+            || keywords(row.path).any(has))
 }
 
 impl Settings {
@@ -245,5 +286,33 @@ impl Settings {
             Point::new(end, r1.y),
         ];
         self.draw_text(card, inner, (&chars, edit.map(|e| &e.typing)), said)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::areas::rows;
+    use super::*;
+
+    /// A key no setting is at or under finds nothing, and nobody would
+    /// know: a setting renamed would lose its words.
+    #[test]
+    fn every_keyword_s_path_is_a_setting_s_or_a_prefix_of_one() {
+        for (key, words) in KEYWORDS {
+            assert!(
+                rows().any(|row| keywords(row.path).any(|w| words.contains(&w))),
+                "no setting at or under {key}"
+            );
+            assert!(!words.is_empty(), "{key}");
+            for word in *words {
+                assert_eq!(*word, word.to_lowercase(), "{key}: as the search reads");
+            }
+        }
+        // A section ends at a dot: the traffic's words are not the
+        // connection's.
+        let net: Vec<_> = keywords("net.sample").collect();
+        assert!(net.contains(&"upload") && !net.contains(&"wifi"), "{net:?}");
+        let network: Vec<_> = keywords("network.label").collect();
+        assert!(network.contains(&"wifi") && !network.contains(&"upload"));
     }
 }

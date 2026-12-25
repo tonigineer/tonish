@@ -31,6 +31,7 @@ use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::icons::{self, Icon};
+use crate::panel::Orientation;
 use crate::sync::lock;
 use server::Serving;
 pub(crate) use server::{changed, follow};
@@ -300,6 +301,8 @@ pub struct Bell {
     k: f32,
     /// The icons' box, which the bell on the bar fills.
     side: f32,
+    /// Of its bar, along which a stack of badges fans out.
+    orientation: Orientation,
     panel: panel::State,
 }
 
@@ -314,6 +317,7 @@ impl Bell {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            orientation: fit.orientation,
             panel: panel::State::new(settings.dnd.morning),
         }
     }
@@ -363,7 +367,7 @@ impl Widget for Bell {
             color = icon_badge::faint(pen, color);
         }
         let badges = vec![(Inside::Digits(text), color)];
-        icon_badge::stack(scene, pen, center, side, badges);
+        icon_badge::stack(scene, pen, center, side, self.orientation, badges);
     }
 
     fn show(&self, now: &Zoned) -> String {

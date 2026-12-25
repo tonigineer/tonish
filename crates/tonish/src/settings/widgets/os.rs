@@ -1,4 +1,4 @@
-//! The OS widget's part of the System area: its logo on the bar.
+//! The OS widget's part of the Desktop area: its logo on the bar.
 
 use super::super::areas::{Control, Group, Row, group, place};
 use super::look::look_group;

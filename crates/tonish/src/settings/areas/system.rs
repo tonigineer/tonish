@@ -1,12 +1,13 @@
-//! The System area: the machine's figures, its NZXT cooler, its updates
-//! and its logo.
+//! The System area: the machine's figures, its NZXT cooler and its
+//! updates.
 
 use super::*;
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::{nzxt, os, stats, updates};
+use crate::settings::widgets::{nzxt, stats, updates};
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "System",
+    section: Section::Widgets,
     symbol: Symbol::Cpu,
     parts: &[
         Part {
@@ -33,11 +34,6 @@ pub(in crate::settings) const AREA: Area = Area {
             name: "Updates",
             widget: Some("updates"),
             groups: updates::GROUPS,
-        },
-        Part {
-            name: "OS Logo",
-            widget: Some("os"),
-            groups: os::GROUPS,
         },
     ],
 };

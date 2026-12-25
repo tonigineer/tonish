@@ -1,4 +1,4 @@
-//! The Sound area's previews of the indicator and of its line, drawn by
+//! The Level Indicator area's previews of the indicator and of its line, drawn by
 //! the indicator's own drawing from made-up levels, over the wallpaper,
 //! and the Notifications area's of the test notification, drawn by the
 //! column's: played as their area opens, at a change of what they draw
@@ -176,8 +176,14 @@ fn the_preview_replays_at_a_change_of_what_it_draws_from_and_at_a_press() {
     assert!(s.animating(), "at a press");
     (.., now) = rested(&mut s, FLOATING, &config, now);
     let area_at = |s: &Settings, i: usize| amid(s.area_rect(i, FLOATING));
-    s.press(area_at(&s, area("Clock")), card, &config, SCREEN, &none());
-    s.press(area_at(&s, area("Sound")), card, &config, SCREEN, &none());
+    s.press(area_at(&s, area("Bar")), card, &config, SCREEN, &none());
+    s.press(
+        area_at(&s, area("Level Indicator")),
+        card,
+        &config,
+        SCREEN,
+        &none(),
+    );
     assert!(s.placed(FLOATING, INDICATOR).is_some());
     drawn_at(&mut s, FLOATING, &config, now);
     assert!(s.animating(), "as its area opens again");

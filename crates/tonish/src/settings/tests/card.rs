@@ -1,7 +1,6 @@
 //! Beside the column, where the window is wide enough for it: the rows with
-//! their label and control alone, the card that describes the row under the
-//! pointer, and the page's scrollbar before the column with the parts'
-//! names on it.
+//! their label and control alone, and the card that describes the row under
+//! the pointer.
 
 use super::super::draw::{path_size, wrap};
 use super::*;
@@ -83,14 +82,15 @@ fn beside_the_rows_leave_their_lines_and_path_to_the_card() {
 }
 
 /// At the user's settings, the font at 12 on monitors 1536 wide at a scale
-/// of 1.25, centred leaves the card too little room after the column, which
-/// moves left just far enough for it, keeping clear of the parts' names
-/// before it; at a scale of 1, 1920 wide, the column stays centred.
+/// of 1.25, and at a scale of 1, 1920 wide, centred leaves the parts' names
+/// and the card too little room after the column, which moves left just
+/// far enough for them, keeping clear of the sidebar; on a monitor twice as
+/// wide, the column stays centred.
 #[test]
-fn beside_the_column_moves_left_only_as_far_as_the_card_needs() {
+fn beside_the_column_moves_left_only_as_far_as_the_names_and_the_card_need() {
     let config = font(12.0);
     let mut s = Settings::default();
-    for size in [SCALED, SCREEN] {
+    for size in [SCALED, SCREEN, (3840.0, 2160.0)] {
         drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
         let m = s.m;
         assert!(s.beside(size), "{size:?}");
@@ -98,12 +98,12 @@ fn beside_the_column_moves_left_only_as_far_as_the_card_needs() {
         let end = size.0 - m.margin();
         let centred = m.content() + (end - m.content() - m.content_max()) / 2.0;
         assert!((x1 - x0 - m.content_max()).abs() < 0.01, "{size:?}");
-        assert!(x0 - m.content() >= m.part_names(), "{size:?}");
-        let card = x1 + m.card_gap() + m.card();
+        assert!(x0 >= m.content(), "{size:?}");
+        let card = x1 + m.part_names() + m.card_gap() + m.card();
         assert!(card <= end + 0.01, "{size:?}: {card}");
-        if size == SCALED {
-            assert!((card - end).abs() < 0.01, "only as far as it needs");
-            assert!(x0 < centred - 10.0 && x0 > centred - 30.0, "{x0} {centred}");
+        if size.0 < 3840.0 {
+            assert!((card - end).abs() < 0.01, "only as far as they need");
+            assert!(x0 < centred - 10.0, "{x0} {centred}");
         } else {
             assert!((x0 - centred).abs() < 0.01, "{x0} {centred}");
         }
@@ -128,8 +128,9 @@ fn the_card_describes_the_row_under_the_pointer() {
     assert_eq!(s.described, Some(CAPSULES));
     let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
     let d = s.card(SCREEN, &none()).expect("the card");
+    // Past the parts' names beside the gauge, which its page has.
     let (_, x1) = s.column(SCREEN);
-    assert_eq!(d.rect[0].x, x1 + m().card_gap());
+    assert_eq!(d.rect[0].x, x1 + m().part_names() + m().card_gap());
     assert_eq!(d.rect[1].x - d.rect[0].x, m().card());
     assert_eq!(d.rect[0].y, p.top());
     if let Some(at) = written(&scene, p.row.label, m().label() + 1.0) {
@@ -359,118 +360,5 @@ fn a_block_s_arrow_stands_on_its_first_line() {
         if words != label {
             assert_ne!(undo[0].center.y, label, "{size:?}");
         }
-    }
-}
-
-// ── The parts on the scrollbar ───────────────────────────────────────────────
-
-/// System, whose page runs well past the window.
-fn system() -> Settings {
-    let config = Config::default();
-    let mut s = showing(area("System"), 0, &config);
-    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-    s
-}
-
-/// Where a part's heading starts along the page, its tick down the track,
-/// the page as long as the view; its name level with it, before the track
-/// and clear of the next; the track down the whole view, before the column.
-#[test]
-fn beside_the_scrollbar_has_a_tick_at_each_part_s_start() {
-    let config = Config::default();
-    let mut s = system();
-    let laid = s.lay(SCREEN);
-    let marks = s.marks(SCREEN);
-    let [v0, v1] = s.view(SCREEN);
-    let length = laid.run.height.max(laid.run.view);
-    let track = s.track_x(SCREEN);
-    let (x0, _) = s.column(SCREEN);
-    assert_eq!(track, x0 - 24.0);
-    assert_eq!(marks.len(), laid.starts.len());
-    assert!(marks.len() > 3);
-    for (mark, &(part, start)) in marks.iter().zip(&laid.starts) {
-        assert_eq!(mark.part, part);
-        assert!((mark.tick - (v0.y + (v1.y - v0.y) * start / length)).abs() < 0.01);
-        let [a, b] = mark.name;
-        assert!(
-            a.x >= x0 - m().part_names() && b.x < track,
-            "{part}: {a:?} {b:?}"
-        );
-    }
-    for pair in marks.windows(2) {
-        assert!(pair[1].tick > pair[0].tick);
-        assert!(pair[1].name[0].y >= pair[0].name[1].y, "names apart");
-    }
-    let [r0, r1] = s.rows_bar(SCREEN);
-    assert!(r0.x < track && r1.x > track && (r0.y, r1.y) == (v0.y, v1.y));
-    // A press on the track scrolls, as in the margin.
-    assert_eq!(
-        s.hit((track, (v0.y + v1.y) / 2.0), SCREEN, &none()),
-        Some(Hit::Bar(Bar::Rows))
-    );
-    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-    for mark in &marks {
-        let name = s.area().parts[mark.part].name;
-        if let Some(at) = written(&scene, name, m().label()) {
-            assert!(at.iter().any(|&r| inside(r, mark.name)), "{name}: {at:?}");
-        }
-    }
-}
-
-/// The part the strip's tab marks, in the accent, as the tab is; the
-/// others faint.
-#[test]
-fn the_part_in_view_is_lit_on_the_scrollbar() {
-    let config = Config::default();
-    let accent = Theme::builtin().primary;
-    let mut s = system();
-    for part in [0, 2] {
-        from_heading(&mut s, part, SCREEN);
-        let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-        for mark in s.marks(SCREEN) {
-            let name = s.area().parts[mark.part].name;
-            let Some(at) = written(&scene, name, m().label()) else {
-                return;
-            };
-            let at = (at.into_iter()).find(|&r| inside(r, mark.name)).unwrap();
-            let shape = (scene.shapes.iter()).find(|sh| sh.bounds() == at).unwrap();
-            let lit = shape.color() == accent;
-            assert_eq!(lit, mark.part == part, "{name} with {part} in view");
-        }
-    }
-}
-
-/// As the part's tab does: marked at once, and the page glides until the
-/// part's heading is under the strip.
-#[test]
-fn a_press_on_a_part_s_name_glides_to_it() {
-    let config = Config::default();
-    let mut s = system();
-    let disks = &s.marks(SCREEN)[2];
-    let at = amid(disks.name);
-    assert_eq!(s.hit(at, SCREEN, &none()), Some(Hit::Tab(2)));
-    assert_eq!(
-        s.press(at, window(SCREEN), &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    assert_eq!(s.part_index(), 2);
-    assert!(glided(&mut s, SCREEN) > 3, "it leapt");
-    assert_eq!(s.scrolled().at, s.lay(SCREEN).start(2));
-}
-
-#[test]
-fn narrow_the_scrollbar_stays_in_the_margin() {
-    let config = Config::default();
-    let mut s = showing(area("System"), 0, &config);
-    let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
-    assert!(s.marks(FLOATING).is_empty());
-    let [v0, v1] = s.view(FLOATING);
-    let [r0, r1] = s.rows_bar(FLOATING);
-    assert!(r0.x > v1.x && (r0.y, r1.y) == (v0.y, v1.y));
-    if let Some(at) = written(&scene, "Disks", m().label()) {
-        assert!(
-            at.iter().all(|[a, _]| a.x >= v0.x),
-            "a name before the page: {at:?}"
-        );
     }
 }

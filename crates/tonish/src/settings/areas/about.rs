@@ -1,5 +1,4 @@
-//! The About area, the last: how this tonish runs, and the switches for
-//! how it draws.
+//! The About area, the last: how this tonish runs. It sets nothing.
 
 use super::*;
 use crate::icons::symbols::Symbol;
@@ -19,6 +18,7 @@ const fn board(path: &'static str, b: Board) -> Row {
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "About",
+    section: Section::Tonish,
     symbol: Symbol::Info,
     parts: &[Part {
         name: "About",
@@ -35,29 +35,6 @@ pub(in crate::settings) const AREA: Area = Area {
             Group {
                 title: "Memory",
                 rows: &[board("about.memory", Board::Memory)],
-            },
-            Group {
-                title: "Drawing",
-                rows: &[
-                    Row {
-                        path: "session.draw_always",
-                        about: "To see how many frames a second tonish reaches. Until it ends.",
-                        when: None,
-                        set: |_, _| {},
-                        label: "Draw Always",
-                        control: Control::Toggle,
-                        get: |_| Value::Bool(crate::about::draw_always()),
-                    },
-                    Row {
-                        path: "session.cpu_only",
-                        about: "Stops the GPU and frees its driver's memory. Until tonish ends.",
-                        when: None,
-                        set: |_, _| {},
-                        label: "CPU Only",
-                        control: Control::Toggle,
-                        get: |_| Value::Bool(crate::about::cpu_only()),
-                    },
-                ],
             },
         ],
     }],
