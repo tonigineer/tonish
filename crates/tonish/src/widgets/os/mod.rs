@@ -11,6 +11,7 @@
 //! the area shows.
 
 mod boots;
+mod face;
 mod info;
 
 use std::cell::{Cell, RefCell};
@@ -46,6 +47,10 @@ const WIDTH: f32 = sheet::PAIR_WIDTH;
 /// rest, two to a line, in as many lines as `SYSTEM_LINES`.
 const BAND_FACTS: [&str; 2] = ["Uptime", "Packages"];
 const SYSTEM_LINES: usize = 3;
+/// The user's tile under the band: how high it is, and how far across the
+/// picture on it is.
+const USER: f32 = 44.0;
+const FACE: f32 = 28.0;
 /// A tile of rows: where its first row's line is on it, how far apart the
 /// rows are, and the room under the last; and the room under the last
 /// tile, as the sound's panel has it.
@@ -71,6 +76,14 @@ const HOURS: [(f32, &str); 3] = [(0.0, "0"), (0.5, "12h"), (1.0, "24h")];
 /// How long the boots' statistics stay once the pointer has left the
 /// uptime and them, for it to cross the gap between the two.
 const GRACE: Duration = Duration::from_millis(250);
+/// How long the pointer rests on the uptime before the statistics come up,
+/// so that one on its way across the band to the button that closes the
+/// panel brings up nothing.
+const DWELL: Duration = Duration::from_millis(300);
+/// How long the statistics take to come up in the tiles' place and to go
+/// again, and how far below their place they start, at the shipped size.
+const TURN: Duration = Duration::from_millis(220);
+const RISE: f32 = 12.0;
 /// How long what the panel tells is kept before it is read again: its
 /// figures change by the minute, and counting the packages reads a folder
 /// of thousands.
@@ -121,6 +134,12 @@ pub struct Os {
     /// the pointer has left the uptime and them.
     stats: Cell<bool>,
     stats_until: Cell<Option<Instant>>,
+    /// Since when the pointer has rested on the uptime, for [`DWELL`].
+    rested: Cell<Option<Instant>>,
+    /// How far the statistics are up, from 0, the tiles alone, to 1, and
+    /// when the panel last drew them on their way.
+    up: Cell<f32>,
+    stepped: Cell<Option<Instant>>,
     info: RefCell<Option<(Instant, Box<Info>)>>,
 }
 
@@ -154,6 +173,9 @@ impl Os {
             waiting: Cell::new(false),
             stats: Cell::new(false),
             stats_until: Cell::new(None),
+            rested: Cell::new(None),
+            up: Cell::new(0.0),
+            stepped: Cell::new(None),
             info: RefCell::default(),
         }
     }
@@ -249,6 +271,74 @@ impl Os {
         }
     }
 
+    /// How far the statistics are up now, on their way up or down as `up`
+    /// has it, by the time since the panel last drew them on it. A draw
+    /// that finds them at rest starts the way rather than taking a step of
+    /// it, since the last draw may be long ago.
+    fn step(&self, up: bool, now: Instant) -> f32 {
+        let since = self.stepped.get();
+        let passed = since.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+        let step = passed / TURN.as_secs_f32();
+        let at = self.up.get();
+        let at = if up { at + step } else { at - step }.clamp(0.0, 1.0);
+        self.up.set(at);
+        let there = at == if up { 1.0 } else { 0.0 };
+        self.stepped.set((!there).then_some(now));
+        at
+    }
+
+    /// The user's tile, its top `top` down the layout: the picture, round,
+    /// or the name's first letter on a disc in `color` while it comes and
+    /// where there is none; the name; and at the right the login name at
+    /// the host, or the host alone.
+    fn draw_user(&self, s: &mut Sheet, top: f32, info: &Info, color: Rgba) {
+        let (left, right) = (s.left(), s.right());
+        s.tile(left, right, top, top + USER);
+        let pad = s.g(PAD);
+        let side = s.g(FACE);
+        let (size, line) = (s.g(12.5), top + USER / 2.0 + 4.5);
+        let center = Point::new(
+            left + pad + side / 2.0,
+            s.pen.capitals(s.p0.y + s.g(line), size),
+        );
+        let px = (side * s.pen.scale).round().max(1.0) as usize;
+        let made = match &info.face {
+            Some((path, written)) => face::face(path, *written, px),
+            None => face::Face::Missing,
+        };
+        match made {
+            face::Face::Ready(pixmap) => {
+                let at = Point::new(center.x - side / 2.0, center.y - side / 2.0);
+                s.scene.push(Bitmap::new(pixmap, at, s.pen.scale, s.fade));
+            }
+            coming => {
+                if matches!(coming, face::Face::Coming) {
+                    self.waiting.set(true);
+                }
+                s.scene.push(Circle {
+                    center,
+                    r: side / 2.0,
+                    color: color.faded(0.16 * s.fade),
+                });
+                let initial: String = (info.user.chars().take(1))
+                    .flat_map(char::to_uppercase)
+                    .collect();
+                let (at, ink) = (Point::new(center.x, s.p0.y + s.g(line)), s.faded(color));
+                s.pen.write(s.scene, &initial, at, Align::Middle, size, ink);
+            }
+        }
+        let x = left + pad + side + s.g(10.0);
+        let (at, small, ink) = (s.at(right - pad, line), s.g(10.5), s.ink(0.5));
+        // The host alone where the name is the login name, said once.
+        let login = format!("{}@", info.user);
+        let host = (info.user_host.strip_prefix(&login)).unwrap_or(&info.user_host);
+        s.pen.write(s.scene, host, at, Align::End, small, ink);
+        let room = (right - pad - x) * 0.6;
+        let name = s.pen.fit_in(Family::Sans, &info.user, room, size);
+        let (at, ink) = (s.at(x, line), s.ink(0.92));
+        s.pen.write(s.scene, &name, at, Align::Start, size, ink);
+    }
+
     /// What the panel tells, read again once it is older than [`FRESH`].
     fn info(&self) -> Info {
         let mut kept = self.info.borrow_mut();
@@ -284,7 +374,7 @@ impl Os {
     }
 
     pub(super) fn card_size(&self) -> (f32, f32) {
-        let [_, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        let [.., hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
         (self.grown(WIDTH), self.grown(hardware.1 + FOOT))
     }
 
@@ -322,20 +412,20 @@ impl Os {
         let mark = |scene: &mut Scene, pen: &mut Pen, centre: Point, side: f32| {
             self.draw_logo(scene, centre, side * 1.1, (pen.scale, pen.theme), fade);
         };
-        let host = Some(info.user_host.as_str()).filter(|h| !h.is_empty());
         let big = s.g(sheet::PAIR_BIG);
         s.marked_band(
             (mark, color),
-            (&info.name, host),
+            (&info.name, None),
             &pair,
             Family::Sans.into(),
             big,
         );
 
         let hardware = info.hardware(&monitors(), figures.gpu.as_deref());
-        let [system_tile, hardware_tile] = tiles(hardware.len());
-        // The boots' statistics take the place of both tiles while the
-        // pointer is on the uptime, or on them.
+        let [user_tile, system_tile, hardware_tile] = tiles(hardware.len());
+        self.draw_user(&mut s, user_tile.0, &info, color);
+        // The boots' statistics take the place of both tiles once the
+        // pointer has rested on the uptime, and while it is on them.
         let (left, right) = (s.left(), s.right());
         let below = (system_tile.0, hardware_tile.1);
         let within = |x: (f32, f32), y: (f32, f32)| {
@@ -346,17 +436,29 @@ impl Os {
         // Only the uptime brings them up; once up, they keep for as long as
         // the pointer is on them too.
         let [u0, u1] = s.pair_figure(0);
-        let on_them = self.stats.get() && within((left, right), below);
-        let hot = within((u0, u1), (0.0, sheet::BAND)) || on_them;
         let now = Instant::now();
+        let on_uptime = within((u0, u1), (0.0, sheet::BAND));
+        let rested = on_uptime.then(|| self.rested.get().unwrap_or(now));
+        self.rested.set(rested);
+        let dwelt = rested.is_some_and(|since| now.duration_since(since) >= DWELL);
+        let was = self.stats.get();
+        let hot = dwelt || (was && (on_uptime || within((left, right), below)));
         if hot {
             self.stats_until.set(Some(now + GRACE));
         }
-        let stats = hot || self.stats_until.get().is_some_and(|t| now < t);
+        let stats = hot || (was && self.stats_until.get().is_some_and(|t| now < t));
         self.stats.set(stats);
-        if stats {
+        // Eased out, so that they slow into their place; the tiles fade as
+        // far as the statistics have come, and come back as they go.
+        let up = 1.0 - (1.0 - self.step(stats, now)).powi(3);
+        if up > 0.0 {
             let now = s.pen.now.clone();
+            s.fade = fade * up;
+            s.p0.y = p0.y + s.g(RISE) * (1.0 - up);
             uptime_stats(&mut s, below, color, &now, pointer);
+            (s.fade, s.p0.y) = (fade * (1.0 - up), p0.y);
+        }
+        if up >= 1.0 {
             return;
         }
         cells(&mut s, system_tile.0, "System", &system, color);
@@ -378,12 +480,14 @@ fn tile_height(rows: usize) -> f32 {
     FIRST + rows.saturating_sub(1) as f32 * ROW + UNDER
 }
 
-/// The system's tile and the hardware's, with `hardware` rows, each its top
-/// and its bottom down the layout.
-fn tiles(hardware: usize) -> [(f32, f32); 2] {
-    let system = (sheet::BAND, sheet::BAND + tile_height(SYSTEM_LINES));
+/// The user's tile, the system's and the hardware's, with `hardware` rows,
+/// each its top and its bottom down the layout.
+fn tiles(hardware: usize) -> [(f32, f32); 3] {
+    let user = (sheet::BAND, sheet::BAND + USER);
+    let top = user.1 + SPACE;
+    let system = (top, top + tile_height(SYSTEM_LINES));
     let top = system.1 + SPACE;
-    [system, (top, top + tile_height(hardware))]
+    [user, system, (top, top + tile_height(hardware))]
 }
 
 /// The system's name, or "OS" where its os-release gives none.
@@ -751,13 +855,33 @@ impl Widget for Os {
         true
     }
 
+    /// While the statistics come up or go.
+    fn panel_moving(&self) -> bool {
+        self.up.get() != if self.stats.get() { 1.0 } else { 0.0 }
+    }
+
+    /// The statistics are down the next time it opens, wherever the
+    /// pointer was as it closed.
+    fn panel_closed(&self) {
+        self.stats.set(false);
+        self.stats_until.set(None);
+        self.rested.set(None);
+        self.up.set(0.0);
+    }
+
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
-        // When the statistics' grace ends, as well as while the logo comes.
+        // When the statistics' grace ends, or the pointer has rested on the
+        // uptime for long enough, as well as while a picture comes.
+        let after =
+            |t: Instant| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5);
         let grace = (self.stats_until.get())
             .filter(|_| self.stats.get())
-            .map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5));
+            .map(after);
+        let dwell = (self.rested.get())
+            .filter(|_| !self.stats.get())
+            .map(|since| after(since + DWELL));
         let coming = self.waiting.get().then_some(COMING);
-        grace.into_iter().chain(coming).min()
+        grace.into_iter().chain(dwell).chain(coming).min()
     }
 }
 
@@ -921,13 +1045,18 @@ mod tests {
             let s = Sheet::new(&mut scene, pen, rect[0], os.size, 1.0).wide(WIDTH);
             ([s.pair_figure(0), s.pair_figure(1)], (s.left(), s.right()))
         });
-        let [system, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        let [_, system, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
         let below = (system.0, hardware.1);
         // The tile in their place, as wide as the panel's lines and as high
         // as both tiles it stands for, and whether the system's tile shows.
         let stats = |pointer| {
             let mut scene = Scene::new();
             with_pen(|pen| os.draw_panel(&mut scene, rect, 1.0, pointer, pen));
+            if os.panel_moving() {
+                arrive(&os);
+                scene = Scene::new();
+                with_pen(|pen| os.draw_panel(&mut scene, rect, 1.0, pointer, pen));
+            }
             let any = |xs: [f32; 2], ys: (f32, f32)| {
                 (scene.shapes.iter()).any(|s| {
                     let [a, b] = s.bounds();
@@ -942,6 +1071,12 @@ mod tests {
         let on = middle(figures[0]);
         let on_them = Point::new(on.x, below.1 - 4.0);
         assert_eq!(stats(Some(on_them)), facts, "not from the tiles");
+        assert_eq!(stats(Some(on)), facts, "not before the pointer has rested");
+        let dwell = os.next_change(&Zoned::now()).unwrap();
+        assert!(dwell <= DWELL + Duration::from_millis(5), "{dwell:?}");
+        assert_eq!(stats(None), facts, "it left before that");
+        assert_eq!(stats(Some(on)), facts, "and rests anew");
+        rest(&os);
         assert_eq!(stats(Some(on)), shown);
         assert_eq!(stats(Some(on_them)), shown, "the pointer moved onto them");
         assert_eq!(stats(None), shown, "the grace");
@@ -958,11 +1093,71 @@ mod tests {
         assert_eq!(stats(Some(middle(figures[1]))), facts, "the packages");
     }
 
+    /// The pointer has rested where it is for as long as the statistics
+    /// wait for it.
+    fn rest(os: &Os) {
+        os.rested.set(Some(Instant::now() - DWELL));
+    }
+
+    /// The statistics are where they were on their way to.
+    fn arrive(os: &Os) {
+        os.up.set(if os.stats.get() { 1.0 } else { 0.0 });
+    }
+
+    /// On their way up, the statistics and the tiles both show, each as
+    /// faint as the other is clear, and the statistics below their place;
+    /// the way takes [`TURN`], and the panel asks for frames throughout.
+    #[test]
+    fn the_statistics_rise_into_the_tiles_place_as_the_tiles_fade() {
+        let os = os("distro");
+        let (w, h) = os.panel_size();
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        let on = with_pen(|pen| {
+            let mut none = Scene::new();
+            let s = Sheet::new(&mut none, pen, rect[0], os.size, 1.0).wide(WIDTH);
+            let [x0, x1] = s.pair_figure(0);
+            Point::new((x0 + x1) / 2.0, sheet::BAND / 2.0)
+        });
+        let [_, system, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        // The tops of the shapes as high as both tiles together: the
+        // statistics' tile, wherever it is on its way.
+        let tile_tops = |os: &Os| {
+            let mut scene = Scene::new();
+            with_pen(|pen| os.draw_panel(&mut scene, rect, 1.0, Some(on), pen));
+            (scene.shapes.iter())
+                .map(|s| s.bounds())
+                .filter(|[a, b]| (b.y - a.y - (hardware.1 - system.0)).abs() < 0.5)
+                .map(|[a, _]| a.y)
+                .collect::<Vec<_>>()
+        };
+        assert!(tile_tops(&os).is_empty(), "the pointer has only just come");
+        assert!(!os.panel_moving());
+        rest(&os);
+        assert!(tile_tops(&os).is_empty(), "the way starts at this draw");
+        assert!(os.panel_moving());
+        os.stepped.set(Some(Instant::now() - TURN / 2));
+        let [top] = tile_tops(&os)[..] else {
+            panic!("the statistics' tile alone")
+        };
+        assert!(top > system.0 && top < system.0 + RISE, "{top}");
+        assert!(os.panel_moving());
+        os.stepped.set(Some(Instant::now() - TURN));
+        assert_eq!(tile_tops(&os), [system.0]);
+        assert!(!os.panel_moving());
+        os.panel_closed();
+        assert_eq!((os.stats.get(), os.up.get()), (false, 0.0));
+    }
+
     /// The panel's tiles, by their tops and bottoms down it, drawn with the
-    /// pointer at `pointer`: every shape as wide as the panel's lines.
+    /// pointer at `pointer`, at rest there: every shape as wide as the
+    /// panel's lines.
     fn tiles_drawn(os: &Os, pointer: Option<Point>) -> (Vec<(f32, f32)>, Scene) {
         let (w, h) = os.panel_size();
         let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        with_pen(|pen| os.draw_panel(&mut Scene::new(), rect, 1.0, pointer, pen));
+        rest(os);
+        with_pen(|pen| os.draw_panel(&mut Scene::new(), rect, 1.0, pointer, pen));
+        arrive(os);
         let mut scene = Scene::new();
         let (left, right) = with_pen(|pen| {
             os.draw_panel(&mut scene, rect, 1.0, pointer, pen);
@@ -988,10 +1183,11 @@ mod tests {
     fn the_system_s_tile_holds_the_facts_the_band_leaves_and_the_hardware_s_follows() {
         let os = os("distro");
         let (tiles, _) = tiles_drawn(&os, None);
-        let [system, hardware] = tiles[..] else {
+        let [user, system, hardware] = tiles[..] else {
             panic!("{tiles:?}")
         };
-        assert_eq!(system.0, sheet::BAND, "under the band");
+        assert_eq!((user.0, user.1), (sheet::BAND, sheet::BAND + USER));
+        assert_eq!(system.0, user.1 + SPACE, "under the user's");
         assert_eq!(hardware.0, system.1 + SPACE, "{tiles:?}");
         assert_eq!(hardware.1 + FOOT, os.panel_size().1);
     }
@@ -1007,7 +1203,7 @@ mod tests {
             Point::new((x0 + x1) / 2.0, sheet::BAND / 2.0)
         });
         let (tiles, scene) = tiles_drawn(os, Some(on));
-        let [tile] = tiles[..] else {
+        let [_, tile] = tiles[..] else {
             panic!("{tiles:?}")
         };
         let mut on_it: Vec<(f32, f32)> = (scene.shapes.iter())
