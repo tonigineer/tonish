@@ -97,9 +97,42 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                     },
                     Row {
+                        path: "panel.unheld",
+                        about: "For a widget the bar doesn't hold. Auto: as Opens At. Widget: from the bar's middle.",
+                        when: None,
+                        set: |c, v| {
+                            c.panel.unheld = match v.text() {
+                                "widget" => Opens::Widget,
+                                "top" => Opens::Top,
+                                "right" => Opens::Right,
+                                "bottom" => Opens::Bottom,
+                                "left" => Opens::Left,
+                                _ => Opens::Auto,
+                            }
+                        },
+                        label: "Without A Widget",
+                        control: Control::Choice(OPENS),
+                        get: |c| {
+                            Value::Text(
+                                match c.panel.unheld {
+                                    Opens::Auto => "auto",
+                                    Opens::Widget => "widget",
+                                    Opens::Top => "top",
+                                    Opens::Right => "right",
+                                    Opens::Bottom => "bottom",
+                                    Opens::Left => "left",
+                                }
+                                .into(),
+                            )
+                        },
+                    },
+                    Row {
                         path: "panel.along",
                         about: "",
-                        when: Some(|c| !matches!(c.panel.opens, Opens::Auto | Opens::Widget)),
+                        when: Some(|c| {
+                            let edge = |o| !matches!(o, Opens::Auto | Opens::Widget);
+                            edge(c.panel.opens) || edge(c.panel.unheld)
+                        }),
                         set: |c, v| {
                             c.panel.along = match v.text() {
                                 "start" => Along::Start,

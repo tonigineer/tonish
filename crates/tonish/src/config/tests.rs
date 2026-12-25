@@ -86,6 +86,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             inverse_radius: 14.0,
             close_after: 1.0,
             opens: Opens::Auto,
+            unheld: Opens::Auto,
             along: Along::End,
         },
         animation: Animation {
@@ -1077,7 +1078,14 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("bar").unwrap()), bar);
     assert_eq!(
         keys(&shipped.get("panel").unwrap()),
-        ["along", "close_after", "inverse_radius", "opens", "radius"]
+        [
+            "along",
+            "close_after",
+            "inverse_radius",
+            "opens",
+            "radius",
+            "unheld"
+        ]
     );
 }
 

@@ -618,6 +618,7 @@ impl Shell {
             return;
         }
         self.by_line = self.from_line;
+        self.unheld = self.widget_on(at.output, name).is_none();
         if name == power::NAME {
             power::reset();
             self.power_idle = Some(std::time::Instant::now());
@@ -766,14 +767,20 @@ impl Shell {
 
     /// The edge a widget's panel opens at from a bar whose cards hang on
     /// its `bar` side, on monitor `output`, by the side a card hangs on it,
-    /// and where along it, as `panel.opens` and `panel.along` have it. None
+    /// and where along it, as `panel.opens` and `panel.along` have it, or
+    /// `panel.unheld` for a widget the monitor's bar doesn't hold. None
     /// where it opens at its widget, as on the side the bar lies along,
     /// which is the bar's. A panel opened from the command line opens in
     /// the monitor's top left corner instead, whatever the settings say:
     /// on the top edge, or on the left one under a bar along the top.
     fn opens_at(&self, output: OutputId, bar: Side) -> Option<(Side, Along)> {
         let panel = self.monitors.get(&output)?.config.panel;
-        let (side, along) = match panel.opens {
+        let opens = match panel.unheld {
+            Opens::Auto => panel.opens,
+            unheld if self.unheld => unheld,
+            _ => panel.opens,
+        };
+        let (side, along) = match opens {
             _ if self.by_line && bar == Side::Below => (Side::Right, Along::Start),
             _ if self.by_line => (Side::Below, Along::Start),
             Opens::Widget => return None,

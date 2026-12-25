@@ -87,6 +87,9 @@ pub struct Shell {
     /// ([`Shell::opens_at`]), since no pointer is at its widget and the
     /// eyes are on the line.
     by_line: bool,
+    /// The card open now is the panel of a widget its monitor's bar doesn't
+    /// hold, which opens where `panel.unheld` says ([`Shell::opens_at`]).
+    unheld: bool,
     /// The command line ran `quit`, which [`App::to_quit`] answers, as the
     /// engine ends at a quit message's reply.
     ///
@@ -409,6 +412,7 @@ impl Shell {
             from_key: false,
             from_line: false,
             by_line: false,
+            unheld: false,
             quit: false,
             passed_on: None,
             source,

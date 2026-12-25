@@ -241,6 +241,7 @@ export type Settings = {
         inverse_radius: number?,
         close_after: number?,
         opens: Opens?,
+        unheld: Opens?,
         along: Along?,
     }?,
     animation: {
