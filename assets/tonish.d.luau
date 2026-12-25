@@ -731,6 +731,10 @@ export type Settings = {
             power_under: string?,
             power_over: string?,
             awake: string?,
+            battery_charging: string?,
+            battery_low: string?,
+            battery_full: string?,
+            battery_held: string?,
         }?,
     }?,
 }

@@ -241,6 +241,14 @@ pub struct BadgeColors {
     pub power_over: Paint,
     #[serde(deserialize_with = "paint")]
     pub awake: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_charging: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_low: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_full: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_held: Paint,
 }
 
 fn icon_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {

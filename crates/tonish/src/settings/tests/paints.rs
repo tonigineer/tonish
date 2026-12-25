@@ -406,7 +406,7 @@ fn escape_drops_the_hex_typed() {
 // ── The badges ───────────────────────────────────────────────────────────────
 
 /// Each badge's row, by its path's last word, and its badge.
-const BADGES: [(&str, Kind); 8] = [
+const BADGES: [(&str, Kind); 12] = [
     ("vpn", Kind::Vpn),
     ("tailnet", Kind::Tailnet),
     ("device", Kind::Device),
@@ -415,6 +415,10 @@ const BADGES: [(&str, Kind); 8] = [
     ("power_under", Kind::PowerUnder),
     ("power_over", Kind::PowerOver),
     ("awake", Kind::Awake),
+    ("battery_charging", Kind::BatteryCharging),
+    ("battery_low", Kind::BatteryLow),
+    ("battery_full", Kind::BatteryFull),
+    ("battery_held", Kind::BatteryHeld),
 ];
 
 fn badge_row(name: &str) -> &'static Row {
@@ -427,7 +431,7 @@ fn badge_row(name: &str) -> &'static Row {
 fn the_badge_colour_rows_set_their_colours() {
     let shipped = Config::default();
     let mut config = shipped.clone();
-    let own = |i: u8| Rgba::from_rgb(i * 30, 40, 50, 1.0);
+    let own = |i: u8| Rgba::from_rgb(i * 20, 40, 50, 1.0);
     let mut s = Settings::default();
     for (i, (name, kind)) in (1..).zip(BADGES) {
         let r = badge_row(name);
@@ -459,8 +463,13 @@ fn the_badge_colour_rows_set_their_colours() {
         c.power_under,
         c.power_over,
         c.awake,
+        c.battery_charging,
+        c.battery_low,
+        c.battery_full,
+        c.battery_held,
     ];
-    assert_eq!(set, [1, 2, 3, 4, 5, 6, 7, 8].map(|i| Paint::Own(own(i))));
+    let want: Vec<Paint> = (1..=12).map(|i| Paint::Own(own(i))).collect();
+    assert_eq!(set.to_vec(), want);
 }
 
 /// The settings drawn as large as the monitor over `config`, with the
@@ -505,6 +514,10 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
         Symbol::Gpu,
         Symbol::Gpu,
         Symbol::Power,
+        Symbol::Battery,
+        Symbol::Battery,
+        Symbol::Battery,
+        Symbol::Battery,
     ];
     let surface = Theme::builtin().surface;
     for (style, corner) in [

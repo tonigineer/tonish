@@ -1269,9 +1269,12 @@ local settings: Settings = {
     },
 
     -- The battery, "battery" in `widgets`: on the bar, a battery filled
-    -- to its level, with a bolt over it while it charges, and the level,
-    -- the time left or to full, or both beside it, as `level` and `time`
-    -- say; on its panel, the level with the limit marked, the last day as
+    -- to its level, with a badge on its corner for its state, a bolt while
+    -- it charges, an exclamation mark while it is low, a tick when it is
+    -- full on the mains and a lock while the charge limit holds it, each
+    -- in its colour of `icons.badge_colors`, and the level, the time left
+    -- or to full, or both beside it, as `level` and `time` say; on its
+    -- panel, the level with the limit marked, the last day as
     -- a graph, the state, the power drawn, the battery's health and its
     -- limit, the power mode, and the batteries of other devices, such as a
     -- mouse. It needs UPower, and shows a battery struck through without
@@ -2193,17 +2196,21 @@ local settings: Settings = {
 
         -- Each badge's colour: a VPN that carries your traffic, Tailscale
         -- up, a connected device, unread news, unseen notifications, the
-        -- GPU's power limit set under its default or over it, and the cup
-        -- on the power symbol while tonish keeps the machine awake. Each is
-        -- its own, "#rrggbb"; one of the scheme's by its word, which follows
-        -- the scheme as it changes: "accent", "second", "alert", "good",
-        -- "bad" or "text"; or "scheme", the scheme's colour for what it
-        -- means: its good colour for the VPN, its second for Tailscale, its
-        -- accent for a device, its alert colour for news, a limit under and
-        -- staying awake, and its bad colour for notifications and a limit
-        -- over. They ship as colours of their own, which tell apart on a
-        -- scheme whose colours lie near each other. An app on the speaker
-        -- keeps its own icon, or a colour from its name.
+        -- GPU's power limit set under its default or over it, the cup on
+        -- the power symbol while tonish keeps the machine awake, and the
+        -- battery's four: the bolt while it charges, the exclamation mark
+        -- while it is low, the tick when it is full on the mains and the
+        -- lock while the charge limit holds it. Each is its own,
+        -- "#rrggbb"; one of the scheme's by its word, which follows the
+        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
+        -- or "text"; or "scheme", the scheme's colour for what it means:
+        -- its good colour for the VPN and a full battery, its second for
+        -- Tailscale and a held battery, its accent for a device and a
+        -- charging battery, its alert colour for news, a limit under and
+        -- staying awake, and its bad colour for notifications, a limit
+        -- over and a low battery. They ship as colours of their own, which
+        -- tell apart on a scheme whose colours lie near each other. An app
+        -- on the speaker keeps its own icon, or a colour from its name.
         badge_colors = {
             vpn = "#8fbf7f",
             tailnet = "#7fc9c0",
@@ -2213,6 +2220,10 @@ local settings: Settings = {
             power_under = "#e6c150",
             power_over = "#e0524f",
             awake = "#c99a6e",
+            battery_charging = "#e8c268",
+            battery_low = "#e0524f",
+            battery_full = "#8fbf7f",
+            battery_held = "#9aa7b8",
         },
     },
 

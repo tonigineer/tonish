@@ -538,6 +538,68 @@ pub(in crate::settings) const AREA: Area = Area {
                             control: Control::Badge(icon_badge::Kind::Awake),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.awake)),
                         },
+                        Row {
+                            path: "icons.badge_colors.battery_charging",
+                            about: "On the battery, while it charges.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_charging = config::parse_paint(v.text())
+                                    .unwrap_or(colors.battery_charging);
+                            },
+                            label: "Charging",
+                            control: Control::Badge(icon_badge::Kind::BatteryCharging),
+                            get: |c| {
+                                Value::Text(config::paint_text(
+                                    c.icons.badge_colors.battery_charging,
+                                ))
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_colors.battery_low",
+                            about: "On the battery, while it is below its alert level and off the mains.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_low =
+                                    config::parse_paint(v.text()).unwrap_or(colors.battery_low);
+                            },
+                            label: "Battery Low",
+                            control: Control::Badge(icon_badge::Kind::BatteryLow),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.battery_low))
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_colors.battery_full",
+                            about: "On the battery, when it is full on the mains.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_full =
+                                    config::parse_paint(v.text()).unwrap_or(colors.battery_full);
+                            },
+                            label: "Battery Full",
+                            control: Control::Badge(icon_badge::Kind::BatteryFull),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.battery_full))
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_colors.battery_held",
+                            about: "On the battery, while the charge limit holds it.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_held =
+                                    config::parse_paint(v.text()).unwrap_or(colors.battery_held);
+                            },
+                            label: "Charge Held",
+                            control: Control::Badge(icon_badge::Kind::BatteryHeld),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.battery_held))
+                            },
+                        },
                     ],
                 },
             ],

@@ -2,8 +2,11 @@
 //! speaker, a device on Bluetooth's rune, the VPN and Tailscale on the
 //! network's picture, a power limit on the GPU's chip, unread news on the
 //! updates' box, the count of unseen notifications on the bell, an app in
-//! the tray that asks for attention and a cup on the power symbol while
-//! tonish keeps the machine awake. Each is in the colour of what it means,
+//! the tray that asks for attention, a cup on the power symbol while
+//! tonish keeps the machine awake, and on the battery a bolt while it
+//! charges, an exclamation mark while it is low, a tick when it is full
+//! and a lock while the charge limit holds it. Each is in the colour of
+//! what it means,
 //! in the style `icons.badge_style` gives: a disc in the colour, what it
 //! holds cut out of it in the bar's colour; a line in the colour round the
 //! bar's, what it holds in the colour; or what it holds alone, in the
@@ -62,6 +65,14 @@ pub(crate) enum Kind {
     PowerOver,
     /// tonish keeping the machine awake.
     Awake,
+    /// The battery charging.
+    BatteryCharging,
+    /// The battery low, away from the mains.
+    BatteryLow,
+    /// The battery full on the mains.
+    BatteryFull,
+    /// The battery held at its charge limit.
+    BatteryHeld,
 }
 
 /// What a badge holds.
@@ -177,6 +188,10 @@ pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
         Kind::PowerUnder => colors.power_under,
         Kind::PowerOver => colors.power_over,
         Kind::Awake => colors.awake,
+        Kind::BatteryCharging => colors.battery_charging,
+        Kind::BatteryLow => colors.battery_low,
+        Kind::BatteryFull => colors.battery_full,
+        Kind::BatteryHeld => colors.battery_held,
     }
 }
 
@@ -184,11 +199,11 @@ pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
 /// means.
 pub(crate) fn role(kind: Kind) -> Role {
     match kind {
-        Kind::Vpn => Role::Good,
-        Kind::Tailnet => Role::Second,
-        Kind::Device => Role::Accent,
+        Kind::Vpn | Kind::BatteryFull => Role::Good,
+        Kind::Tailnet | Kind::BatteryHeld => Role::Second,
+        Kind::Device | Kind::BatteryCharging => Role::Accent,
         Kind::News | Kind::PowerUnder | Kind::Awake => Role::Alert,
-        Kind::Unseen | Kind::PowerOver => Role::Bad,
+        Kind::Unseen | Kind::PowerOver | Kind::BatteryLow => Role::Bad,
     }
 }
 
@@ -1030,6 +1045,10 @@ mod tests {
                 Kind::PowerUnder,
                 Kind::PowerOver,
                 Kind::Awake,
+                Kind::BatteryCharging,
+                Kind::BatteryLow,
+                Kind::BatteryFull,
+                Kind::BatteryHeld,
             ]
             .map(|kind| color(pen, kind))
             .to_vec()
@@ -1047,12 +1066,16 @@ mod tests {
             power_under: paint,
             power_over: paint,
             awake: paint,
+            battery_charging: paint,
+            battery_low: paint,
+            battery_full: paint,
+            battery_held: paint,
         }
     }
 
     #[test]
     fn each_kind_takes_its_colour() {
-        let own = |i: u8| Rgba::from_rgb(i * 30, 40, 50, 1.0);
+        let own = |i: u8| Rgba::from_rgb(i * 20, 40, 50, 1.0);
         let colors = BadgeColors {
             vpn: Paint::Own(own(1)),
             tailnet: Paint::Own(own(2)),
@@ -1062,10 +1085,14 @@ mod tests {
             power_under: Paint::Own(own(6)),
             power_over: Paint::Own(own(7)),
             awake: Paint::Own(own(8)),
+            battery_charging: Paint::Own(own(9)),
+            battery_low: Paint::Own(own(10)),
+            battery_full: Paint::Own(own(11)),
+            battery_held: Paint::Own(own(12)),
         };
-        assert_eq!(kinds(colors), (1..=8).map(own).collect::<Vec<_>>());
+        assert_eq!(kinds(colors), (1..=12).map(own).collect::<Vec<_>>());
         let text = Theme::builtin().on_surface;
-        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 8]);
+        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 12]);
     }
 
     #[test]
@@ -1080,6 +1107,10 @@ mod tests {
             Role::Alert,
             Role::Bad,
             Role::Alert,
+            Role::Accent,
+            Role::Bad,
+            Role::Good,
+            Role::Second,
         ];
         let want: Vec<Rgba> = roles.iter().map(|r| r.of(&t)).collect();
         assert_eq!(kinds(every(Paint::Scheme)), want);

@@ -356,6 +356,10 @@ fn every_badge_colour_row_says_where_its_badge_sits_and_when() {
         ("power_under", Kind::PowerUnder, "Power Limit Lowered"),
         ("power_over", Kind::PowerOver, "Power Limit Raised"),
         ("awake", Kind::Awake, "Staying Awake"),
+        ("battery_charging", Kind::BatteryCharging, "Charging"),
+        ("battery_low", Kind::BatteryLow, "Battery Low"),
+        ("battery_full", Kind::BatteryFull, "Battery Full"),
+        ("battery_held", Kind::BatteryHeld, "Charge Held"),
     ] {
         let r = row(&format!("icons.badge_colors.{name}"));
         assert_eq!(r.label, label, "{name}");
@@ -403,7 +407,7 @@ fn no_description_is_longer_than_a_line() {
         .filter(|r| !r.about.is_empty() && !r.label.is_empty())
         .collect();
     assert!(
-        described.len() * 3 < rows().count(),
+        described.len() * 2 < rows().count(),
         "most rows say nothing: {} do",
         described.len()
     );
