@@ -1,6 +1,6 @@
-//! The sound's part of the Sound area: what it shows on the bar and on its
-//! panel, and what the wheel does. The indicator's rows are the area's own,
-//! in `areas/sound.rs`, since the indicator is no widget's.
+//! The sound's part of the Media area: what it shows on the bar and on its
+//! panel, and what the wheel does. The indicator's rows are an area's own,
+//! in `areas/indicator.rs`, since the indicator is no widget's.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::look::look_group;

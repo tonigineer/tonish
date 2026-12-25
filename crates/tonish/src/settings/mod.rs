@@ -14,8 +14,10 @@
 //! the area's name closes the window, as `:q` does on the shell's command
 //! line, which `:` opens. Where the window is wide enough, a card beside
 //! the column describes the row under the pointer, in place of the lines
-//! under each label, and the page's scrollbar runs before the column with
-//! the parts' names on it. Above each part's motions is an animation of
+//! under each label. After the column, a gauge with a stretch for each part
+//! shows what of the page is in sight, with the parts' names beside it
+//! where the window has the room, and how far the view is through the part
+//! at the top. Above each part's motions is an animation of
 //! what the one under the pointer changes, from `demo/`, which runs only
 //! while it is in sight, and stays at the top of the room while the part's
 //! rows scroll under it, where the room is high enough. Among the sound's
@@ -41,6 +43,7 @@ mod demo;
 mod draw;
 mod field;
 mod fontlist;
+mod index;
 mod layout;
 mod metrics;
 mod mixer;
@@ -246,6 +249,10 @@ pub struct Settings {
     scroll: [Scroll; AREAS.len()],
     found_scroll: Scroll,
     side_scroll: f32,
+    /// The widgets' index shows in the page's room, in place of the area's
+    /// parts, and how far it is scrolled.
+    index: bool,
+    index_scroll: Scroll,
     /// The time the scroll last moved at, for its next step.
     stepped: Option<Instant>,
     /// What the search's field holds, which the main column shows the rows
@@ -348,6 +355,14 @@ pub struct Settings {
     font_row: Option<&'static str>,
     /// The scrollbar held, while its thumb is dragged.
     bar: Option<layout::Bar>,
+    /// Where down the window the gauge of the page's parts was pressed,
+    /// until the pointer leaves that spot: the press glides to a part, and
+    /// only a drag from it takes the page along.
+    gauge_from: Option<f32>,
+    /// The seconds left of the tag by the gauge that names the part at the
+    /// top, in a window too narrow for the names beside the gauge: it
+    /// shows while the page scrolls and a moment after.
+    tag_left: f32,
     /// The widgets in the bar's parts, and the spacers' widths, as the
     /// window was last drawn; a spacer's flag on the ruler while it is
     /// held; a widget or a spacer while it is dragged, and the line that
@@ -385,6 +400,7 @@ pub struct Settings {
 impl Settings {
     pub fn show_about(&mut self) {
         self.area = areas::ABOUT;
+        self.index = false;
         self.clear_search();
     }
 
@@ -400,7 +416,7 @@ impl Settings {
     /// Whether it shows the About area, whose figures change as it is
     /// drawn.
     pub fn live(&self) -> bool {
-        self.area == areas::ABOUT && !self.searching()
+        self.area == areas::ABOUT && !self.searching() && !self.index
     }
 
     /// The motions' animation runs while it is in sight, a graph of the
@@ -694,20 +710,24 @@ impl Settings {
                 }
                 self.area = i;
                 // An area picked shows itself, in place of what the search
-                // found and without the sidebar over it.
+                // found or the widgets' index, and without the sidebar
+                // over it.
+                self.index = false;
                 self.clear_search();
                 self.drawer = false;
                 self.refocus();
                 Response::Redraw
             }
-            Some(Hit::Tab(i)) => {
-                let start = self.lay(size).start(i);
-                if i == self.part_index() && self.scrolled().to == start {
-                    return Response::Nothing;
-                }
-                self.part[self.area] = i;
-                self.pick(start);
-                self.refocus();
+            Some(Hit::Index) => self.open_index(),
+            Some(Hit::Tile(name)) => {
+                self.open_widget(name, size);
+                Response::Redraw
+            }
+            Some(Hit::Tab(i)) => self.glide_to(i, size),
+            Some(Hit::Gauge(i)) => {
+                self.bar = Some(layout::Bar::Gauge);
+                self.gauge_from = Some(local.1);
+                self.glide_to(i, size);
                 Response::Redraw
             }
             Some(Hit::Menu) => {
@@ -832,6 +852,20 @@ impl Settings {
         }
     }
 
+    /// A press on part `part`'s tab, its name beside the gauge or its
+    /// stretch of the gauge, in a window `size` large: the page glides to
+    /// the part's heading, and its tab is marked.
+    fn glide_to(&mut self, part: usize, size: (f32, f32)) -> Response {
+        let start = self.lay(size).start(part);
+        if part == self.part_index() && self.scrolled().to == start {
+            return Response::Nothing;
+        }
+        self.part[self.area] = part;
+        self.pick(start);
+        self.refocus();
+        Response::Redraw
+    }
+
     /// The scrollbar `bar` held with the pointer at `local` in a window
     /// `size` large: what it scrolls follows the thumb. Returns whether it
     /// moved.
@@ -846,6 +880,7 @@ impl Settings {
                 now != top
             }
             layout::Bar::Rows => self.drag_rows(y, size),
+            layout::Bar::Gauge => self.drag_gauge(y, size),
         }
     }
 

@@ -193,7 +193,7 @@ fn a_widget_dragged_within_its_part_changes_the_order() {
     let (mut s, _) = lists(&config);
     let moved = dragged(&mut s, &config, first, (first.0 + 9.0, first.1 + 2.0));
     assert_eq!(moved, Response::Redraw);
-    assert_eq!((s.area().name, s.part().name), ("Bar", "Bar"));
+    assert_eq!((s.area().name, s.part().name), ("Bar", "Widgets"));
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn the_cursor_grabs_over_an_entry_and_holds_while_dragging() {
     s.drag(clock, full);
     assert_eq!(cursor(&s, clock), engine::Cursor::Grabbing);
     assert_eq!(s.release(&config), Response::Redraw);
-    assert_eq!((s.area().name, s.part().name), ("Bar", "Bar"));
+    assert_eq!((s.area().name, s.part().name), ("Bar", "Widgets"));
     assert_eq!(cursor(&s, clock), engine::Cursor::Grab);
     // A flag held, wherever the pointer goes.
     s.press(amid(editor.ruler.flags[0]), full, &config, SCREEN, &none());
@@ -614,7 +614,7 @@ fn every_entry_lies_in_its_list_and_the_lists_apart_whatever_the_window_s_width(
 
 /// Every widget but the spacers once, on the line of the area its settings
 /// are in, the areas in the sidebar's order and the widgets in that of
-/// their area's tabs: the brightness under Screens, where its part is.
+/// their area's tabs: the brightness under Media, where its part is.
 #[test]
 fn the_palette_holds_every_widget_under_the_area_of_its_settings() {
     let (s, p) = lists(&Config::default());
@@ -639,11 +639,8 @@ fn the_palette_holds_every_widget_under_the_area_of_its_settings() {
     seen.sort_unstable();
     every.sort_unstable();
     assert_eq!(seen, every);
-    let screens = lines
-        .iter()
-        .find(|line| line.area == area("Screens"))
-        .unwrap();
-    assert!(screens.chips.iter().any(|&(name, _)| name == "brightness"));
+    let media = (lines.iter().find(|line| line.area == area("Media"))).unwrap();
+    assert!(media.chips.iter().any(|&(name, _)| name == "brightness"));
 }
 
 /// Its icon fainter than a widget's off the bar, and the letter of its
@@ -1587,13 +1584,15 @@ fn the_indicator_rows_read_and_set_their_settings() {
 }
 
 /// The indicator's rows under the Indicator tab, with its preview, and
-/// the line's under Fullscreen Line, with its own, none of them the sound
-/// widget's; found by the tab's name, as the area's are by the area's.
+/// the line's under Fullscreen Line, with its own, in an area of their
+/// own, none of them the sound widget's; found by the tab's name, as the
+/// area's are by the area's.
 #[test]
 fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
-    let sound = area("Sound");
-    let tabs: Vec<_> = AREAS[sound].parts.iter().map(|p| p.name).collect();
-    assert_eq!(tabs, ["Sound", "Indicator", "Fullscreen Line", "Video"]);
+    let indicator = area("Level Indicator");
+    let tabs: Vec<_> = AREAS[indicator].parts.iter().map(|p| p.name).collect();
+    assert_eq!(tabs, ["Indicator", "Fullscreen Line"]);
+    assert_ne!(part_of("sound").map(|(area, _)| area), Some(indicator));
     for path in [
         "sound.~indicator_preview",
         "sound.indicator",
@@ -1612,7 +1611,7 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         "sound.indicator_input",
         "sound.indicator_brightness",
     ] {
-        assert_eq!(place(path), (sound, 1), "{path}");
+        assert_eq!(place(path), (indicator, 0), "{path}");
     }
     for path in [
         "sound.fullscreen",
@@ -1629,7 +1628,7 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         "sound.line_mark_color",
         "sound.~line_preview",
     ] {
-        assert_eq!(place(path), (sound, 2), "{path}");
+        assert_eq!(place(path), (indicator, 1), "{path}");
     }
     assert_eq!(row("sound.line").label, "Look");
     let mut s = showing(0, 0, &Config::default());
@@ -1638,9 +1637,9 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         .flat_map(|s| s.groups)
         .map(|g| (g.title, g.rows.len()))
         .collect();
-    let group = ("Sound › Indicator › Indicator".to_owned(), 12);
+    let group = ("Level Indicator › Indicator › Behaviour".to_owned(), 5);
     assert!(found.contains(&group), "{found:?}");
-    let shows = ("Sound › Indicator › Shows".to_owned(), 3);
+    let shows = ("Level Indicator › Indicator › Shows".to_owned(), 3);
     assert!(found.contains(&shows), "{found:?}");
 }
 

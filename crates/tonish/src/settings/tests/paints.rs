@@ -425,7 +425,7 @@ fn badge_row(name: &str) -> &'static Row {
     row(&format!("icons.badge_colors.{name}"))
 }
 
-/// On the Icons tab, each badge's colour, each row its own badge's, which
+/// On the Badges tab, each badge's colour, each row its own badge's, which
 /// the button opens the sheet of colours for.
 #[test]
 fn the_badge_colour_rows_set_their_colours() {
@@ -435,7 +435,7 @@ fn the_badge_colour_rows_set_their_colours() {
     let mut s = Settings::default();
     for (i, (name, kind)) in (1..).zip(BADGES) {
         let r = badge_row(name);
-        assert_eq!(place(r.path), place("icons.color"), "{name}");
+        assert_eq!(place(r.path), place("icons.badge_corner"), "{name}");
         assert!(
             matches!(r.control, Control::Badge(k) if k == kind),
             "{name}"

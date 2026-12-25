@@ -15,6 +15,10 @@ pub(super) enum Hit {
     /// An area in the sidebar, a part's tab over the page, and the button
     /// the sidebar folds behind in a narrow window.
     Area(usize),
+    /// The Widgets heading in the sidebar, which opens the widgets' index,
+    /// and a widget's tile in it, by the widget's name.
+    Index,
+    Tile(&'static str),
     Tab(usize),
     Menu,
     /// The ✕ at the end of the title's line, which closes the window.
@@ -27,6 +31,9 @@ pub(super) enum Hit {
     FontItem(usize),
     /// A scrollbar, the page's or the list of fonts'.
     Bar(Bar),
+    /// A part's stretch of the gauge at the column's end, by the part's
+    /// place.
+    Gauge(usize),
     /// In the editor of the bar's widgets: a kind of spacer's flag on the
     /// ruler, by its kind; entry `usize` of part `usize`, a widget or a
     /// spacer; the cross that removes a spacer, by its part and its place
@@ -114,6 +121,8 @@ pub(super) enum Hit {
 pub(super) enum Bar {
     Rows,
     Fonts,
+    /// The page's again, by the gauge of its parts.
+    Gauge,
 }
 
 /// A row as laid out: its group's box, the middle of its first line, where
@@ -183,6 +192,9 @@ pub(super) struct Laid {
     pub(super) held: Option<[Point; 2]>,
     /// Where each part's heading starts down the page, unscrolled.
     pub(super) starts: Vec<(usize, f32)>,
+    /// How high the page's groups are together, without the room after
+    /// the last part that `run` holds.
+    pub(super) content: f32,
     pub(super) run: Run,
 }
 
@@ -211,14 +223,30 @@ pub(super) struct Facts {
     pub(super) takes: (String, f32, usize),
 }
 
-/// A part's mark on the scrollbar beside the column: its tick down the
-/// track, where its heading is on the page as the thumb shows the view, and
-/// the box of its name before it, which takes the pointer.
+/// A part's name beside its stretch of the gauge, where the window has the
+/// room: its box, which takes the pointer.
 pub(super) struct Mark {
     pub(super) part: usize,
-    pub(super) tick: f32,
     pub(super) name: [Point; 2],
 }
+
+/// A part's stretch of the gauge at the column's end: where it starts and
+/// ends down the window, and where the part's heading and its end are down
+/// the page, unscrolled.
+pub(super) struct Stretch {
+    pub(super) part: usize,
+    pub(super) span: (f32, f32),
+    pub(super) page: (f32, f32),
+}
+
+/// How wide the gauge of a page's parts is drawn, and how far after it
+/// the parts' names start.
+pub(super) const GAUGE: f32 = 8.0;
+const NAME_GAP: f32 = 12.0;
+/// How far after the column the gauge's middle runs down.
+const GAUGE_AFTER: f32 = 7.0;
+/// The widest figure the gauge's tag has, which its room is kept for.
+pub(super) const THROUGH: &str = "100 %";
 
 /// The names of a card's facts, before each.
 pub(super) const SHIPPED: &str = "Shipped";
@@ -226,7 +254,7 @@ pub(super) const TAKES: &str = "Takes";
 
 impl Laid {
     /// How far the page scrolls for part `part` to show from its heading,
-    /// right under the strip, as far as the page scrolls: for a part none
+    /// right under the strip: for a part none
     /// of whose rows applies, which has no heading, from the next part's;
     /// past the last heading, at the end; and on a page without headings,
     /// at the top.
@@ -536,9 +564,9 @@ impl Settings {
 
     /// The area's parts as tabs, an area of one part's too, so that every
     /// area starts alike; none over what the search found, which is of
-    /// every area.
+    /// every area, nor over the widgets' index, which is of none.
     pub(super) fn tabs(&self) -> &'static [Part] {
-        if self.searching() {
+        if self.searching() || self.index {
             &[]
         } else {
             self.area().parts
@@ -589,12 +617,15 @@ impl Settings {
     /// holds text, and else the area's, in a section for each part, each
     /// with the rows that apply. A group none of whose rows applies is left
     /// out with them, and a section with no group left, with its heading.
+    /// None while the widgets' index shows in their place.
     pub(super) fn shown(&self) -> Vec<Section> {
         let sections = if self.searching() {
             vec![Section {
                 part: None,
                 groups: self.found(),
             }]
+        } else if self.index {
+            Vec::new()
         } else {
             (self.area().parts.iter().enumerate())
                 .map(|(i, part)| Section {
@@ -634,10 +665,13 @@ impl Settings {
     }
 
     /// How far what shows is scrolled: the area, each of which keeps its
-    /// own, or what the search found.
+    /// own, what the search found, or the widgets' index.
     pub(super) fn scrolled(&self) -> Scroll {
         if self.searching() {
             return self.found_scroll;
+        }
+        if self.index {
+            return self.index_scroll;
         }
         self.scroll[self.area.min(AREAS.len() - 1)]
     }
@@ -646,13 +680,15 @@ impl Settings {
         if self.searching() {
             return &mut self.found_scroll;
         }
+        if self.index {
+            return &mut self.index_scroll;
+        }
         &mut self.scroll[self.area.min(AREAS.len() - 1)]
     }
 
     /// Marks the tab of the part at the top of the page as `laid` lays it
     /// out, as the page is scrolled by hand: the last part whose heading
-    /// has reached the strip, or the last part once the page is at its end,
-    /// where a short last part's heading never reaches the strip.
+    /// has reached the strip, or the last part once the page is at its end.
     pub(super) fn follow(&mut self, laid: &Laid) {
         if let Some(part) = laid.part_at(self.scrolled().at) {
             self.part[self.area] = part;
@@ -710,17 +746,39 @@ impl Settings {
         rect(x0, top, x1, (h - self.m.margin()).max(top))
     }
 
+    /// How far down the sidebar's list area `i` starts, or, for the areas'
+    /// count, the list ends: past the areas before it and the heading of
+    /// every section that has started by then, its own too.
+    fn area_top(&self, i: usize) -> f32 {
+        let headings = (0..AREAS.len())
+            .filter(|&j| j <= i && starts_section(j))
+            .count();
+        i as f32 * self.m.item() + headings as f32 * self.m.side_heading()
+    }
+
     /// How far the areas scroll in a window `size` large.
     pub(super) fn areas_most(&self, size: (f32, f32)) -> f32 {
         let [v0, v1] = self.areas_view(size);
-        (AREAS.len() as f32 * self.m.item() - (v1.y - v0.y)).max(0.0)
+        (self.area_top(AREAS.len()) - (v1.y - v0.y)).max(0.0)
     }
 
     pub(super) fn area_rect(&self, i: usize, size: (f32, f32)) -> [Point; 2] {
         let [v0, v1] = self.areas_view(size);
         let at = self.side_scroll.clamp(0.0, self.areas_most(size));
-        let y = v0.y + i as f32 * self.m.item() - at;
+        let y = v0.y + self.area_top(i) - at;
         rect(v0.x, y, v1.x, y + self.m.item() - 2.0)
+    }
+
+    /// The heading of `section` in the sidebar, over the first of its
+    /// areas, with which it scrolls.
+    pub(super) fn section_rect(
+        &self,
+        section: super::areas::Section,
+        size: (f32, f32),
+    ) -> Option<[Point; 2]> {
+        let first = AREAS.iter().position(|a| a.section == section)?;
+        let [a, b] = self.area_rect(first, size);
+        Some(rect(a.x, a.y - self.m.side_heading(), b.x, a.y))
     }
 
     /// What of the sidebar is at `local`.
@@ -731,9 +789,13 @@ impl Settings {
         if !contains(self.areas_view(size), local) {
             return None;
         }
-        (0..AREAS.len())
-            .find(|&i| contains(self.area_rect(i, size), local))
-            .map(Hit::Area)
+        if let Some(i) = (0..AREAS.len()).find(|&i| contains(self.area_rect(i, size), local)) {
+            return Some(Hit::Area(i));
+        }
+        // Of the headings, only the widgets' takes a press.
+        self.section_rect(super::areas::Section::Widgets, size)
+            .filter(|r| contains(*r, local))
+            .map(|_| Hit::Index)
     }
 
     // ── The main column ──────────────────────────────────────────────────────
@@ -804,10 +866,9 @@ impl Settings {
         rect(x0, top, x1, (size.1 - self.m.margin()).max(top))
     }
 
-    /// Whether a window `size` large has the room beside the column for the
-    /// parts' names on the scrollbar before it and the card that describes
-    /// a row after it. Without it, each row says what it does under its
-    /// label.
+    /// Whether a window `size` large has the room after the column for the
+    /// parts' names beside the gauge and the card that describes a row
+    /// after them. Without it, each row says what it does under its label.
     pub(super) fn beside(&self, size: (f32, f32)) -> bool {
         if self.folded(size) {
             return false;
@@ -821,25 +882,69 @@ impl Settings {
     /// past the sidebar, or from the window's margin where the sidebar is
     /// folded, to the window's other margin, or as much of it as the
     /// column runs at the most, in its middle. Where the middle leaves the
-    /// card beside the column too little room after it, the column moves
-    /// before the middle as far as the card needs, which [`beside`] keeps
-    /// clear of the parts' names.
+    /// parts' names and the card too little room after it, the column
+    /// moves before the middle as far as they need, which [`beside`] keeps
+    /// clear of the sidebar.
+    ///
+    /// On a page with a gauge and no room for the names, the column moves
+    /// before that place by what the gauge's tag lacks after it, as far as
+    /// the room before the column goes.
     ///
     /// [`beside`]: Settings::beside
     pub(super) fn column(&self, size: (f32, f32)) -> (f32, f32) {
-        let start = if self.folded(size) {
+        let (x0, x1) = self.resting(size);
+        let back = self.tag_lacks(size).min(x0 - self.column_start(size));
+        (x0 - back, x1 - back)
+    }
+
+    /// Where the column's room starts across, in a window `size` large:
+    /// past the sidebar, or at the window's margin where it is folded.
+    fn column_start(&self, size: (f32, f32)) -> f32 {
+        if self.folded(size) {
             self.m.margin()
         } else {
             self.m.content()
-        };
+        }
+    }
+
+    /// The column's place before the gauge's tag moves it.
+    fn resting(&self, size: (f32, f32)) -> (f32, f32) {
+        let start = self.column_start(size);
         let end = size.0 - self.m.margin();
         let room = (end - start).max(0.0);
         let w = room.min(self.m.content_max());
         let mut x0 = start + (room - w) / 2.0;
         if self.beside(size) {
-            x0 = x0.min(end - self.m.card_gap() - self.m.card() - w);
+            let after = self.m.part_names() + self.m.card_gap() + self.m.card();
+            x0 = x0.min(end - after - w);
         }
         (x0, x0 + w)
+    }
+
+    /// How much room the gauge's tag lacks after the column at its resting
+    /// place, in a window `size` large. The room is for the widest tag the
+    /// page can have and is kept while the page has its parts, whether the
+    /// tag shows or not, so that the column stays still as the page
+    /// scrolls and the tag comes and goes. Nothing where the names stand
+    /// beside the gauge, or the page has no parts to tell apart.
+    fn tag_lacks(&self, size: (f32, f32)) -> f32 {
+        if self.tabs().len() < 2 || self.gauge_named(size) {
+            return 0.0;
+        }
+        let pad = self.m.tab_pad();
+        let name = (self.tabs().iter())
+            .map(|p| self.text_width(p.name))
+            .fold(0.0, f32::max);
+        let tag = name + PATH_GAP + self.text_width(THROUGH) + 2.0 * pad;
+        let end = self.resting(size).1 + GAUGE_AFTER + GAUGE / 2.0 + pad + tag + pad;
+        (end - size.0).max(0.0)
+    }
+
+    /// Whether the gauge's tag stands after the gauge, in a window `size`
+    /// large: where the column could move far enough for it. Without that
+    /// room, the tag stands before the gauge, over the rows.
+    pub(super) fn tag_after(&self, size: (f32, f32)) -> bool {
+        self.tag_lacks(size) <= self.resting(size).0 - self.column_start(size)
     }
 
     /// How high the animation of a page of `shown` is, `w` wide: the line
@@ -956,9 +1061,22 @@ impl Settings {
         self.line_up_arrows(&mut rows);
         let height = bottom;
         let [v0, v1] = self.view(size);
-        let run = Run {
-            height: (height - self.m.gap()).max(0.0),
-            view: (v1.y - v0.y).max(0.0),
+        // The widgets' index shows in the rows' room, and scrolls as they
+        // do.
+        let content = (height - self.m.gap()).max(0.0);
+        let run = if self.indexing() {
+            self.index_run(size)
+        } else {
+            let view = (v1.y - v0.y).max(0.0);
+            // A page of several parts runs on past its last part as far as
+            // brings that part's heading up to the strip, as every other
+            // part's comes there, however short the part is.
+            let last = starts.last().map_or(0.0, |&(_, start)| start);
+            let room = if last > 0.0 { last + view } else { 0.0 };
+            Run {
+                height: content.max(room),
+                view,
+            }
         };
         let dy = v0.y - self.scrolled().at.clamp(0.0, run.most());
         let moved = |[a, b]: [Point; 2]| rect(a.x, a.y + dy, b.x, b.y + dy);
@@ -984,52 +1102,97 @@ impl Settings {
             stages,
             held,
             starts,
+            content,
             run,
         }
     }
 
+    /// Where the gauge of the page's parts runs down, in a window `size`
+    /// large: in the room after the column, where the scrollbar of a page
+    /// without parts is.
+    pub(super) fn gauge_x(&self, size: (f32, f32)) -> f32 {
+        self.view(size)[1].x + GAUGE_AFTER
+    }
+
+    /// Whether a window `size` large has the room after the column for the
+    /// parts' names beside the gauge. Without it, a tag by the gauge names
+    /// the part at the top while the page scrolls.
+    pub(super) fn gauge_named(&self, size: (f32, f32)) -> bool {
+        // By the column's resting place: the names' room mustn't depend
+        // on the move that their absence causes.
+        size.0 - self.m.margin() - self.resting(size).1 >= self.m.part_names()
+    }
+
+    /// Whether the gauge of the page `laid` out in a window `size` large
+    /// has its tag while the page scrolls: a gauge without names beside it.
+    pub(super) fn tags(&self, laid: &Laid, size: (f32, f32)) -> bool {
+        laid.starts.len() > 1 && !self.gauge_named(size)
+    }
+
+    /// The gauge of an area's page in a window `size` large: a stretch
+    /// for each part that shows, one under another down the view. None for
+    /// a page of one part, for what the search found and for the widgets'
+    /// index, none of which has parts to tell apart.
+    pub(super) fn gauge(&self, size: (f32, f32)) -> Vec<Stretch> {
+        let laid = self.lay(size);
+        if laid.starts.len() < 2 {
+            return Vec::new();
+        }
+        let [v0, v1] = self.view(size);
+        let next = (laid.starts.iter().skip(1)).map(|&(_, start)| start);
+        // A part ends where its groups do, short of the empty room the
+        // page runs on by after the last.
+        let ends = next.chain([laid.content]);
+        let pages: Vec<(usize, f32, f32)> = (laid.starts.iter().zip(ends))
+            .map(|(&(part, start), end)| (part, start, end.max(start)))
+            .collect();
+        let extents: Vec<f32> = pages.iter().map(|&(_, start, end)| end - start).collect();
+        (super::scroll::stretches((v0.y, v1.y), &extents).into_iter())
+            .zip(pages)
+            .map(|(span, (part, start, end))| Stretch {
+                part,
+                span,
+                page: (start, end),
+            })
+            .collect()
+    }
+
+    /// The room stretch `s` of the gauge takes the pointer in, in a window
+    /// `size` large: wider than it is drawn, for a hand to find, and half
+    /// the gap to the next one, so that no press falls between two.
+    pub(super) fn stretch_rect(&self, s: &Stretch, size: (f32, f32)) -> [Point; 2] {
+        let x = self.gauge_x(size);
+        let half = GAUGE / 2.0 + 3.0;
+        let reach = super::scroll::STRETCH_GAP / 2.0;
+        rect(x - half, s.span.0 - reach, x + half, s.span.1 + reach)
+    }
+
     /// The scrollbar's room, wider than it is drawn, for a hand to find: in
-    /// the window's margin beside the rows, or where the window is wide
-    /// enough, on its track before the column, with the parts' names.
+    /// the room after the rows, where a page of several parts has its
+    /// gauge instead.
     pub(super) fn rows_bar(&self, size: (f32, f32)) -> [Point; 2] {
         let [v0, v1] = self.view(size);
-        if self.beside(size) {
-            let x = self.track_x(size);
-            return rect(x - 6.0, v0.y, x + 6.0, v1.y);
-        }
         rect(v1.x + 1.0, v0.y, v1.x + 12.0, v1.y)
     }
 
-    /// Where the scrollbar's track runs down beside the column, in a window
-    /// `size` large where it is wide enough.
-    pub(super) fn track_x(&self, size: (f32, f32)) -> f32 {
-        self.column(size).0 - TRACK_GAP
-    }
-
-    /// Each part's mark on the scrollbar beside the column, in a window
-    /// `size` large where it is wide enough: a tick where the part's
-    /// heading is along the page, the page as long as the track, or as the
-    /// view where it is shorter, so that its ticks stand by its headings;
-    /// and its name level with it, pushed apart from the names of parts
-    /// close by, so that each reads and takes a press, within the room the
-    /// marker has before the column. None while the search shows what it
-    /// found, which has no parts.
-    pub(super) fn marks(&self, size: (f32, f32)) -> Vec<Mark> {
-        if !self.beside(size) {
+    /// Each part's name beside the `gauge`, in a window `size` large with
+    /// the room for them: level with its stretch's middle, pushed apart
+    /// from the names of short parts close by, so that each reads and
+    /// takes a press, within the room the names have after the gauge. None
+    /// for a page without a gauge.
+    pub(super) fn marks(&self, size: (f32, f32), gauge: &[Stretch]) -> Vec<Mark> {
+        if !self.gauge_named(size) {
             return Vec::new();
         }
-        let laid = self.lay(size);
         let [v0, v1] = self.view(size);
-        let room = v1.y - v0.y;
-        let length = laid.run.height.max(laid.run.view).max(1.0);
-        let track = self.track_x(size);
-        let (x0, x1) = (self.column(size).0 - self.m.part_names(), track - NAME_GAP);
+        let x0 = self.gauge_x(size) + GAUGE / 2.0 + NAME_GAP;
+        let x1 = v1.x + self.m.part_names();
         let h = self.m.about_line();
-        let mut marks: Vec<Mark> = (laid.starts.iter())
-            .map(|&(part, start)| {
-                let tick = v0.y + room * start / length;
-                let name = rect(x0, tick - h / 2.0, x1, tick + h / 2.0);
-                Mark { part, tick, name }
+        let mut marks: Vec<Mark> = (gauge.iter())
+            .map(|s| {
+                let middle = (s.span.0 + s.span.1) / 2.0;
+                let name = rect(x0, middle - h / 2.0, x1, middle + h / 2.0);
+                Mark { part: s.part, name }
             })
             .collect();
         let mut floor = v0.y - h / 2.0;
@@ -1065,8 +1228,9 @@ impl Settings {
         self.rows(size).into_iter().find(|p| p.row.path == path)
     }
 
-    /// How wide `text` is at the labels' size, a part's name or a row's
-    /// label: as measured when the window was drawn, or reckoned before.
+    /// How wide `text` is as the window draws it, a part's name, a row's
+    /// label or the gauge's widest figure: as measured when the window was
+    /// drawn, or reckoned before.
     fn text_width(&self, text: &str) -> f32 {
         (self.widths.get(text).copied())
             .unwrap_or_else(|| text.chars().count() as f32 * self.m.tab_char())
@@ -1386,12 +1550,21 @@ impl Settings {
         {
             return Some(Hit::Tab(i));
         }
-        // A part's name on the scrollbar beside the column glides there, as
-        // its tab does.
-        if let Some(m) = (self.marks(size).into_iter()).find(|m| contains(m.name, local)) {
+        // The gauge stands where the scrollbar would, which a page with
+        // one has none of.
+        let gauge = self.gauge(size);
+        if let Some(s) = (gauge.iter()).find(|s| contains(self.stretch_rect(s, size), local)) {
+            return Some(Hit::Gauge(s.part));
+        }
+        // A part's name beside the gauge glides there, as its tab does.
+        let mut marks = self.marks(size, &gauge).into_iter();
+        if let Some(m) = marks.find(|m| contains(m.name, local)) {
             return Some(Hit::Tab(m.part));
         }
-        if self.rows_thumb(size).is_some() && contains(self.rows_bar(size), local) {
+        if gauge.is_empty()
+            && self.rows_thumb(size).is_some()
+            && contains(self.rows_bar(size), local)
+        {
             return Some(Hit::Bar(Bar::Rows));
         }
         if let Some(d) = self.card(size, changes) {
@@ -1404,6 +1577,10 @@ impl Settings {
         }
         if !contains(self.view(size), local) {
             return None;
+        }
+        if self.indexing() {
+            let mut tiles = self.index_tiles(size).into_iter();
+            return (tiles.find(|t| contains(t.rect, local))).map(|t| Hit::Tile(t.name));
         }
         // Beside the column, a row with a label leaves its path to the
         // card, and every row's arrow stands in its group's margin.
@@ -1545,25 +1722,25 @@ impl Settings {
 
     /// The card that describes the row the pointer was last on in the
     /// column, in a window `size` large with the window's `changes`: past
-    /// the column, level with the row's top as far as the view lets it,
-    /// and only while the row is in sight.
+    /// the column, and past the parts' names where the page has its gauge,
+    /// level with the row's top as far as the view lets it, and only while
+    /// the row is in sight.
     pub(super) fn card(&self, size: (f32, f32), changes: &Changes) -> Option<Described> {
         if !self.beside(size) {
             return None;
         }
         let path = self.described?;
-        let p = self
-            .lay(size)
-            .rows
-            .into_iter()
-            .find(|p| p.row.path == path)?;
+        let laid = self.lay(size);
+        let gauged = laid.starts.len() > 1;
+        let p = laid.rows.into_iter().find(|p| p.row.path == path)?;
         let [v0, v1] = self.view(size);
         if p.top() + p.height <= v0.y || p.top() >= v1.y {
             return None;
         }
         let m = self.m;
         let row = p.row;
-        let x0 = self.column(size).1 + m.card_gap();
+        let names = if gauged { m.part_names() } else { 0.0 };
+        let x0 = self.column(size).1 + names + m.card_gap();
         let (inner, width) = self.card_widths();
         // Down the card from its top, which is known once its height is.
         let mut y = m.gap();
@@ -1719,7 +1896,7 @@ impl Settings {
 
 /// Whether `row` shows its path in `config.luau` after its label: not a
 /// block, and not a row that stands for no setting of the file's, a
-/// widget's part of the bar or the About area's switches, which hold only
+/// widget's part of the bar or the session's switches, which hold only
 /// while tonish runs.
 pub(super) fn shows_path(row: &Row) -> bool {
     !row.label.is_empty() && !row.path.contains('~') && !row.path.starts_with("session.")
@@ -1732,10 +1909,11 @@ pub(super) const PATH_GAP: f32 = 10.0;
 /// The room between a path's field and its button.
 const CHOOSE_GAP: f32 = 8.0;
 
-/// Beside the column, how far before it the scrollbar's track runs, and
-/// how far before the track the parts' names end, clear of their ticks.
-const TRACK_GAP: f32 = 24.0;
-const NAME_GAP: f32 = 16.0;
+/// Whether area `i` is the first of its section, which the section's
+/// heading stands before in the sidebar.
+fn starts_section(i: usize) -> bool {
+    i == 0 || AREAS[i].section != AREAS[i - 1].section
+}
 
 /// Whether what shows holds motions, whose animation shows with them.
 fn animated(shown: &[Shown]) -> bool {
@@ -1744,8 +1922,7 @@ fn animated(shown: &[Shown]) -> bool {
 
 /// The widget `part` is the whole of, whose heading says where the bar
 /// holds it: one that starts with the widget's place on the bar, after the
-/// preview across its top where it has one. Scale & Brightness, whose
-/// brightness comes after the scale of every surface, is none.
+/// preview across its top where it has one.
 pub(super) fn whole_widget(part: &Part) -> Option<&'static str> {
     let first = part.groups.iter().find(|g| !g.previews())?;
     part.widget

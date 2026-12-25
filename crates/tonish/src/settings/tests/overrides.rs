@@ -1,4 +1,4 @@
-//! The overrides' rows under Colours & Text: those of the side the mode
+//! The overrides' rows under Colours › Scheme: those of the side the mode
 //! shows, only the colours set, with Add override under them and its
 //! sheet of the colours left, and the paint row each override is.
 
@@ -35,7 +35,7 @@ fn overrides_shown(s: &Settings) -> Vec<(String, Vec<&'static str>)> {
         .collect()
 }
 
-/// The page of Colours & Text with `config`.
+/// The page of Colours with `config`.
 fn colours(config: &Config) -> Settings {
     let (area, part) = place(DARK_SURFACE);
     showing(area, part, config)

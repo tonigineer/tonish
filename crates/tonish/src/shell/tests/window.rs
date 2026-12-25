@@ -344,7 +344,9 @@ fn the_wheel_over_the_window_scrolls_the_page_it_shows() {
     // It eases there, a frame at a time.
     assert!(shell.animating(WINDOW));
     shell.scrolled(WINDOW, over, Scroll::Pixels(-10_000.0), None);
-    assert!(!shell.animating(WINDOW), "at its top, at once");
+    // The gauge's tag still fades, so the window draws on; the page
+    // itself is where it goes.
+    assert!(!shell.settings.easing(), "at its top, at once");
 }
 
 /// As on a widget's panel. The wheel alone scrolls the page, over a graph

@@ -1,4 +1,4 @@
-//! The tray's part of the Apps area: how its icons sit on the bar and
+//! The tray's part of the Desktop area: how its icons sit on the bar and
 //! which show, its menus' panel, the apps under its chevron, and what a
 //! click does.
 

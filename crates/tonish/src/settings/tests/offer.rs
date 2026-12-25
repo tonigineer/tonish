@@ -57,11 +57,10 @@ fn every_row_with_a_value_to_type_is_on_offer() {
     let key = key.unwrap();
     assert_eq!(
         (key.label, key.place.as_str()),
-        ("Ctrl+F", "Apps › Launcher › Suggestion")
+        ("Ctrl+F", "Desktop › Launcher › Suggestion")
     );
-    // The Bar area has one part, which its place leaves out.
     let thickness = offers.iter().find(|o| o.path == "bar.thickness").unwrap();
-    assert_eq!(thickness.place, "Bar › Size and position");
+    assert_eq!(thickness.place, "Bar › Size & Position › Placement");
 }
 
 /// By the word the settings file writes or the one the window shows, the

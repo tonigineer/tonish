@@ -27,6 +27,7 @@ use super::scroll::ease;
 use super::*;
 use crate::widgets::{SPACERS, is_spacer, spacer_kind};
 
+pub(super) use palette::BADGE;
 pub(super) use ruler::{Held, ROWS};
 
 /// The setting each part of the bar is, in the parts' order.
@@ -405,6 +406,7 @@ impl Settings {
     /// the area changes under it anyway.
     pub(in crate::settings) fn open_widget(&mut self, name: &str, size: (f32, f32)) {
         if let Some((area, part)) = areas::part_of(name) {
+            self.index = false;
             if area != self.area {
                 self.previews.reset();
             }
@@ -473,6 +475,12 @@ impl Settings {
     pub(super) fn place_of(&self, name: &str) -> usize {
         let part = list_of(&self.lists, name);
         (PLACES.iter()).position(|&(_, p)| p == part).unwrap_or(0)
+    }
+
+    /// The part of the bar that holds widget `name`, by its place among
+    /// the three; none for a widget off the bar.
+    pub(super) fn bar_part(&self, name: &str) -> Option<usize> {
+        list_of(&self.lists, name)
     }
 
     /// Where the bar holds widget `name`, in the words its part's heading

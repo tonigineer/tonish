@@ -32,15 +32,15 @@ fn a_word_finds_rows_by_label_group_part_and_area() {
     // By its label, whatever the case, under where it is.
     let s = searched("shows AFTER");
     assert!(s.searching());
-    let hovers = "Panels & Motion › Hovers › Hovers".to_owned();
+    let hovers = "Panels & Hovers › Hovers › Behaviour".to_owned();
     assert_eq!(found(&s), [(hovers, vec!["hover.delay"])]);
-    // By its group: every row of the badges that applies.
-    let s = searched("badges");
-    let badges = &AREAS[area("Appearance")].parts[1].groups[1];
-    assert_eq!(badges.title, "Badges");
-    let rows: Vec<_> = s.applying(badges.rows).iter().map(|r| r.path).collect();
-    assert!(rows.len() > 3);
-    let title = "Appearance › Icons › Badges".to_owned();
+    // By its group: every row of it that applies.
+    let s = searched("pulling off");
+    let pulling = &AREAS[area("Motion")].parts[0].groups[1];
+    assert_eq!(pulling.title, "Pulling off");
+    let rows: Vec<_> = s.applying(pulling.rows).iter().map(|r| r.path).collect();
+    assert!(rows.len() > 1);
+    let title = "Motion › Springs › Pulling off".to_owned();
     assert_eq!(found(&s), [(title, rows)]);
     // By its part: every group of it.
     let s = searched("traffic");
@@ -54,26 +54,99 @@ fn a_word_finds_rows_by_label_group_part_and_area() {
     for title in &titles {
         assert!(have.contains(title), "{title} in {have:?}");
     }
-    // By its area, which, of one part, names no part.
-    let s = searched("clock");
+    // By its area: every part of it.
+    let s = searched("media");
     let have: Vec<_> = found(&s).into_iter().map(|(title, _)| title).collect();
-    assert!(have.contains(&"Clock › On the bar".to_owned()), "{have:?}");
-    assert!(have.contains(&"Clock › Panel".to_owned()), "{have:?}");
+    for title in ["Media › Sound › Panel", "Media › Video › Playing"] {
+        assert!(have.contains(&title.to_owned()), "{title} in {have:?}");
+    }
     // And by its name in the settings file.
     let s = searched("close_after");
-    let panels = "Panels & Motion › Panels › Panels".to_owned();
+    let panels = "Panels & Hovers › Panels › Opening".to_owned();
     assert_eq!(found(&s), [(panels, vec!["panel.close_after"])]);
 }
 
+/// The paths of the rows the search found.
+fn paths(s: &Settings) -> Vec<&'static str> {
+    found(s).into_iter().flat_map(|(_, rows)| rows).collect()
+}
+
+/// Auto-hide by words of what it says it does, which neither its label,
+/// its group, its place nor its path holds.
+#[test]
+fn a_word_of_a_row_s_description_finds_it() {
+    let words = "tiled window that fills";
+    let hide = row("bar.hide");
+    assert!(hide.about.contains(words));
+    let (area, part) = place(hide.path);
+    let place = super::super::search::place(&AREAS[area], &AREAS[area].parts[part]);
+    for text in [hide.label, hide.path, &place] {
+        assert!(!text.to_lowercase().contains("tiled"), "{text}");
+    }
+    assert_eq!(paths(&searched(words)), ["bar.hide"]);
+    assert_eq!(paths(&searched("TILED WINDOW")), ["bar.hide"]);
+}
+
+/// Words nobody would find a setting by otherwise: the sound's step and
+/// its most by the volume, the frames by fps, Do not disturb by dnd, and
+/// every row of the connection by wifi, none of the traffic's, whose
+/// section is another.
+#[test]
+fn a_keyword_finds_the_rows_under_its_path() {
+    let volume = paths(&searched("volume"));
+    for path in ["sound.step", "sound.most"] {
+        assert!(volume.contains(&path), "{path} in {volume:?}");
+        let row = row(path);
+        for text in [row.label, row.about, row.path] {
+            assert!(!text.to_lowercase().contains("volume"), "{path}: {text}");
+        }
+    }
+    assert_eq!(paths(&searched("fps")), ["animation.max_fps"]);
+    let dnd = paths(&searched("dnd"));
+    for path in ["session.dnd", "notifications.dnd.critical"] {
+        assert!(dnd.contains(&path), "{path} in {dnd:?}");
+    }
+    let s = searched("wifi");
+    let wifi = paths(&s);
+    let network: Vec<_> = (rows().filter(|r| r.path.starts_with("network.")))
+        .filter(|r| r.found() && !s.left_out.contains(r.path))
+        .map(|r| r.path)
+        .collect();
+    assert!(network.len() > 5);
+    for path in &network {
+        assert!(wifi.contains(path), "{path} in {wifi:?}");
+    }
+    assert!(wifi.iter().all(|p| !p.starts_with("net.")), "{wifi:?}");
+}
+
+/// As no other word does: the quiet hours' times, which hang on their
+/// switch, off as shipped, are under Do not disturb's words and not
+/// found by them.
+#[test]
+fn a_keyword_finds_no_row_that_does_not_apply() {
+    let s = searched("dnd");
+    let hours = ["notifications.dnd.hours.from", "notifications.dnd.hours.to"];
+    for path in hours {
+        assert!(s.left_out.contains(path), "{path} applies");
+        assert!(!paths(&s).contains(&path), "{path}");
+    }
+    let mut config = Config::default();
+    (row("notifications.dnd.hours.on").set)(&mut config, &Value::Bool(true));
+    let mut s = showing(0, 0, &config);
+    search(&mut s, "dnd");
+    for path in hours {
+        assert!(paths(&s).contains(&path), "{path}");
+    }
+}
+
 /// What sets nothing by itself, or belongs to its part alone, is no
-/// setting to find: the About area's figures, the bar's lists, a widget's
-/// part of the bar and the clock's codes.
+/// setting to find: the About area's figures, which are all it holds, the
+/// bar's lists, a widget's part of the bar and the clock's codes.
 #[test]
 fn only_settings_are_found() {
     let s = searched("about");
     let have = found(&s);
-    assert_eq!(have.len(), 1, "{have:?}");
-    assert_eq!(have[0].0, "About › Drawing");
+    assert!(have.is_empty(), "{have:?}");
     for words in ["part of the bar", "codes", "Bar › Widgets"] {
         let s = searched(words);
         for (title, rows) in found(&s) {
@@ -90,7 +163,7 @@ fn only_settings_are_found() {
 fn what_the_search_found_shows_in_place_of_the_page_without_tabs_or_headings() {
     let config = Config::default();
     let mut s = showing(area("System"), 1, &config);
-    assert_eq!(s.tab_rects(FLOATING).len(), 6);
+    assert_eq!(s.tab_rects(FLOATING).len(), 5);
     *s.scrolled_mut() = still(40.0);
     search(&mut s, "wobble");
     assert!(s.tab_rects(FLOATING).is_empty());
@@ -170,7 +243,7 @@ fn the_search_finds_an_override_set_and_not_one_that_follows_the_scheme() {
     let overrides: Vec<_> = (found(&s).into_iter())
         .filter(|(title, _)| title.contains("Overrides"))
         .collect();
-    let dark = "Appearance › Colours & Text › Dark Overrides".to_owned();
+    let dark = "Colours › Scheme › Dark Overrides".to_owned();
     assert_eq!(overrides, [(dark, vec![surface])]);
 }
 
@@ -290,7 +363,7 @@ fn what_the_search_found_shows_every_row_s_path() {
 /// and by a word of it.
 #[test]
 fn a_hyphenated_name_is_found_written_open_closed_or_hyphenated() {
-    let place = "Bar › Size and position".to_owned();
+    let place = "Bar › Size & Position › Placement".to_owned();
     for words in ["auto hide", "autohide", "auto-hide", "Auto-Hide"] {
         let s = searched(words);
         assert_eq!(found(&s), [(place.clone(), vec!["bar.hide"])], "{words}");
@@ -307,7 +380,7 @@ fn a_hyphenated_name_is_found_written_open_closed_or_hyphenated() {
 #[test]
 fn the_spacers_widths_are_found_and_offered_but_not_in_the_part() {
     let paths = ["spacer.width", "spacer2.width", "spacer3.width"];
-    let place = "Bar › Widgets".to_owned();
+    let place = "Bar › Widgets › Arrange".to_owned();
     assert_eq!(
         found(&searched("spacer")),
         [(place.clone(), paths.to_vec())]
@@ -325,7 +398,7 @@ fn the_spacers_widths_are_found_and_offered_but_not_in_the_part() {
             "{path}"
         );
     }
-    let s = showing(area("Bar"), 0, &Config::default());
+    let s = showing(area("Bar"), 2, &Config::default());
     let widgets = &s.part().groups[0];
     for path in paths {
         assert!(widgets.rows.iter().any(|r| r.path == path), "{path}");

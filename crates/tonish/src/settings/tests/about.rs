@@ -406,7 +406,7 @@ fn the_plots_open_at_a_minute_again_after_the_area_was_left() {
     let area_at = |s: &Settings, i: usize| amid(s.area_rect(i, size()));
     s.press(area_at(&s, ABOUT), win(), &config, SCREEN, &none());
     assert!(!as_opened(&mut s));
-    s.press(area_at(&s, area("Clock")), win(), &config, SCREEN, &none());
+    s.press(area_at(&s, area("Bar")), win(), &config, SCREEN, &none());
     assert!(as_opened(&mut s), "another area");
     zoom(&mut s);
     s.cancel();
@@ -429,7 +429,7 @@ fn the_plots_have_the_window_drawn_only_while_they_are_in_sight() {
     // in one column.
     let low = (SLIM.0, 360.0);
     let (mut scene, config) = (Scene::new(), Config::default());
-    show_on(&mut s, low, "session.cpu_only");
+    show_on(&mut s, low, "about.memory");
     with_pen(|pen| {
         let now = Instant::now();
         s.draw(
@@ -445,7 +445,7 @@ fn the_plots_have_the_window_drawn_only_while_they_are_in_sight() {
     });
     assert!(!s.sliding() && !s.animating());
     // Another area's part has none to slide.
-    let mut s = showing(area("Clock"), 0, &config);
+    let mut s = showing(area("Bar"), 0, &config);
     drawn_at(&mut s, Instant::now());
     assert!(!s.sliding());
 }

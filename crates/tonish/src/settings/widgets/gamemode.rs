@@ -88,7 +88,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     },
     look_group!(gamemode),
     Group {
-        title: "Game Mode",
+        title: "Switch",
         rows: &[
             // The game mode itself holds while tonish runs, as the widget's
             // click and its message turn it, and goes to no file.

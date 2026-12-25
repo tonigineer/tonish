@@ -1,4 +1,4 @@
-//! The clock's part of the Clock area: how it shows on the bar, what its
+//! The clock's part of the Desktop area: how it shows on the bar, what its
 //! panel shows, and the codes its texts take.
 
 use super::super::areas::{Control, Group, Row, group, place};

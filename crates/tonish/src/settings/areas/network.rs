@@ -6,6 +6,7 @@ use crate::settings::widgets::{bluetooth, net, network};
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Network",
+    section: Section::Widgets,
     symbol: Symbol::Wifi(3),
     parts: &[
         Part {

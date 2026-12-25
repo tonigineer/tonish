@@ -71,7 +71,7 @@ fn the_quit_button_sits_at_the_title_line_s_end_folded_or_not() {
 fn the_area_s_name_ends_short_of_the_quit_button() {
     let config = Config::default();
     let narrowest = (220.0, NARROW.1);
-    let name = "Panels & Motion";
+    let name = "Settings & Drawing";
     let mut s = showing(area(name), 0, &config);
     let (scene, _) = drawn_in(&mut s, narrowest, &config, &none(), IconSet::Tonish);
     let whole = written(&scene, name, m().label() + 4.0);

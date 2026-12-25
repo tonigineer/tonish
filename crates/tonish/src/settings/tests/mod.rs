@@ -5,6 +5,8 @@ mod card;
 mod controls;
 mod fields;
 mod fonts;
+mod gauge;
+mod index;
 mod metrics;
 mod offer;
 mod overrides;

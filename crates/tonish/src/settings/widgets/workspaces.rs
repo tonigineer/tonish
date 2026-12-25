@@ -1,4 +1,4 @@
-//! The workspaces' part of the Workspaces area: how a workspace is marked
+//! The workspaces' part of the Desktop area: how a workspace is marked
 //! on the bar, in a look for each kind of mark, the panel, and how the
 //! special workspaces show.
 

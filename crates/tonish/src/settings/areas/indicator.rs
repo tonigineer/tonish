@@ -1,13 +1,10 @@
-//! The Sound area: the sound widget's part, the indicator's two, which are
-//! no widget's: the box of levels that comes out of the right edge as the
-//! volume or the brightness changes, and the line it becomes over a
-//! fullscreen window; and
-//! the video's, which plays sound as much as pictures.
+//! The Level Indicator area, which is no widget's: the box of levels that
+//! comes out of the right edge as the volume or the brightness changes,
+//! and the line it becomes over a fullscreen window.
 
 use super::*;
 use crate::config::{IndicatorPlace, LineEdge, SoundFullscreen, SoundLine};
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::{sound, video};
 
 const PLACES: &[(&str, &str)] = &[("Top", "top"), ("Middle", "middle"), ("Bottom", "bottom")];
 
@@ -28,14 +25,10 @@ fn line_shows(c: &Config) -> bool {
 }
 
 pub(in crate::settings) const AREA: Area = Area {
-    name: "Sound",
-    symbol: Symbol::Speaker(2),
+    name: "Level Indicator",
+    section: Section::Shell,
+    symbol: Symbol::Gauge,
     parts: &[
-        Part {
-            name: "Sound",
-            widget: Some("sound"),
-            groups: sound::GROUPS,
-        },
         Part {
             name: "Indicator",
             widget: None,
@@ -49,7 +42,7 @@ pub(in crate::settings) const AREA: Area = Area {
                     )],
                 },
                 Group {
-                    title: "Indicator",
+                    title: "Behaviour",
                     rows: &[
                         // Shown whether it is on or not, so that the part
                         // always has a row and its tab never glides to
@@ -91,6 +84,52 @@ pub(in crate::settings) const AREA: Area = Area {
                             get: |c| Value::Number(c.sound.indicator_duration),
                         },
                         Row {
+                            path: "sound.level_stiffness",
+                            about: "And its line's.",
+                            when: Some(|c| c.sound.indicator),
+                            set: |c, v| c.sound.level_stiffness = v.number(),
+                            label: "Level Speed",
+                            control: slider(100.0, 800.0, 10.0, ""),
+                            get: |c| Value::Number(c.sound.level_stiffness),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Shows",
+                    rows: &[
+                        Row {
+                            path: "sound.indicator_output",
+                            about: "The output's volume.",
+                            when: None,
+                            set: |c, v| c.sound.indicator_output = *v == Value::Bool(true),
+                            label: "Output",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.sound.indicator_output),
+                        },
+                        Row {
+                            path: "sound.indicator_input",
+                            about: "The input's volume.",
+                            when: None,
+                            set: |c, v| c.sound.indicator_input = *v == Value::Bool(true),
+                            label: "Input",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.sound.indicator_input),
+                        },
+                        Row {
+                            path: "sound.indicator_brightness",
+                            about: "The monitor's, where tonish can set it.",
+                            when: None,
+                            set: |c, v| c.sound.indicator_brightness = *v == Value::Bool(true),
+                            label: "Brightness",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.sound.indicator_brightness),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Look",
+                    rows: &[
+                        Row {
                             path: "sound.indicator_place",
                             about: "",
                             when: Some(|c| c.sound.indicator),
@@ -119,7 +158,7 @@ pub(in crate::settings) const AREA: Area = Area {
                             about: "Of all of it, its padding too.",
                             when: Some(|c| c.sound.indicator),
                             set: |c, v| c.sound.indicator_scale = v.number(),
-                            label: "Size",
+                            label: "Scale",
                             control: slider(0.6, 2.0, 0.05, "×"),
                             get: |c| Value::Number(c.sound.indicator_scale),
                         },
@@ -132,15 +171,11 @@ pub(in crate::settings) const AREA: Area = Area {
                             control: slider(0.0, 24.0, 1.0, "px"),
                             get: |c| Value::Number(c.sound.indicator_padding),
                         },
-                        Row {
-                            path: "sound.level_stiffness",
-                            about: "And its line's.",
-                            when: Some(|c| c.sound.indicator),
-                            set: |c, v| c.sound.level_stiffness = v.number(),
-                            label: "Level Speed",
-                            control: slider(100.0, 800.0, 10.0, ""),
-                            get: |c| Value::Number(c.sound.level_stiffness),
-                        },
+                    ],
+                },
+                Group {
+                    title: "Colours",
+                    rows: &[
                         Row {
                             path: "sound.output_color",
                             about: "",
@@ -191,38 +226,6 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                     ],
                 },
-                Group {
-                    title: "Shows",
-                    rows: &[
-                        Row {
-                            path: "sound.indicator_output",
-                            about: "The output's volume.",
-                            when: None,
-                            set: |c, v| c.sound.indicator_output = *v == Value::Bool(true),
-                            label: "Output",
-                            control: Control::Toggle,
-                            get: |c| Value::Bool(c.sound.indicator_output),
-                        },
-                        Row {
-                            path: "sound.indicator_input",
-                            about: "The input's volume.",
-                            when: None,
-                            set: |c, v| c.sound.indicator_input = *v == Value::Bool(true),
-                            label: "Input",
-                            control: Control::Toggle,
-                            get: |c| Value::Bool(c.sound.indicator_input),
-                        },
-                        Row {
-                            path: "sound.indicator_brightness",
-                            about: "The monitor's, where tonish can set it.",
-                            when: None,
-                            set: |c, v| c.sound.indicator_brightness = *v == Value::Bool(true),
-                            label: "Brightness",
-                            control: Control::Toggle,
-                            get: |c| Value::Bool(c.sound.indicator_brightness),
-                        },
-                    ],
-                },
             ],
         },
         Part {
@@ -230,7 +233,7 @@ pub(in crate::settings) const AREA: Area = Area {
             widget: None,
             groups: &[
                 Group {
-                    title: "Fullscreen",
+                    title: "Shows",
                     rows: &[
                         // Shown whether the indicator is on or not, so that
                         // the part always has a row and its tab never
@@ -259,6 +262,11 @@ pub(in crate::settings) const AREA: Area = Area {
                                 )
                             },
                         },
+                    ],
+                },
+                Group {
+                    title: "Look",
+                    rows: &[
                         Row {
                             path: "sound.line",
                             about: "",
@@ -324,6 +332,20 @@ pub(in crate::settings) const AREA: Area = Area {
                             get: |c| Value::Number(c.sound.line_length),
                         },
                         Row {
+                            path: "sound.line_track_opacity",
+                            about: "",
+                            when: Some(line_shows),
+                            set: |c, v| c.sound.line_track_opacity = v.number(),
+                            label: "Track Strength",
+                            control: slider(0.0, 100.0, 5.0, "%"),
+                            get: |c| Value::Number(c.sound.line_track_opacity),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Colours",
+                    rows: &[
+                        Row {
                             path: "sound.line_output_color",
                             about: "",
                             when: Some(line_shows),
@@ -384,15 +406,6 @@ pub(in crate::settings) const AREA: Area = Area {
                             get: |c| Value::Text(config::paint_text(c.sound.line_track_color)),
                         },
                         Row {
-                            path: "sound.line_track_opacity",
-                            about: "",
-                            when: Some(line_shows),
-                            set: |c, v| c.sound.line_track_opacity = v.number(),
-                            label: "Track Strength",
-                            control: slider(0.0, 100.0, 5.0, "%"),
-                            get: |c| Value::Number(c.sound.line_track_opacity),
-                        },
-                        Row {
                             path: "sound.line_mark_color",
                             about: "Shows where Loudest is above 100 %.",
                             when: Some(line_shows),
@@ -411,11 +424,6 @@ pub(in crate::settings) const AREA: Area = Area {
                     rows: &[preview("sound.~line_preview", Preview::Line, line_shows)],
                 },
             ],
-        },
-        Part {
-            name: "Video",
-            widget: Some("video"),
-            groups: video::GROUPS,
         },
     ],
 };
