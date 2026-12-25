@@ -537,7 +537,10 @@ local settings: Settings = {
             hover = HoverForm.Shell,
         },
 
-        -- On the bar.
+        -- On the bar, a line after each \n: the first large and the others
+        -- small under it, or, on a bar down a side, all one size with the
+        -- first in the accent, as "{:%H}\n{:%M}" puts the hours over the
+        -- minutes.
         format = "{:%H:%M}",
 
         -- In its panel, a line after each \n: the first large at its top,
@@ -1271,7 +1274,7 @@ local settings: Settings = {
     -- The battery, "battery" in `widgets`: on the bar, a battery filled
     -- to its level, with a badge on its corner for its state, a bolt while
     -- it charges, an exclamation mark while it is low, a tick when it is
-    -- full on the mains and a lock while the charge limit holds it, each
+    -- full on the mains and a shield while the charge limit holds it, each
     -- in its colour of `icons.badge_colors`, and the level, the time left
     -- or to full, or both beside it, as `level` and `time` say; on its
     -- panel, the level with the limit marked, the last day as
@@ -2200,7 +2203,7 @@ local settings: Settings = {
         -- the power symbol while tonish keeps the machine awake, and the
         -- battery's four: the bolt while it charges, the exclamation mark
         -- while it is low, the tick when it is full on the mains and the
-        -- lock while the charge limit holds it. Each is its own,
+        -- shield while the charge limit holds it. Each is its own,
         -- "#rrggbb"; one of the scheme's by its word, which follows the
         -- scheme as it changes: "accent", "second", "alert", "good", "bad"
         -- or "text"; or "scheme", the scheme's colour for what it means:

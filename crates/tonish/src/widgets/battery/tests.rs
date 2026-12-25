@@ -163,12 +163,12 @@ fn shipped_corner() -> BadgeCorner {
     Config::default().icons.badge_corner
 }
 
-/// How far one badge reaches past the battery along the bar, before it and
+/// How far one badge reaches past the battery along its bar, before it and
 /// after it, with the badges on `corner`.
 fn badge_reach(w: &Battery, corner: BadgeCorner) -> (f32, f32) {
     let mut symbols = Symbols::from_config(&Config::default());
     symbols.badge_corner = corner;
-    icon_badge::reach(&symbols, w.side, 1)
+    icon_badge::reach(&symbols, w.side, w.orientation, 1)
 }
 
 /// Where the tests draw it on the bar.
@@ -495,10 +495,10 @@ fn full_on_the_mains_it_wears_a_tick() {
 }
 
 /// While the limit is on and UPower has the charge pending, whatever the
-/// level, so that a battery held at 100 % wears the lock and not the tick.
+/// level, so that a battery held at 100 % wears the shield and not the tick.
 #[test]
-fn held_at_the_limit_it_wears_a_lock() {
-    let lock = Some((badge_color(Kind::BatteryHeld), Some(Symbol::Lock)));
+fn held_at_the_limit_it_wears_a_shield() {
+    let shield = Some((badge_color(Kind::BatteryHeld), Some(Symbol::Shield)));
     let at_100 = Read {
         percentage: 100.0,
         ..held()
@@ -507,7 +507,7 @@ fn held_at_the_limit_it_wears_a_lock() {
         let level = read.percentage;
         let w = widget(Some(Ok(read)));
         let (scene, icons) = on_bar(&w);
-        assert_eq!(badge(&w, &scene, &icons), lock, "{level}");
+        assert_eq!(badge(&w, &scene, &icons), shield, "{level}");
     }
 }
 
@@ -555,11 +555,21 @@ fn without_a_battery_there_is_no_badge() {
     }
 }
 
-/// One badge's room on the badges' side along a bar at the top, whatever
-/// the state and without a battery, so that the bar's parts don't move as
-/// the state changes. Down a side the badge reaches across the bar, so
-/// the widget is no longer for it, and is scaled to keep the badge on the
-/// bar.
+/// Held at the limit, the hover's second figure says so, after the shield
+/// the bar's badge holds.
+#[test]
+fn held_at_the_limit_the_hover_says_so_after_a_shield() {
+    let w = widget(Some(Ok(held())));
+    let facts = w.facts(&Zoned::now()).unwrap();
+    assert_eq!(facts.figures()[1], ("Held", "at 80% to save the battery"));
+    let shield = crate::widgets::hover::Mark::Symbol(Symbol::Shield);
+    assert_eq!(facts.marks()[1], Some(shield));
+}
+
+/// One badge's room on the badges' side along the bar, whatever the state
+/// and without a battery, so that the bar's parts don't move as the state
+/// changes. Down a side the badge reaches across the bar too, so the
+/// widget is scaled to keep the badge on the bar.
 #[test]
 fn its_length_keeps_the_badge_s_room_in_every_state() {
     let thickness = Config::default().bar.thickness;
@@ -568,12 +578,11 @@ fn its_length_keeps_the_badge_s_room_in_every_state() {
         let (before, after) = badge_reach(&unread, shipped_corner());
         assert!(before + after > 0.0);
         let (k, text_w) = (unread.k, unread.text_w);
-        let want = match orientation {
-            Orientation::Horizontal => 2.0 * ROOM + unread.side + before + after + GAP + text_w,
-            Orientation::Vertical => {
-                2.0 * ROOM + unread.side + GAP + unread.size * crate::widgets::LINE
-            }
+        let text = match orientation {
+            Orientation::Horizontal => text_w,
+            Orientation::Vertical => unread.size * crate::widgets::LINE,
         };
+        let want = 2.0 * ROOM + unread.side + before + after + GAP + text;
         assert!((unread.length() - want * k).abs() < 1e-3, "{orientation:?}");
         assert!(unread.across() <= thickness, "{orientation:?}");
         for read in [
@@ -724,7 +733,7 @@ fn with_both_off_the_battery_stands_alone_and_the_widget_is_as_long_as_it() {
     };
     for (read, alone) in [
         (sample(), vec![Symbol::Battery]),
-        (held(), vec![Symbol::Battery, Symbol::Lock]),
+        (held(), vec![Symbol::Battery, Symbol::Shield]),
     ] {
         let w = widget_with(&settings, Some(Ok(read.clone())));
         let (scene, icons) = on_bar(&w);
@@ -736,16 +745,16 @@ fn with_both_off_the_battery_stands_alone_and_the_widget_is_as_long_as_it() {
     }
     for orientation in [Orientation::Horizontal, Orientation::Vertical] {
         let w = built(&settings, orientation, shipped_corner(), None);
-        // Down a side the badge reaches across the bar, and takes no room
-        // along it.
-        let (before, after) = match orientation {
-            Orientation::Horizontal => badge_reach(&w, shipped_corner()),
-            Orientation::Vertical => (0.0, 0.0),
-        };
+        let (before, after) = badge_reach(&w, shipped_corner());
+        assert!(before + after > 0.0, "{orientation:?}");
         let alone = (2.0 * ROOM + w.side + before + after) * w.k;
         assert!((w.length() - alone).abs() < 1e-4, "{orientation:?}");
         let (icon_at, _) = w.places(center());
-        let want = Point::new(center().x + (before - after) / 2.0 * w.k, center().y);
+        let along = (before - after) / 2.0 * w.k;
+        let want = match orientation {
+            Orientation::Horizontal => Point::new(center().x + along, center().y),
+            Orientation::Vertical => Point::new(center().x, center().y + along),
+        };
         let off = (icon_at.x - want.x).hypot(icon_at.y - want.y);
         assert!(off < 1e-4, "{orientation:?} off by {off}");
     }

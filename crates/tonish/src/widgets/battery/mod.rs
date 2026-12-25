@@ -1,6 +1,6 @@
 //! The battery, as UPower has it: on the bar, a battery filled to its
 //! level, with its state's badge on its corner, a bolt while it charges,
-//! an exclamation mark while it is low, a tick when it is full and a lock
+//! an exclamation mark while it is low, a tick when it is full and a shield
 //! while the charge limit holds it, and the level, the time left or to
 //! full, or both beside it, as `battery.level` and `battery.time` say,
 //! or the battery alone; the battery, its fill and
@@ -72,11 +72,14 @@ pub struct Battery {
     orientation: Orientation,
     /// The text's room along the bar, before the zoom: the widest it shows.
     text_w: f32,
-    /// How far the state's badge reaches past the battery, before it and
-    /// after it, before the zoom: room the widget keeps whatever the
-    /// state, as it keeps the widest text's, so that the bar's parts don't
-    /// move as the state changes.
+    /// How far the state's badge reaches past the battery along the bar,
+    /// before it and after it, before the zoom: room the widget keeps
+    /// whatever the state, as it keeps the widest text's, so that the
+    /// bar's parts don't move as the state changes.
     badge: (f32, f32),
+    /// How far the badge reaches past the battery to the side it is on,
+    /// before the zoom, which is across a bar down a side.
+    badge_side: f32,
     /// In percent, as `battery.alert` has it.
     alert: f32,
     level: bool,
@@ -152,13 +155,15 @@ impl Battery {
             .fold(0.0, f32::max)
             .ceil();
         let side = symbols.side;
+        let (left, right) = icon_badge::reach(symbols, side, Orientation::Horizontal, 1);
         let mut made = Self {
             size,
             k: 1.0,
             side,
             orientation: fit.orientation,
             text_w,
-            badge: icon_badge::reach(symbols, side, 1),
+            badge: icon_badge::reach(symbols, side, fit.orientation, 1),
+            badge_side: left.max(right),
             alert: settings.alert,
             level: settings.level,
             time: settings.time,
@@ -168,27 +173,17 @@ impl Battery {
     }
 
     /// What it takes across the bar, before the zoom. Down a side the
-    /// badge reaches across the bar, past a battery that stays in the
+    /// badge reaches across the bar too, past a battery that stays in the
     /// bar's middle, so its reach counts on both sides.
     fn room_across(&self) -> f32 {
-        let (before, after) = self.badge;
         match self.orientation {
             Orientation::Horizontal => self.side.max(self.size * super::LINE),
-            Orientation::Vertical => (self.side + 2.0 * before.max(after)).max(self.text_w),
+            Orientation::Vertical => (self.side + 2.0 * self.badge_side).max(self.text_w),
         }
     }
 
     pub(crate) fn across(&self) -> f32 {
         self.room_across() * self.k
-    }
-
-    /// The badge's reach along the bar, before the battery and after it:
-    /// none down a side, where it reaches across the bar.
-    fn reach(&self) -> (f32, f32) {
-        match self.orientation {
-            Orientation::Horizontal => self.badge,
-            Orientation::Vertical => (0.0, 0.0),
-        }
     }
 
     /// The badge that says what the battery is doing, and what it holds:
@@ -200,7 +195,9 @@ impl Battery {
         match b.state {
             State::Charging => Some((Kind::BatteryCharging, Inside::Symbol(Symbol::Bolt))),
             _ if self.low(b) => Some((Kind::BatteryLow, Inside::Letter('!'))),
-            State::PendingCharge if held => Some((Kind::BatteryHeld, Inside::Symbol(Symbol::Lock))),
+            State::PendingCharge if held => {
+                Some((Kind::BatteryHeld, Inside::Symbol(Symbol::Shield)))
+            }
             State::Full => Some((Kind::BatteryFull, Inside::Symbol(Symbol::Check))),
             State::PendingCharge if b.percentage >= FULL => {
                 Some((Kind::BatteryFull, Inside::Symbol(Symbol::Check)))
@@ -236,7 +233,7 @@ impl Battery {
     /// the bar, its middle at `center` where there is no text.
     fn places(&self, center: Point) -> (Point, Point) {
         let (k, side) = (self.k, self.side * self.k);
-        let (before, after) = self.reach();
+        let (before, after) = self.badge;
         let start = -self.length() / 2.0 + ROOM * k;
         match self.orientation {
             Orientation::Horizontal => {
@@ -248,8 +245,8 @@ impl Battery {
                 )
             }
             Orientation::Vertical => {
-                let y = center.y + start;
-                let text = y + side + (GAP + self.size * super::LINE / 2.0) * k;
+                let y = center.y + start + before * k;
+                let text = y + side + (after + GAP + self.size * super::LINE / 2.0) * k;
                 (
                     Point::new(center.x, y + side / 2.0),
                     Point::new(center.x, text),
@@ -273,7 +270,7 @@ impl Widget for Battery {
             Orientation::Horizontal => GAP + self.text_w,
             Orientation::Vertical => GAP + self.size * super::LINE,
         };
-        let (before, after) = self.reach();
+        let (before, after) = self.badge;
         (2.0 * ROOM + before + self.side + after + text) * self.k
     }
 
@@ -311,7 +308,8 @@ impl Widget for Battery {
         fill_inside(scene, icon_at, side, b.percentage / 100.0, fill);
         if let Some((kind, inside)) = self.state_badge(&b) {
             let color = icon_badge::color(pen, kind);
-            icon_badge::stack(scene, pen, icon_at, side, vec![(inside, color)]);
+            let badges = vec![(inside, color)];
+            icon_badge::stack(scene, pen, icon_at, side, self.orientation, badges);
         }
         let Some(text) = bar_text(&b, self.level, self.time) else {
             return;
@@ -377,7 +375,7 @@ impl Widget for Battery {
                 )
             }
             (None, State::PendingCharge, Some(l)) if l.on => h.fact(
-                Mark::Symbol(Symbol::Lock),
+                Mark::Symbol(Symbol::Shield),
                 Tone::Second,
                 "Held",
                 format!("at {}% to save the battery", l.end),

@@ -37,6 +37,7 @@ use crate::config;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::looks::{self, Ink};
+use crate::panel::Orientation;
 use check::Updates;
 pub(crate) use check::{changed, follow};
 use term::Term;
@@ -237,6 +238,8 @@ pub struct Updater {
     k: f32,
     /// The icons' box, which its picture on the bar fills.
     side: f32,
+    /// Of its bar, along which a stack of badges fans out.
+    orientation: Orientation,
     /// How the bar shows the count, and its colour, the accent's where
     /// none.
     count: config::CountStyle,
@@ -706,6 +709,7 @@ impl Updater {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            orientation: fit.orientation,
             count: settings.count,
             color: settings.color,
             news: settings.news,
@@ -1738,7 +1742,7 @@ impl Widget for Updater {
             };
             let color = icon_badge::color(pen, icon_badge::Kind::News);
             let badges = vec![(Inside::Nothing, color)];
-            icon_badge::stack_on(scene, pen, c, side, corner, badges);
+            icon_badge::stack_on(scene, pen, c, side, corner, self.orientation, badges);
         }
         let high = self.high() * k;
         let color = self.color.resolve(theme, theme.primary);

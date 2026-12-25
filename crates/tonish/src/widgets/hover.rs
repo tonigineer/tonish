@@ -544,6 +544,13 @@ impl Facts {
             .map(|f| (f.label.as_str(), f.value.as_str()))
             .collect()
     }
+
+    /// Every figure's mark, the lead's first.
+    pub(crate) fn marks(&self) -> Vec<Option<Mark>> {
+        (std::iter::once(&self.lead).chain(&self.facts))
+            .map(|f| f.mark)
+            .collect()
+    }
 }
 
 #[cfg(test)]

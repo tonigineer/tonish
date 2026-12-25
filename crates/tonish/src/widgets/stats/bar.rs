@@ -294,7 +294,7 @@ impl Stats {
                             };
                             let color = icon_badge::color(pen, kind);
                             let badges = vec![(icon_badge::Inside::Symbol(Symbol::Bolt), color)];
-                            icon_badge::stack(scene, pen, mid, side, badges);
+                            icon_badge::stack(scene, pen, mid, side, self.orientation, badges);
                         }
                     }
                     Part::Text => {

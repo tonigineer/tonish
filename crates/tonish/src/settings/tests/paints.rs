@@ -543,6 +543,10 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
                 ((a.x + b.x) / 2.0 - at.x).abs() < 1e-3 && ((a.y + b.y) / 2.0 - at.y).abs() < 1e-3
             };
             let mark = (drawn.iter()).find(|d| d.symbol != icon && d.center == at);
+            if name == "battery_held" {
+                let held = mark.map(|d| d.symbol);
+                assert_eq!(held, Some(Symbol::Shield), "{of}: as the battery wears it");
+            }
             match (style, mark) {
                 (BadgeStyle::Filled, Some(mark)) => assert_eq!(mark.color, surface, "{of}"),
                 (BadgeStyle::Symbol, Some(mark)) => assert_eq!(mark.color, lilac(), "{of}"),

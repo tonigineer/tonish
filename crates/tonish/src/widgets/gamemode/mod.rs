@@ -15,6 +15,7 @@ use super::icon_badge::{self, Inside};
 use super::{BarPress, Facts, Fit, Pen, Widget};
 use crate::gamemode::{self, By};
 use crate::icons::symbols::{Symbol, Symbols};
+use crate::panel::Orientation;
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,8 @@ pub struct Gamemode {
     k: f32,
     /// The icons' box, which its symbol on the bar fills.
     side: f32,
+    /// Of its bar, along which a stack of badges fans out.
+    orientation: Orientation,
 }
 
 impl Gamemode {
@@ -40,6 +43,7 @@ impl Gamemode {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            orientation: fit.orientation,
         }
     }
 
@@ -67,7 +71,7 @@ impl Widget for Gamemode {
         pen.icon(scene, Symbol::Gamepad, center, side, ink);
         if by == Some(By::Games) {
             let dot = vec![(Inside::Nothing, pen.theme.secondary)];
-            icon_badge::stack(scene, pen, center, side, dot);
+            icon_badge::stack(scene, pen, center, side, self.orientation, dot);
         }
     }
 
