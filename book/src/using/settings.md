@@ -235,7 +235,7 @@ The sizes are in Hyprland's own pixels, which `scale` leaves as they are, and Hy
 | `badge_style` | How a badge shows its colour: `BadgeStyle.Filled`, a disc in it with its symbol cut out in the bar's colour; `BadgeStyle.Outlined`, a line in it round the bar's colour, with its symbol in it; or `BadgeStyle.Symbol`, its symbol alone in it, as large as the disc. | `BadgeStyle.Filled` |
 | `badge_roundness` | How round a badge's corners are, from 0, square, to 1, round, as a share of half its height, so that it keeps its shape at any size. The count of unseen notifications, a pill, follows it. | `1` |
 | `badge_outline` | How thick the line round an outlined badge is, in pixels at `size`, from 0.5 to 3; it grows and shrinks with the icon, as `badge_border` does. | `1.2` |
-| `badge_size` | How large a badge is across, as a share of its icon's box, from 0.3 to 0.7. | `0.5` |
+| `badge_size` | How large a badge is across, as a share of its icon's box, from 0.3 to 0.7. | `0.62` |
 | `badge_border` | How thick the ring of the bar's colour round each badge is, where the icon's lines stop short of it, in pixels at `size`, from 0 to 3; it grows and shrinks with the icon where a widget is scaled to its bar. `0` draws none, and the badge lies straight on its icon. | `1.3` |
 | `badge_offset` | How far past its icon's corner a badge sits, along the bar and across it alike, in pixels at `size`, from -3 to 6; below 0, it moves onto the icon. | `0` |
 | `badge_colors` | Each badge's colour, by what it means: see below. | |
