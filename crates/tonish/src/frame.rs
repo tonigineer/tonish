@@ -152,7 +152,7 @@ impl Frame {
     }
 
     /// Where an edge of its shape at `v`, in the app's pixels, lies: where
-    /// a surface's edge there [lands](landing::landed), and on a
+    /// a surface's edge there lands (`landing::landed`), and on a
     /// [grid](Self::grid), on the whole physical pixel nearest that. A
     /// whole logical pixel ends inside a physical one there, at 1.25 three
     /// times in four, and an edge drawn at it would cover a part of that

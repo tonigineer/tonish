@@ -323,7 +323,7 @@ local settings: Settings = {
         -- down a side the top edge, at its end away from the bar. On the
         -- side the bar lies along, and where a panel is too long for the
         -- edge, it opens at its widget. The launcher, the power menu and a
-        -- menu from an icon in the tray open where they always do.
+        -- menu from a tray icon on the bar open where they always do.
         opens = Opens.Auto,
 
         -- Where along that edge it opens: Along.Start, Along.Middle or
