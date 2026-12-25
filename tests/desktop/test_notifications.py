@@ -292,7 +292,10 @@ LEFT_OF_IT = (1500, 40)
 def test_notifications_come_out_at_the_top_right_with_the_bar_down_the_left(desktops):
     """From the monitor's own edge, in its corner, off the bar."""
     d = serving(desktops, TOP_RIGHT)
-    d.assert_color(IN_THE_CORNER, SURFACE, present=False)
+    # Until the bar along the top, which the settings replace, is gone from
+    # the corner: `configure` returns once tonish has read them, which is
+    # before it has drawn them.
+    d.wait_for_color(IN_THE_CORNER, SURFACE, present=False)
     notify(d, "Hello", timeout=0)
     d.wait_for_color(IN_THE_CORNER, SURFACE)
     d.wait_until_still()
