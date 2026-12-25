@@ -121,6 +121,7 @@ impl Shell {
         }
         if hyprland::reloaded() {
             gamemode::hyprland_reloaded();
+            crate::windows::hyprland_reloaded();
         }
         if let Some(on) = gamemode::wanted() {
             self.turn_gamemode(on, By::Games);

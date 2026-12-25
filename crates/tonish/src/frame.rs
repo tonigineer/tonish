@@ -18,7 +18,7 @@
 //! over them on sway and on Hyprland, so it lays them again over whatever it
 //! draws into them, with [`corners_over`].
 
-use engine::Side;
+use engine::{Side, SurfaceSpec};
 use renderer::shapes::Joined;
 use renderer::{Fillet, Point, Rgba, Rim, Scene};
 
@@ -43,11 +43,28 @@ pub struct Frame {
     /// The logical pixels each of the app's takes, `scale`, at which the
     /// engine lands every surface's edges.
     pub zoom: f32,
+    /// The physical pixels of its monitor to a logical one, exactly.
+    pub scale: f32,
+    /// How many logical pixels lie between the edges that land on a whole
+    /// physical pixel of its monitor, which the edges its surfaces share
+    /// keep to: 4 at a monitor's scale of 1.25, where a logical pixel in
+    /// between ends inside a physical one, which both surfaces then cover
+    /// in part, and what lies under them shows through as a line. 1 where
+    /// every logical pixel lands so, and where none up to `FARTHEST`, 8,
+    /// does. In logical pixels whatever the `zoom`, since the app's own
+    /// land on only some of them, so that its surfaces are then asked for
+    /// in logical pixels ([`engine::SurfaceSpec::logical`]).
+    pub grid: u32,
 }
 
+/// The widest [`Frame::grid`]: past it the surfaces would grow further than
+/// a seam is worth.
+const FARTHEST: u32 = 8;
+
 impl Frame {
-    /// `None` where the settings leave it out.
-    pub fn new(c: &config::Config) -> Option<Self> {
+    /// `None` where the settings leave it out. On a monitor at `scale`
+    /// physical pixels to a logical one, exactly, a fraction and all.
+    pub fn new(c: &config::Config, scale: f32) -> Option<Self> {
         let f = c.frame;
         f.shown().then_some(Self {
             width: f.width,
@@ -56,7 +73,70 @@ impl Frame {
             border: c.border,
             border_color: c.border_color,
             zoom: c.scale,
+            scale,
+            grid: grid(scale),
         })
+    }
+
+    /// Whether its surfaces keep to a [grid](Self::grid) coarser than the
+    /// logical pixels.
+    pub fn gridded(&self) -> bool {
+        self.grid > 1
+    }
+
+    /// The box of the surface `spec` asks for, without a band, as it lands
+    /// on a monitor `screen` large in the app's pixels, and that box with
+    /// its edges moved out onto the [grid](Self::grid), so that it never
+    /// covers less: both in logical pixels, as left, top, right and bottom.
+    /// An edge on the monitor's own stays there, which is a whole physical
+    /// pixel whatever the scale.
+    fn boxes(&self, spec: &SurfaceSpec, (sw, sh): (f32, f32)) -> ([i32; 4], [i32; 4]) {
+        let screen = ((sw * self.zoom).round(), (sh * self.zoom).round());
+        let l = engine::lands(spec, screen, self.zoom);
+        let (x, y) = (l.at.0 + l.band.0, l.at.1 + l.band.1);
+        let g = self.grid as i32;
+        let low = |v: i32| if v <= 0 { v } else { v / g * g };
+        let high = |v: i32, end: f32| {
+            let end = end as i32;
+            if v >= end {
+                v
+            } else {
+                ((v + g - 1) / g * g).min(end)
+            }
+        };
+        let (x1, y1) = (x + l.size.0, y + l.size.1);
+        (
+            [x, y, x1, y1],
+            [low(x), low(y), high(x1, screen.0), high(y1, screen.1)],
+        )
+    }
+
+    /// Where the surface `spec` asks for reaches on the monitor once it is
+    /// [on the grid](Self::on_grid), in the app's pixels.
+    pub fn grown(&self, spec: &SurfaceSpec, screen: (f32, f32)) -> [Point; 2] {
+        let (_, [x0, y0, x1, y1]) = self.boxes(spec, screen);
+        let app = |v: i32| v as f32 / self.zoom;
+        [Point::new(app(x0), app(y0)), Point::new(app(x1), app(y1))]
+    }
+
+    /// `spec`, which has no band, in logical pixels, with a band that takes
+    /// its surface out onto the [grid](Self::grid), where the tiles beside
+    /// it start: the surface draws what of the frame lies on the band. The
+    /// band is worked out from where the box lands, in logical pixels,
+    /// rather than zoomed as a band of the app's pixels, which rounds by
+    /// itself and would end up to a logical pixel off the grid.
+    pub fn on_grid(&self, spec: SurfaceSpec, screen: (f32, f32)) -> SurfaceSpec {
+        let ([x0, y0, x1, y1], [g0x, g0y, g1x, g1y]) = self.boxes(&spec, screen);
+        let band = |v: i32| v.max(0) as u32;
+        SurfaceSpec {
+            shade: (
+                band(y0 - g0y),
+                band(g1x - x1),
+                band(g1y - y1),
+                band(x0 - g0x),
+            ),
+            ..engine::logical(spec, self.zoom)
+        }
     }
 
     /// How far its line's outside is from the monitor's edges: where the
@@ -71,6 +151,30 @@ impl Frame {
         }
     }
 
+    /// Where an edge of its shape at `v`, in the app's pixels, lies: where
+    /// a surface's edge there lands (`landing::landed`), and on a
+    /// [grid](Self::grid), on the whole physical pixel nearest that. A
+    /// whole logical pixel ends inside a physical one there, at 1.25 three
+    /// times in four, and an edge drawn at it would cover a part of that
+    /// pixel's row all along the frame, through which the window under it
+    /// shows as a line. The surfaces reach on to the grid past the edge, so
+    /// they cover it wherever it goes. Half a pixel goes away from the
+    /// monitor's start, as Hyprland rounds a window's box.
+    pub fn lands(&self, v: f32) -> f32 {
+        self.on_pixel(landing::landed(v, self.zoom))
+    }
+
+    /// `v`, in the app's pixels, on the whole physical pixel nearest it
+    /// where its surfaces keep to a [grid](Self::grid), as its shape's
+    /// edges are ([`Frame::lands`]).
+    pub fn on_pixel(&self, v: f32) -> f32 {
+        if !self.gridded() {
+            return v;
+        }
+        let pixel = self.scale * self.zoom;
+        (v * pixel).round() / pixel
+    }
+
     /// The radius of its inside corners at its line's outside, which keep
     /// their centres: tighter than its `inverse_radius` by the line's width,
     /// so that the line keeps its width round them.
@@ -80,12 +184,36 @@ impl Frame {
     }
 }
 
+/// The fewest logical pixels that are whole physical ones at `scale`, or 1
+/// where up to [`FARTHEST`] none are.
+fn grid(scale: f32) -> u32 {
+    let whole = |v: f32| (v - v.round()).abs() < 1e-3;
+    (1..=FARTHEST)
+        .find(|&n| whole(n as f32 * scale))
+        .unwrap_or(1)
+}
+
 /// A part of the frame one surface draws, on the monitor.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tile {
     pub rect: [Point; 2],
     /// In the bar's colour rather than the frame's.
     pub bar: bool,
+    /// On the frame's [grid](Frame::grid), the logical pixels to one of the
+    /// app's: its edges are then whole logical pixels, where its surface is
+    /// asked for, rather than whole pixels of the app's, which the engine
+    /// lands.
+    pub logical: Option<f32>,
+}
+
+impl Tile {
+    /// Its box where its surface's edges land at `zoom`.
+    pub fn landed(&self, zoom: f32) -> [Point; 2] {
+        match self.logical {
+            Some(_) => self.rect,
+            None => self.rect.map(|p| landing::point(p, zoom)),
+        }
+    }
 }
 
 /// The frame and the bar as one shape, and the tiles it is drawn in.
@@ -108,6 +236,14 @@ impl Layout {
             depth,
         } = axes;
         let (sw, sh) = screen;
+        let logical = f.gridded().then_some(f.zoom);
+        let snap = Snap {
+            grid: logical.map(|zoom| (f.grid as f32, zoom)),
+            screen,
+            bar: bar
+                .filter(|_| f.gridded())
+                .map(|p| (p.rect(screen), f.grown(&p.boxed(screen), screen))),
+        };
         let rect = |a, b| axes.rect(a, b);
         let local = |p| axes.local(p);
         // The whole shape, its line and all, which the fill lies a border
@@ -142,6 +278,7 @@ impl Layout {
                 parts.push(Tile {
                     rect: surface,
                     bar: true,
+                    logical,
                 });
             } else if p.spans() {
                 // Inside the frame, the gap away from it, curving into its
@@ -169,6 +306,7 @@ impl Layout {
                 parts.push(Tile {
                     rect: surface,
                     bar: true,
+                    logical,
                 });
             } else {
                 // Shorter than its edge: its body joined into the frame,
@@ -205,6 +343,7 @@ impl Layout {
                         parts.push(Tile {
                             rect: rect((from, c0), (to, c1)),
                             bar,
+                            logical,
                         });
                     }
                 }
@@ -226,14 +365,18 @@ impl Layout {
         let tiles = tiles
             .into_iter()
             .flat_map(|r| hole.map_or_else(|| vec![r], |hole| minus(r, hole)))
-            .map(whole)
+            .flat_map(|r| snap.tiles(r))
             .filter(|[p0, p1]| p1.x > p0.x && p1.y > p0.y)
-            .map(|rect| Tile { rect, bar: false })
+            .map(|rect| Tile {
+                rect,
+                bar: false,
+                logical,
+            })
             .collect();
         let bar = parts
             .into_iter()
             .map(|t| Tile {
-                rect: whole(t.rect),
+                rect: snap.part(t.rect),
                 ..t
             })
             .collect();
@@ -244,13 +387,14 @@ impl Layout {
         for i in hang::near(side) {
             radii[i] = near_radius;
         }
-        // Its edges where the tiles' surfaces land, which the tiles are
-        // clipped to and the cards hang from: an edge between two pixels of
-        // the surface it is drawn on would put the line inside it partly
-        // past the surface, and a card hung from the landed edge would hang
-        // a fraction of a pixel off the shape's, which the line would show
-        // as a step.
-        let land = |p: Point| landing::point(p, f.zoom);
+        // Its edges where the tiles' surfaces land, or on a grid, on the
+        // physical pixel nearest that ([`Frame::lands`]), which the tiles
+        // are clipped to and the cards hang from: an edge between two
+        // pixels of the surface it is drawn on would put the line inside it
+        // partly past the surface, and a card hung from the landed edge
+        // would hang a fraction of a pixel off the shape's, which the line
+        // would show as a step.
+        let land = |p: Point| Point::new(f.lands(p.x), f.lands(p.y));
         let joined = joined.map(|j| Joined {
             p0: land(j.p0),
             p1: land(j.p1),
@@ -286,9 +430,7 @@ pub fn edges(
     let (bar, axes) = Axes::new(screen, panels);
     let Axes { length, depth, .. } = axes;
     let at = |along, across| axes.at(along, across);
-    let (w, ir, overlap) = f.map_or((0.0, 0.0, 0.0), |f| {
-        (f.inner_edge(), f.inner_radius(), f.border.ceil())
-    });
+    let (w, ir) = f.map_or((0.0, 0.0), |f| (f.inner_edge(), f.inner_radius()));
     let cut = cut(f, corners);
     // Where the sides across the bar's edge start, at either end of it,
     // and the stretches along the bar's side, beside the bar.
@@ -334,7 +476,24 @@ pub fn edges(
             (side, p.x, (p.y.min(q.y), p.y.max(q.y)))
         };
         // Where the frame's shape has its edge, as `Layout` lands it.
-        let edge = f.map_or(edge, |f| landing::landed(edge, f.zoom));
+        let edge = f.map_or(edge, |f| f.lands(edge));
+        // Over the frame's line, and without one, back to where the
+        // physical pixel the edge lands in starts, which is the edge
+        // itself on a grid. Without one, at a monitor's scale such as 1.1,
+        // the edge lands on a whole logical pixel, which ends inside a
+        // physical one. The frame's own surface covers a part of that
+        // pixel, and a fill that began at the edge would cover the rest of
+        // it over that, so that what lies under both would show through
+        // the two, as a line between the frame and the card. Under a line,
+        // the frame's surface is opaque where the fill begins.
+        let overlap = f.map_or(0.0, |f| {
+            let pixel = f.scale * f.zoom;
+            let to_whole = match side {
+                Side::Below | Side::Right => edge - (edge * pixel + ON_PIXEL).floor() / pixel,
+                Side::Above | Side::Left => (edge * pixel - ON_PIXEL).ceil() / pixel - edge,
+            };
+            f.border.ceil().max(to_whole)
+        });
         liquid::Edge {
             side,
             edge,
@@ -370,13 +529,108 @@ pub fn cut(f: Option<&Frame>, corners: f32) -> f32 {
         .max(corners)
 }
 
-/// On whole logical pixels, as surfaces are placed, the same way for every
-/// edge two tiles share, so that they meet without a gap or an overlap.
-fn whole([p0, p1]: [Point; 2]) -> [Point; 2] {
-    [
-        Point::new(p0.x.round(), p0.y.round()),
-        Point::new(p1.x.round(), p1.y.round()),
-    ]
+/// Where the edges of the frame's surfaces go: on whole pixels, as surfaces
+/// are placed, or on the frame's [grid](Frame::grid), each the same way
+/// wherever two surfaces share it, so that they meet without a gap or an
+/// overlap.
+struct Snap {
+    /// The frame's grid where it has one, with the logical pixels to one
+    /// of the app's.
+    grid: Option<(f32, f32)>,
+    screen: (f32, f32),
+    /// With a grid, the bar's surface on the monitor, as its panel places
+    /// it and as [`Frame::grown`] has it.
+    bar: Option<([Point; 2], [Point; 2])>,
+}
+
+/// How far from the grid, in logical pixels, an edge counts as on it: one
+/// worked out in the app's pixels comes back a rounding error off, and would
+/// otherwise move a whole step.
+const ON_GRID: f32 = 1e-3;
+
+/// How far from a whole physical pixel, in physical pixels, an edge counts
+/// as on it: one that lands on it comes back a rounding error off, and its
+/// overlap would otherwise reach a whole pixel further.
+pub(crate) const ON_PIXEL: f32 = 1e-3;
+
+/// Which way an edge goes onto the grid.
+#[derive(Clone, Copy)]
+enum To {
+    Up,
+    Down,
+    Nearest,
+}
+
+impl Snap {
+    /// What a tile at `r` becomes, in up to four. Its edges move toward the
+    /// monitor's middle, away from the frame, so that a tile whose part of
+    /// the frame ends at one still covers it, and one that starts there
+    /// leaves what it loses to the tile before it. What then lies on the
+    /// bar's surface, which only grows, is the bar's to draw.
+    fn tiles(&self, r: [Point; 2]) -> Vec<[Point; 2]> {
+        let r = self.each(r, |v, length, _| {
+            let to = if v < length / 2.0 { To::Up } else { To::Down };
+            self.onto(v, to)
+        });
+        match self.bar {
+            Some((_, grown)) => minus(r, grown),
+            None => vec![r],
+        }
+    }
+
+    /// `v`, in the app's pixels, on the grid.
+    fn onto(&self, v: f32, to: To) -> f32 {
+        let Some((g, zoom)) = self.grid else {
+            return v.round();
+        };
+        let steps = v * zoom / g;
+        let steps = match to {
+            To::Up => (steps - ON_GRID / g).ceil(),
+            To::Down => (steps + ON_GRID / g).floor(),
+            To::Nearest => steps.round(),
+        };
+        steps * g / zoom
+    }
+
+    /// A part of the bar's surface at `r`: its edges on the surface's own go
+    /// where the surface grows to, and those inside it stay inside it.
+    fn part(&self, r: [Point; 2]) -> [Point; 2] {
+        self.each(r, |v, _, bar| match bar {
+            Some(((b0, _), (g0, _))) if v <= b0 => g0,
+            Some(((_, b1), (_, g1))) if v >= b1 => g1,
+            Some((_, (g0, g1))) => self.onto(v, To::Nearest).clamp(g0, g1),
+            None => self.onto(v, To::Nearest),
+        })
+    }
+
+    /// Every edge of `r` through `on_grid`, which takes it with the length
+    /// of the monitor along its axis and the bar's surface there, as placed
+    /// and as grown. Without a grid an edge rounds instead, to a whole
+    /// pixel of the app's, and so do the monitor's far edges, which are a
+    /// fraction at some scales that the tiles' surfaces round the same
+    /// way. With one, an edge on the monitor's own stays there, a whole
+    /// logical pixel.
+    fn each(
+        &self,
+        [p0, p1]: [Point; 2],
+        on_grid: impl Fn(f32, f32, Option<((f32, f32), (f32, f32))>) -> f32,
+    ) -> [Point; 2] {
+        let (sw, sh) = self.screen;
+        let bar = |pick: fn(Point) -> f32| {
+            (self.bar).map(|([b0, b1], [g0, g1])| ((pick(b0), pick(b1)), (pick(g0), pick(g1))))
+        };
+        let (across, down) = (bar(|p| p.x), bar(|p| p.y));
+        let edge = |v: f32, length: f32, bar| match self.grid {
+            None => v.round(),
+            Some(_) if v <= 0.0 => 0.0,
+            Some(_) if v >= length => length,
+            Some(_) => on_grid(v, length, bar),
+        };
+        [
+            Point::new(edge(p0.x, sw, across), edge(p0.y, sh, down)),
+            Point::new(edge(p1.x, sw, across), edge(p1.y, sh, down)),
+        ]
+    }
 }
 
 /// What of `r` lies outside `hole`, in up to four rectangles, some of them
@@ -468,15 +722,13 @@ impl Axes {
 }
 
 /// The parts of `rim` within `tiles`, on a surface whose top-left corner
-/// is `origin` on the monitor. With a border, a line inside the shape's edge
-/// and the fill inside that.
+/// lands at `origin` on the monitor. With a border, a line inside the
+/// shape's edge and the fill inside that.
 pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Frame, t: &Theme) {
     // Each tile is clipped where its surface's edges land rather than
     // where the shell asked for them, which differ at a zoom: clipped at
     // the shell's edges, a sliver of each surface would stay bare, and what
     // is under it would show through as a line where two surfaces meet.
-    let land = |p: Point| landing::point(p, f.zoom);
-    let origin = land(origin);
     let shift = |p: Point| Point::new(p.x - origin.x, p.y - origin.y);
     let joined = rim.joined.map(|j| Joined {
         p0: shift(j.p0),
@@ -491,7 +743,7 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
     };
     let (b, line) = (f.border, hang::line_color(f.border_color, t));
     for tile in tiles {
-        let clip = tile.rect.map(land).map(shift);
+        let clip = tile.landed(f.zoom).map(shift);
         let color = if tile.bar {
             t.surface
         } else {
@@ -664,6 +916,56 @@ mod tests {
             p1: Point::new(p1.0, p1.1),
             color: Rgba::from_hex(0xffffff, 1.0),
         }
+    }
+
+    /// At 1.25 every fourth logical pixel is a fifth physical one. At 1.1
+    /// the first is the tenth, too far to grow a surface for.
+    #[test]
+    fn the_grid_is_the_fewest_logical_pixels_that_are_whole_physical_ones() {
+        for (scale, step) in [
+            (1.0, 1),
+            (2.0, 1),
+            (1.25, 4),
+            (1.5, 2),
+            (1.75, 4),
+            (1.2, 5),
+            (4.0 / 3.0, 3),
+            (1.875, 8),
+            (1.1, 1),
+        ] {
+            assert_eq!(grid(scale), step, "at {scale}");
+        }
+    }
+
+    /// A frame 10 wide at tonish's `scale` on a monitor at `monitor`.
+    fn frame(scale: f32, monitor: f32) -> Frame {
+        let shipped = config::Config::default();
+        let c = config::Config {
+            scale,
+            frame: config::Frame {
+                width: 10.0,
+                ..shipped.frame
+            },
+            ..shipped
+        };
+        Frame::new(&c, monitor).expect("a frame 10 wide shows")
+    }
+
+    /// At 1.25 on a monitor at 1.25, a physical pixel is 1.5625 of
+    /// tonish's: an edge at 10 lands at 16.25 of them and lies on 16, and
+    /// one at 40 lands at 62.5 and lies on 63, where Hyprland's
+    /// `std::round` puts a window's edge there. At 1.1 the monitor has no
+    /// grid, and the edge stays where a surface's lands.
+    #[test]
+    fn on_a_grid_an_edge_lies_on_the_nearest_whole_physical_pixel_and_a_half_goes_up() {
+        let f = frame(1.25, 1.25);
+        for (v, pixel) in [(10.0, 16.0), (40.0, 63.0), (0.0, 0.0)] {
+            assert_eq!(f.lands(v) * 1.5625, pixel, "an edge at {v}");
+            assert_eq!(f.on_pixel(v) * 1.5625, pixel, "an edge landed at {v}");
+        }
+        let f = frame(1.25, 1.1);
+        assert_eq!(f.lands(18.0), landing::landed(18.0, 1.25));
+        assert_eq!(f.on_pixel(18.4), 18.4);
     }
 
     #[test]

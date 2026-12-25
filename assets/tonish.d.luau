@@ -9,6 +9,8 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type Hide = "never" | "maximised"
+export type Opens = "auto" | "widget" | "top" | "right" | "bottom" | "left"
+export type Along = "start" | "middle" | "end"
 export type PingStyle = "below" | "behind" | "bars"
 export type Holidays = ""
     | "de"
@@ -65,6 +67,7 @@ export type NzxtMode = "quiet" | "normal" | "full"
 -- "performance" as "full". NzxtMode takes its place.
 export type Preset = "power-saver" | "balanced" | "performance"
 export type Animations = "as-set" | "faster" | "off"
+export type Edge = "bar" | "top" | "right" | "bottom" | "left"
 export type From = "bell" | "middle" | "start" | "end"
 export type Rule = "show" | "quietly" | "never"
 export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
@@ -237,6 +240,8 @@ export type Settings = {
         radius: Radius?,
         inverse_radius: number?,
         close_after: number?,
+        opens: Opens?,
+        along: Along?,
     }?,
     animation: {
         max_fps: number?,
@@ -303,6 +308,16 @@ export type Settings = {
         radius: number?,
         color: string?,
         over_fullscreen: boolean?,
+    }?,
+    hyprland: {
+        apply: boolean?,
+        border_size: number?,
+        rounding: number?,
+        gaps_in: number?,
+        gaps_out: number?,
+        active_border: string?,
+        inactive_border: string?,
+        follow_frame: boolean?,
     }?,
     clock: {
         capsule: boolean?,
@@ -463,6 +478,7 @@ export type Settings = {
         capsule: boolean?,
         look: WidgetLook?,
         serve: boolean?,
+        edge: Edge?,
         from: From?,
         timeout: number?,
         shown: number?,
@@ -883,6 +899,14 @@ declare Animations: {
     Off: Animations,
 }
 
+declare Edge: {
+    Bar: Edge,
+    Top: Edge,
+    Right: Edge,
+    Bottom: Edge,
+    Left: Edge,
+}
+
 declare From: {
     Bell: From,
     Middle: From,
@@ -1023,4 +1047,19 @@ declare Orientation: {
 declare Hide: {
     Never: Hide,
     Maximised: Hide,
+}
+
+declare Opens: {
+    Auto: Opens,
+    Widget: Opens,
+    Top: Opens,
+    Right: Opens,
+    Bottom: Opens,
+    Left: Opens,
+}
+
+declare Along: {
+    Start: Along,
+    Middle: Along,
+    End: Along,
 }

@@ -4,12 +4,15 @@
 //! on the edge it leaves, a press or a panel, as the sound's indicator
 //! comes out of its edge.
 //!
-//! The room the bar keeps for windows changes once as it hides and once as
-//! it comes back for good, and never for a peek: every change of it has
-//! Hyprland lay out every window on the monitor again. Its surface keeps
-//! its own depth while the bar folds, and becomes the hidden edge once the
-//! bar has, so that the motion is drawn on a surface that stays as it is;
-//! it grows back at once as the bar comes out.
+//! The room the bar keeps for windows follows whether it is to be out, not
+//! how far it has come: it changes once as the bar sets out to hide and once
+//! as it sets out to come back, for a peek too, so that the window makes
+//! room for the bar while it is out. Every change of it has Hyprland lay
+//! out every window on the monitor again, which a change with each frame of
+//! the motion would have it do at every frame. Its surface keeps its own
+//! depth while the bar folds, and becomes the hidden edge once the bar has,
+//! so that the motion is drawn on a surface that stays as it is; it grows
+//! back at once as the bar comes out.
 
 use std::time::{Duration, Instant};
 
@@ -97,7 +100,7 @@ impl Hiding {
         }
     }
 
-    /// It keeps only the hidden bar's room for windows.
+    /// It is to hide whenever nothing brings it out.
     fn hides(&self) -> bool {
         self.maximised || self.asked == Some(Asked::Hide)
     }
@@ -138,7 +141,10 @@ impl Hiding {
 
     fn thinning(&self) -> Thinning {
         Thinning {
-            room: self.hides(),
+            // Out over the window, it keeps its room, and the window makes
+            // room for it; `Desktop::maximised` judges against the room
+            // with the bar shown, so the window still counts as maximised.
+            room: self.hides() && !self.wants_out(),
             // Waiting for Hyprland's slide, it keeps its room, so its
             // surface grows back with it, and the windows' room is laid out
             // once, empty until the bar comes out.
@@ -260,6 +266,7 @@ impl Shell {
         if (before.drawn >= 1.0) != (thinning.drawn >= 1.0) {
             self.tick = None;
         }
+        self.column_follows(output);
     }
 
     /// Monitor `output`'s bar sets out for where its hiding now asks, its

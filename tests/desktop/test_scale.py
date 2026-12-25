@@ -189,6 +189,7 @@ def test_at_a_scale_a_panel_meets_the_bar_without_a_seam(desktop, scale):
     desktop.configure(
         f"return {{ scale = {scale},"
         " bar = { orientation = Orientation.Vertical, thickness = 45 },"
+        " panel = { opens = Opens.Widget },"
         ' widgets = { left = {}, center = { "clock" }, right = {} } }'
     )
     desktop.wait_for_panels()

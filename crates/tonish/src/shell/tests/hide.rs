@@ -149,15 +149,16 @@ fn drawn(shell: &Shell, id: OutputId) -> f32 {
 /// size its surface is listed at then, the engine asking what to draw
 /// after each; the last left in the returned scene.
 fn play_bar(shell: &mut Shell, id: OutputId, seconds: f32) -> Scene {
-    play_bar_watched(shell, id, seconds, |_| {})
+    play_bar_watched(shell, id, seconds, |_, _| {})
 }
 
-/// As [`play_bar`], with `watch` shown the shell after each frame.
+/// As [`play_bar`], with `watch` given the shell after each frame, and
+/// what the engine is then asked to draw.
 fn play_bar_watched(
     shell: &mut Shell,
     id: OutputId,
     seconds: f32,
-    mut watch: impl FnMut(&Shell),
+    mut watch: impl FnMut(&mut Shell, &Redraw),
 ) -> Scene {
     let mut scene = Scene::new();
     let start = Instant::now();
@@ -176,8 +177,8 @@ fn play_bar_watched(
             time: start + Duration::from_secs_f32(i as f32 / 60.0),
         };
         shell.draw(id, SurfaceId(si), &mut paint);
-        shell.to_redraw();
-        watch(shell);
+        let redraw = shell.to_redraw();
+        watch(shell, &redraw);
     }
     scene
 }
@@ -527,8 +528,8 @@ fn a_panel_or_a_reveal_during_the_slide_brings_the_bar_out_without_waiting() {
     assert_eq!(drawn(&shell, DP1), 0.0);
 }
 
-/// The room stays the hidden bar's, none, so the window doesn't move, and
-/// the surface grows back at once for the bar to come out on.
+/// The surface grows back at once for the bar to come out on, and the bar
+/// keeps its room while it is out, so that the window makes room for it.
 #[test]
 fn resting_on_the_hidden_edge_for_300_ms_brings_the_bar_out_over_the_window() {
     let mut shell = hidden();
@@ -537,10 +538,50 @@ fn resting_on_the_hidden_edge_for_300_ms_brings_the_bar_out_over_the_window() {
     assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0), "not at once");
     assert!(soon_after(shell.hide_due().unwrap(), came, REST));
     rested(&mut shell);
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     play_bar(&mut shell, DP1, 1.0);
     assert_eq!(drawn(&shell, DP1), 0.0);
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
+}
+
+/// As it sets out to hide, before it has folded at all: the window takes
+/// the room back while the bar folds over it, and Hyprland lays it out
+/// once.
+#[test]
+fn the_room_goes_once_the_bar_hides_again() {
+    let mut shell = hidden();
+    let bar = onto_bar(&mut shell, (960.0, 1.0));
+    rested(&mut shell);
+    play_bar(&mut shell, DP1, 1.0);
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
+    shell.left(bar);
+    shell.to_redraw();
+    *shell.hiding.get_mut(&DP1).unwrap().away.as_mut().unwrap() -= LINGER;
+    shell.to_redraw();
+    assert_eq!(drawn(&shell, DP1), 0.0);
     assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    play_bar(&mut shell, DP1, 1.0);
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0));
+}
+
+/// Every change of the room has Hyprland lay out every window on the
+/// monitor again, which a room following the bar's motion would have it do
+/// at every frame.
+#[test]
+fn the_room_turns_once_per_reveal_not_every_frame() {
+    let mut shell = hidden();
+    let bar = onto_bar(&mut shell, (960.0, 1.0));
+    let mut rooms = vec![bar_of(&mut shell, DP1).1];
+    let mut watch = |shell: &mut Shell, _: &Redraw| rooms.push(bar_of(shell, DP1).1);
+    rested(&mut shell);
+    play_bar_watched(&mut shell, DP1, 1.0, &mut watch);
+    shell.left(bar);
+    shell.to_redraw();
+    *shell.hiding.get_mut(&DP1).unwrap().away.as_mut().unwrap() -= LINGER;
+    shell.to_redraw();
+    play_bar_watched(&mut shell, DP1, 1.0, &mut watch);
+    rooms.dedup();
+    assert_eq!(rooms, [0, BAR, 0]);
 }
 
 /// As a pointer on its way to the window's tabs crosses it.
@@ -562,7 +603,7 @@ fn a_press_on_the_hidden_edge_brings_the_bar_out_at_once_and_presses_no_widget()
     shell.moved(bar, (clock.0, 1.0));
     shell.pressed(bar, (clock.0, 1.0), Button::Left);
     shell.released(bar, (clock.0, 1.0), Button::Left);
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     play_bar(&mut shell, DP1, 1.0);
     assert!(shell.popup.is_none(), "nor once the bar is out");
 }
@@ -577,7 +618,7 @@ fn the_bar_hides_again_600_ms_after_the_pointer_has_left_it() {
     let left = Instant::now();
     shell.to_redraw();
     assert!(soon_after(shell.hide_due().unwrap(), left, LINGER));
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0), "not at once");
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR), "not at once");
     *shell.hiding.get_mut(&DP1).unwrap().away.as_mut().unwrap() -= LINGER;
     shell.to_redraw();
     play_bar(&mut shell, DP1, 1.0);
@@ -596,7 +637,7 @@ fn coming_back_within_600_ms_keeps_the_bar_out() {
     assert_eq!(shell.hide_due(), None);
     assert_eq!(shell.hiding[&DP1].away, None);
     play_bar(&mut shell, DP1, 1.0);
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
 }
 
 /// Without the setting, the bar drawn halfway, as the frames of a motion
@@ -671,7 +712,7 @@ fn the_bar_s_shadow_fades_with_its_last_pixels() {
 fn the_bar_folds_into_its_edge_without_swinging_back() {
     let mut shell = hiding(&bar_hiding("Maximised", ""), &["DP-1"]);
     let mut reached = false;
-    play_bar_watched(&mut shell, DP1, 1.0, |shell| {
+    play_bar_watched(&mut shell, DP1, 1.0, |shell, _| {
         let d = drawn(shell, DP1);
         assert!(!reached || d == 1.0, "back to {d}");
         reached |= d == 1.0;
@@ -715,7 +756,7 @@ fn a_panel_asked_for_on_a_hidden_bar_opens_once_the_bar_is_out() {
     let mut shell = hidden();
     shell.message("clock open");
     assert!(shell.popup.is_none());
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     play_bar(&mut shell, DP1, 0.05);
     assert!(shell.popup.is_none(), "not while the bar comes out");
     play_bar(&mut shell, DP1, 1.0);
@@ -734,7 +775,7 @@ fn closing_a_panel_that_waits_for_the_bar_keeps_it_from_opening() {
     shell.message("clock close");
     play_bar(&mut shell, DP1, 1.0);
     assert!(shell.popup.is_none());
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     *shell.hiding.get_mut(&DP1).unwrap().away.as_mut().unwrap() -= LINGER;
     shell.to_redraw();
     play_bar(&mut shell, DP1, 1.0);
@@ -757,7 +798,7 @@ fn the_bar_stays_out_while_a_card_hangs_from_it_and_hides_600_ms_after_it_folds(
         .get_or_insert(Instant::now()) -= LINGER * 2;
     shell.to_redraw();
     assert_eq!(shell.hiding[&DP1].away, None);
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     shell.message("clock close");
     play(&mut shell, 1.5);
     let folded = Instant::now();
@@ -799,6 +840,28 @@ fn the_column_hangs_from_the_bar_s_edge_while_the_bar_is_out() {
     assert!(shell.to_reshape());
     let column = spec(&mut shell, DP1, "notifications").unwrap();
     assert_eq!(column.margin.0, BAR);
+}
+
+/// From the bottom edge, with the bar along the top: where it hangs with
+/// the bar out, with no strip that lets clicks through to a bar under it.
+#[test]
+fn off_the_bar_hiding_the_bar_leaves_the_column_where_it_is() {
+    let bottom = "notifications = { edge = Edge.Bottom }";
+    let mut out = noted(&bar_hiding("Never", bottom));
+    assert_eq!(bar_of(&mut out, DP1), (BAR, BAR));
+    let mut shell = noted(&bar_hiding("Maximised", bottom));
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0));
+    let start = Instant::now();
+    column_shows(&mut shell, start, 1.0);
+    column_shows(&mut out, start, 1.0);
+    let hang = shell.column_hang(DP1).unwrap();
+    assert!(hang.fixed, "{hang:?}");
+    assert_eq!(hang, out.column_hang(DP1).unwrap());
+    let column = spec(&mut shell, DP1, "notifications").unwrap();
+    assert_eq!(column, spec(&mut out, DP1, "notifications").unwrap());
+    assert_eq!(column.margin.0 + column.size.1 as i32, 1080);
+    assert_eq!(column.through, None);
+    assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0), "the bar stays hidden");
 }
 
 /// What the column draws at each frame for `seconds` from `from`, or until
@@ -845,6 +908,170 @@ fn with_the_bar_hidden_a_notification_slides_back_without_an_empty_card() {
     );
 }
 
+/// Where the column's stack starts across, from the monitor's edge, and
+/// its surface's top and depth, at each of its frames for `seconds` from
+/// `from`, each of which writes what it says inside its card.
+fn column_lifts(shell: &mut Shell, from: Instant, seconds: f32) -> Vec<(f32, (i32, i32))> {
+    let mut seen = Vec::new();
+    column_frames(
+        shell,
+        from,
+        (seconds * 60.0) as u32,
+        |shell, scene, spec| {
+            let hang = shell.column_hang(DP1).unwrap();
+            let side = hang.start - spec.margin.3 as f32 + 4.0;
+            let reach = hang.reach();
+            assert!(written_inside(scene, spec, side), "at {reach}");
+            seen.push((reach, (spec.margin.0, spec.size.1 as i32)));
+        },
+    );
+    seen
+}
+
+/// Whether what `scene` writes lies inside the card it draws, as deep as
+/// the card is opaque down column `x` of its surface.
+fn written_inside(scene: &Scene, spec: &SurfaceSpec, x: f32) -> bool {
+    let size = (spec.size.0 as f32, spec.size.1 as f32);
+    let p = renderer::snapshot::Picture::paint(size, 1.0, &scene.shapes);
+    let at = |y: u32| crate::testing::at(&p.px, p.w as usize, (x as usize, y as usize));
+    let card: Vec<f32> = (0..p.h)
+        .filter(|&y| at(y)[3] == 255)
+        .map(|y| y as f32)
+        .collect();
+    let (Some(&top), Some(&bottom)) = (card.first(), card.last()) else {
+        return written(scene) == 0;
+    };
+    (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some() && s.color().a > 0)
+        .all(|s| {
+            let [a, b] = s.bounds();
+            top - 1.0 <= a.y && b.y <= bottom + 2.0
+        })
+}
+
+/// That the lifts `seen` set out near `from` and end at `to` over several
+/// frames, on a surface that stays as it is while they move.
+fn eases(seen: &[(f32, (i32, i32))], from: f32, to: f32) {
+    let (lo, hi) = (from.min(to), from.max(to));
+    assert!((seen[0].0 - from).abs() < (hi - lo) / 4.0, "{seen:?}");
+    let between: Vec<_> = (seen.iter()).filter(|(r, _)| lo < *r && *r < hi).collect();
+    assert!(between.len() >= 3, "{seen:?}");
+    assert!(between.windows(2).all(|w| w[0].1 == w[1].1), "{seen:?}");
+    assert!((seen.last().unwrap().0 - to).abs() < 0.5, "{seen:?}");
+}
+
+/// Hanging from the bar as it sets out to hide, it rises to the monitor's
+/// edge on the fold motion rather than in one frame.
+#[test]
+fn the_notification_eases_to_the_edge_as_the_bar_hides() {
+    let mut shell = hiding(&bar_hiding("Maximised", ""), &[]);
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    server::stand_in(0, server::sample("Mail", "Hi"));
+    shell.to_redraw();
+    let start = Instant::now();
+    column_shows(&mut shell, start, 1.0);
+    assert_eq!(shell.column_hang(DP1).unwrap().reach(), BAR as f32);
+    read(&mut shell, &["DP-1"]);
+    play_bar(&mut shell, DP1, 1.0);
+    let seen = column_lifts(&mut shell, start + Duration::from_secs(1), 1.0);
+    eases(&seen, BAR as f32, EDGE as f32);
+}
+
+/// Hanging from the hidden edge as the bar comes out, it drops to the
+/// bar's edge on the fold motion rather than in one frame.
+#[test]
+fn the_notification_eases_back_under_the_bar_as_it_comes_out() {
+    let mut shell = noted(&bar_hiding("Maximised", ""));
+    let start = Instant::now();
+    column_shows(&mut shell, start, 1.0);
+    assert_eq!(shell.column_hang(DP1).unwrap().reach(), EDGE as f32);
+    let bar = on(&mut shell, DP1, "panel");
+    shell.pressed(bar, (960.0, 3.0), Button::Left);
+    play_bar(&mut shell, DP1, 1.0);
+    let seen = column_lifts(&mut shell, start + Duration::from_secs(1), 1.0);
+    eases(&seen, EDGE as f32, BAR as f32);
+}
+
+/// Out of the monitor's edge from a bar shorter than it, whose island it
+/// would be with the bar out, its card meets the edge square and fills its
+/// top with its own colour: no line of the hidden bar's runs across it.
+#[test]
+fn with_the_bar_hidden_nothing_of_the_bar_is_drawn_across_the_notification() {
+    let short = r#"return { bar = { hide = Hide.Maximised, length = 300 },
+        widgets = { left = {}, center = { "notifications" }, right = {} } }"#;
+    let mut shell = noted(short);
+    let start = Instant::now();
+    column_shows(&mut shell, start, 1.0);
+    let hang = shell.column_hang(DP1).unwrap();
+    let width = shell.column.as_ref().unwrap().look().width();
+    let (scene, spec) = column_drawn(&mut shell, DP1, start + Duration::from_secs(1)).unwrap();
+    let size = (spec.size.0 as f32, spec.size.1 as f32);
+    let p = renderer::snapshot::Picture::paint(size, 1.0, &scene.shapes);
+    let fill = shell.theme.surface;
+    let px = |x: f32, y: f32| {
+        let at = (x - spec.margin.3 as f32, y - spec.margin.0 as f32);
+        crate::testing::at(&p.px, p.w as usize, (at.0 as usize, at.1 as usize))
+    };
+    // Where the monitor's row `y` is opaque, as far as the column reaches.
+    let opaque = |y: f32| {
+        let xs = (0..p.w).map(|x| x as f32 + spec.margin.3 as f32);
+        let solid: Vec<f32> = xs.filter(|&x| px(x, y)[3] == 255).collect();
+        (solid.first().copied(), solid.last().copied())
+    };
+    let body = opaque(20.0);
+    for y in [0.0, 1.0] {
+        assert_eq!(opaque(y), body, "row {y}");
+        for x in [
+            hang.start + 4.0,
+            hang.start + width / 2.0,
+            hang.start + width - 4.0,
+        ] {
+            assert_eq!(px(x, y), [fill.r, fill.g, fill.b, 255], "at {x}, {y}");
+        }
+    }
+}
+
+/// One that stays until it is closed draws no frames of its own at rest:
+/// the bar, as it hides and as it comes out, has it draw the frame that
+/// sets it out for where the bar has it hang, rather than hang where the
+/// bar was until something else draws it.
+#[test]
+fn a_notification_at_rest_follows_the_bar_as_it_hides_and_comes_out() {
+    let mut shell = hiding(&bar_hiding("Maximised", ""), &[]);
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    let mut n = server::sample("Mail", "Hi");
+    n.timeout = server::Timeout::Never;
+    server::stand_in(0, n);
+    shell.to_redraw();
+    let names = |redraw: &Redraw, on: On| match redraw {
+        Redraw::Everything => true,
+        Redraw::Surfaces(ons) => ons.contains(&on),
+        Redraw::Nothing => false,
+    };
+    column_shows(&mut shell, Instant::now(), 1.5);
+    let column = on(&mut shell, DP1, "notifications");
+    assert!(!redraws(&mut shell, column), "at rest");
+    maximised(&["DP-1"]);
+    shell.to_redraw();
+    let mut asked = false;
+    play_bar_watched(&mut shell, DP1, 1.0, |_, redraw| {
+        asked |= names(redraw, column)
+    });
+    assert!(asked, "as the bar hides");
+    column_shows(&mut shell, Instant::now(), 1.5);
+    let column = on(&mut shell, DP1, "notifications");
+    assert!(!redraws(&mut shell, column), "at rest at the edge");
+    let bar = on(&mut shell, DP1, "panel");
+    shell.pressed(bar, (960.0, 3.0), Button::Left);
+    let mut asked = false;
+    play_bar_watched(&mut shell, DP1, 1.0, |_, redraw| {
+        asked |= names(redraw, column)
+    });
+    assert!(asked, "as the bar comes out");
+}
+
 /// Switching to workspace 2, which scrolls where 1 is master, with a
 /// window filling the monitor: the layout widget's hover would hang from a
 /// bar that has gone.
@@ -868,7 +1095,7 @@ fn the_pointer_on_the_bar_as_a_window_is_maximised_holds_it_out() {
     let bar = onto_bar(&mut shell, (100.0, 20.0));
     read(&mut shell, &["DP-1"]);
     play_bar(&mut shell, DP1, 1.0);
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     shell.left(bar);
     shell.to_redraw();
     *shell.hiding.get_mut(&DP1).unwrap().away.as_mut().unwrap() -= LINGER;
@@ -883,10 +1110,10 @@ fn the_pointer_on_the_bar_as_a_window_is_maximised_holds_it_out() {
 fn bar_reveal_brings_the_bar_out_over_a_maximised_window_until_bar_hide() {
     let mut shell = hidden();
     assert_eq!(shell.message("bar reveal").text, "revealed");
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     play_bar(&mut shell, DP1, 1.0);
     assert_eq!(shell.hide_due(), None, "no linger");
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     assert_eq!(shell.message("bar hide").text, "hidden");
     play_bar(&mut shell, DP1, 1.0);
     assert_eq!(bar_of(&mut shell, DP1), (EDGE, 0));
@@ -914,7 +1141,7 @@ fn bar_toggle_does_what_the_bar_is_not_and_says_which() {
     assert_eq!(bar_of(&mut shell, DP1).1, BAR);
     let mut shell = hidden();
     assert_eq!(shell.message("bar toggle").text, "revealed");
-    assert_eq!(bar_of(&mut shell, DP1), (BAR, 0));
+    assert_eq!(bar_of(&mut shell, DP1), (BAR, BAR));
     assert_eq!(shell.message("bar toggle").text, "hidden");
 }
 

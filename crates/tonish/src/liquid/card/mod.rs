@@ -93,7 +93,7 @@ pub(crate) const LEAVE: Motion = Motion::within(0.08);
 /// out of the bar's row far enough that what shows of it is more than a
 /// sliver, and early enough that the island is never empty at its full
 /// size, as it would be a fifth of a second after it grew out.
-const ISLAND_SHOWS: f32 = 0.35;
+pub(crate) const ISLAND_SHOWS: f32 = 0.35;
 
 /// How far the bar's island is still grown as what the bar holds starts to
 /// come back: late enough that nothing shows in a shape still the panel's,
@@ -171,8 +171,9 @@ pub struct Card {
     /// The edge it hangs from, or last hung from, or is nearest while it is
     /// free, which its position is along and across.
     pub edge: Edge,
-    /// Every edge it may dock to, its own among them, the bar's first: the
-    /// first `own` those its panel gives it, the rest other cards' sides.
+    /// Every edge it may dock to, its own among them, the one it opened from
+    /// first: the first `own` those its panel gives it, the rest other
+    /// cards' sides.
     docks: Vec<Dock>,
     own: usize,
     /// Tells cards apart, which move about among the shell's.
@@ -306,8 +307,9 @@ pub struct Card {
 
 impl Card {
     /// A card of `size` that hangs at `home` along the edge of the first of
-    /// `docks`, which must not be empty and is the bar's, and may dock to any
-    /// of them, with a line `border` wide round it.
+    /// `docks`, which must not be empty and is the edge it opens from, the
+    /// bar's or another its panel opens at, and may dock to any of them,
+    /// with a line `border` wide round it.
     pub fn new(
         spec: PopupSpec,
         docks: Vec<Dock>,
@@ -459,14 +461,29 @@ impl Card {
     /// None for a hover, which floats free and never draws the bar, but one
     /// the bar grows into.
     pub fn bar(&self) -> Option<Edge> {
-        Some(self.docks[0].edge).filter(|e| e.bar.is_some() && (!self.passive || self.grows_bar()))
+        Some(self.bar_dock().edge)
+            .filter(|e| e.bar.is_some() && (!self.passive || self.grows_bar()))
+    }
+
+    /// The dock of the bar it opened from: the one whose edge describes the
+    /// bar, which is the first unless it opened from another edge. A bar
+    /// that draws itself describes none, and has no island either.
+    fn bar_dock(&self) -> Dock {
+        let own = &self.docks[..self.own];
+        (own.iter().find(|d| d.edge.bar.is_some())).map_or(self.docks[0], |d| *d)
+    }
+
+    /// The edge it opened from, which it goes back to as it grows or
+    /// shrinks.
+    pub fn home(&self) -> Edge {
+        self.docks[0].edge
     }
 
     /// A hover the bar grows into, as its island, for a hover too long for
     /// the bar: a passive card that the shell draws as the bar's liquid,
     /// rather than as a badge of its own.
     pub fn grows_bar(&self) -> bool {
-        self.passive && self.docks[0].island && !self.apart
+        self.passive && self.bar_dock().island && !self.apart
     }
 
     pub fn out(&self) -> bool {
@@ -758,7 +775,9 @@ impl Card {
     /// panel does ([`Pose::row`]): at once, for a card yet to grow out.
     pub fn keep_row(&mut self, row: f32) {
         self.bar_row = row;
-        let island = self.docks[0].island && !self.apart && !self.out && self.held.is_none();
+        let bar = self.bar_dock();
+        let island =
+            bar.island && !self.apart && self.edge == bar.edge && !self.out && self.held.is_none();
         self.follow_row(island, true);
         self.step(0.0);
     }
@@ -864,7 +883,7 @@ impl Card {
         // The bar's island while it hangs at its dock; under a hand, the bar
         // and a card again, which the hand pulls off as any card, until it
         // hangs there again.
-        let bar = self.docks[0];
+        let bar = self.bar_dock();
         let island =
             bar.island && !self.apart && self.edge == bar.edge && !self.out && self.held.is_none();
         aim(

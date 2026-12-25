@@ -8,6 +8,7 @@ use crate::config;
 use crate::frame::{self, Tile};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbols;
+use crate::landing;
 use crate::liquid;
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
@@ -68,13 +69,27 @@ impl Shell {
             };
             match piece {
                 Piece::Tile(_) | Piece::Corner(..) if bare => {}
-                Piece::Tile(tile) => frame(paint.scene, &[*tile], tile.rect[0]),
+                Piece::Tile(tile) => {
+                    let [origin, _] = tile.landed(monitor.config.scale);
+                    frame(paint.scene, &[*tile], origin);
+                }
                 Piece::Panel(_)
                     if self.carried(out, surface) || self.column_carries(out, surface) => {}
                 Piece::Panel(p) => {
                     if let Some(l) = &layout {
-                        let (x, y) = p.origin(size);
-                        frame(paint.scene, &l.bar, Point::new(x, y));
+                        // On the frame's grid its surface starts on a whole
+                        // physical pixel and its box a band inside that,
+                        // which the engine rounds to one: up to half a
+                        // physical pixel from where the panel has it, by
+                        // which a line of the frame would step where it
+                        // runs on from a tile.
+                        let origin = if screen.frame.is_some_and(|f| f.gridded()) {
+                            monitor.shows(p)[0]
+                        } else {
+                            let (x, y) = p.origin(size);
+                            landing::point(Point::new(x, y), monitor.config.scale)
+                        };
+                        frame(paint.scene, &l.bar, origin);
                     }
                     let now = Zoned::now();
                     let mut pen = Pen {

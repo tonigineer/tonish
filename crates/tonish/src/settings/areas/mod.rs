@@ -33,6 +33,7 @@ mod system;
 mod workspaces;
 
 pub(super) use appearance::override_left_out;
+pub(super) use screens::window_look_left_out;
 
 /// How a row sets its setting.
 #[derive(Clone, Copy, Debug)]

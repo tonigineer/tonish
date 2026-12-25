@@ -891,6 +891,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
                 input: true,
                 through: None,
                 gpu: true,
+                logical: false,
             }
         }
         // Taking no pointer, so that a game's or a video's clicks along the
@@ -911,6 +912,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
             input: false,
             through: None,
             gpu: true,
+            logical: false,
         },
     }
 }
@@ -950,6 +952,7 @@ pub(crate) fn edge_surface(right: &Edge) -> SurfaceSpec {
         input: true,
         through: None,
         gpu: false,
+        logical: false,
     }
 }
 

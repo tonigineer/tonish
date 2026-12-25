@@ -46,7 +46,7 @@ impl Shell {
             }
         };
         let size = config::scaled(out.size, config.scale);
-        let mut screen = Screen::new(&config, size, &mut self.fonts);
+        let mut screen = Screen::new(&config, size, super::own_scale(out), &mut self.fonts);
         screen.on_monitor(out.name.as_deref().unwrap_or_default());
         let monitor = Monitor {
             output: out.clone(),
@@ -380,7 +380,7 @@ impl Shell {
         for (id, config) in configs {
             if let Some(m) = self.monitors.get_mut(&id) {
                 m.config = config;
-                m.screen = Screen::new(&m.config, m.size(), &mut self.fonts);
+                m.screen = Screen::new(&m.config, m.size(), m.own_scale(), &mut self.fonts);
                 m.screen
                     .on_monitor(m.output.name.as_deref().unwrap_or_default());
                 self.tick = None;
@@ -429,14 +429,14 @@ impl Shell {
     pub(super) fn rehang_cards(&mut self, hangs: Hangs) {
         let mut dropped = Vec::new();
         if let Some(mut p) = self.popup.take() {
-            match self.rehang(&mut p, &hangs) {
+            match self.rehang(&mut p, self.content, &hangs) {
                 true => self.popup = Some(p),
                 false => dropped.push((p.id(), self.content, p.spec.parent)),
             }
         }
         let others = std::mem::take(&mut self.others);
         for mut o in others {
-            match self.rehang(&mut o.card, &hangs) {
+            match self.rehang(&mut o.card, o.content, &hangs) {
                 true => self.others.push(o),
                 false => dropped.push((o.card.id(), o.content, o.card.spec.parent)),
             }
@@ -520,8 +520,9 @@ impl Shell {
     /// Hangs `p` from the panel it hung from before the panels were made
     /// again, panel `i` of monitor `output` as `hangs` has it, where that
     /// panel is now. Returns `false` where it hangs from no panel now, and
-    /// goes. A card `hangs` doesn't name stays as it is.
-    fn rehang(&self, p: &mut liquid::Card, hangs: &Hangs) -> bool {
+    /// goes. A card `hangs` doesn't name stays as it is. It shows `content`,
+    /// which says where it opens from now.
+    fn rehang(&self, p: &mut liquid::Card, content: Content, hangs: &Hangs) -> bool {
         let Some(&hung) = hangs.0.get(&p.id()) else {
             return true;
         };
@@ -532,7 +533,7 @@ impl Shell {
         let Some((output, surface)) = hung else {
             return false;
         };
-        let Some(place) = self.place(output, surface, p.size) else {
+        let Some(place) = self.place_for(content, output, surface, p.size) else {
             return false;
         };
         let m = &self.monitors[&output];

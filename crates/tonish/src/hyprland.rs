@@ -9,9 +9,10 @@
 //! the windows' sizes ([`follow_sizes`]), the reader asks for the window
 //! with the focus between the events too.
 //!
-//! The game mode reads and sets Hyprland's looks here too ([`options`],
-//! [`configure`]), and hears through [`reloaded`] that Hyprland read its
-//! settings again, which sets its looks back to what its config says.
+//! The game mode and the window looks read and set Hyprland's looks here
+//! too ([`options`], [`configure`]), and hear through [`reloaded`] that
+//! Hyprland read its settings again, which sets its looks back to what its
+//! config says.
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -20,6 +21,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use renderer::Rgba;
 use serde::Deserialize;
 use tracing::{debug, info, warn};
 
@@ -889,7 +891,7 @@ fn read(dir: &Path) -> Result<Desktop, String> {
 fn gaps(dir: &Path) -> Gaps {
     let option = |name: &str| {
         let answer = ask(dir, &format!("j/getoption {name}")).ok()?;
-        value_of(&answer).map(Value::sides)
+        value_of(&answer).and_then(Value::sides)
     };
     Gaps {
         outer: option("general:gaps_out").unwrap_or_default(),
@@ -1077,9 +1079,14 @@ fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
+/// How long [`ask`] waits for Hyprland's answer. Hyprland answers nothing
+/// while it runs its config, which took 650 ms with a config that starts
+/// programs as it loads (0.57.2).
+const ANSWER_WAIT: Duration = Duration::from_millis(500);
+
 fn ask(dir: &Path, what: &str) -> Result<String, String> {
     let mut s = UnixStream::connect(dir.join(".socket.sock")).map_err(|e| e.to_string())?;
-    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = s.set_read_timeout(Some(ANSWER_WAIT));
     s.write_all(what.as_bytes()).map_err(|e| e.to_string())?;
     let mut out = String::new();
     s.read_to_string(&mut out).map_err(|e| e.to_string())?;
@@ -1288,7 +1295,7 @@ fn in_form(dir: &Path, lua: &str, classic: &str) -> Result<(), String> {
 // ── Options ──────────────────────────────────────────────────────────────────
 
 /// A value of one of Hyprland's options, of the kinds `j/getoption` gives
-/// for those the game mode changes.
+/// for those the game mode and the window looks change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     Bool(bool),
@@ -1296,6 +1303,66 @@ pub enum Value {
     /// A gap on each side, in Hyprland's pixels, in CSS's order: top,
     /// right, bottom, left.
     Gap([i64; 4]),
+    /// A colour, as a border's is.
+    Gradient(Gradient),
+}
+
+/// One of Hyprland's gradients, which every colour of a border is: its
+/// colours in their order and its angle in degrees. One colour is a plain
+/// colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gradient {
+    /// Those past `count` are transparent black, so that two gradients of
+    /// the same colours are equal.
+    colors: [Rgba; Gradient::MOST],
+    count: usize,
+    angle: i64,
+}
+
+impl Gradient {
+    /// The most colours Hyprland draws of one: its border's shader takes
+    /// `vec4 gradient[10]` (`border.glsl.inc`, Hyprland 0.57.2).
+    const MOST: usize = 10;
+
+    pub fn plain(color: Rgba) -> Self {
+        let mut colors = [Rgba::from_rgb(0, 0, 0, 0.0); Self::MOST];
+        colors[0] = color;
+        Self {
+            colors,
+            count: 1,
+            angle: 0,
+        }
+    }
+
+    /// As `j/getoption` gives one: each colour as `aarrggbb` in hex, a Lua
+    /// config's behind `0x`, and then the angle, as `ffd7827e 0deg`
+    /// (`CGradientValueData::toString` and `CLuaConfigGradient::toString`,
+    /// Hyprland 0.57.2). None for more colours than [`Gradient::MOST`], or
+    /// anything else.
+    fn parse(text: &str) -> Option<Self> {
+        let mut words: Vec<&str> = text.split_whitespace().collect();
+        let angle = words.pop()?.strip_suffix("deg")?.parse().ok()?;
+        if words.is_empty() || words.len() > Self::MOST {
+            return None;
+        }
+        let mut colors = [Rgba::from_rgb(0, 0, 0, 0.0); Self::MOST];
+        for (color, word) in colors.iter_mut().zip(&words) {
+            let hex = word.trim_start_matches("0x");
+            let [a, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+            *color = Rgba { r, g, b, a };
+        }
+        Some(Self {
+            colors,
+            count: words.len(),
+            angle,
+        })
+    }
+
+    /// Each colour as Hyprland's configs of either form read one.
+    fn rgba(self) -> impl Iterator<Item = String> {
+        (self.colors.into_iter().take(self.count))
+            .map(|c| format!("rgba({:02x}{:02x}{:02x}{:02x})", c.r, c.g, c.b, c.a))
+    }
 }
 
 impl Value {
@@ -1303,20 +1370,27 @@ impl Value {
     /// different Hyprlands: a classic config's bool reads as an int, and an
     /// older one's gap as one number.
     pub fn same(self, other: Value) -> bool {
-        self.sides() == other.sides()
+        match (self.sides(), other.sides()) {
+            (Some(a), Some(b)) => a == b,
+            _ => self == other,
+        }
     }
 
-    fn sides(self) -> [f32; 4] {
+    /// None for a gradient, which comes in one kind alone.
+    fn sides(self) -> Option<[f32; 4]> {
         match self {
-            Value::Bool(b) => [f32::from(u8::from(b)); 4],
-            Value::Int(n) => [n as f32; 4],
-            Value::Gap(g) => g.map(|n| n as f32),
+            Value::Bool(b) => Some([f32::from(u8::from(b)); 4]),
+            Value::Int(n) => Some([n as f32; 4]),
+            Value::Gap(g) => Some(g.map(|n| n as f32)),
+            Value::Gradient(_) => None,
         }
     }
 
     /// As a Lua config's `hl.config` takes it. A gap is a table: it refuses
     /// the four numbers `j/getoption` gives ("css_gap type requires an
     /// integer or a table with optional top, right, bottom, left fields",
+    /// Hyprland 0.57.2). A gradient is a table of its colours, each a
+    /// string, and its angle in degrees (`CLuaConfigGradient::parse`,
     /// Hyprland 0.57.2).
     fn lua(self) -> String {
         match self {
@@ -1324,6 +1398,14 @@ impl Value {
             Value::Int(n) => n.to_string(),
             Value::Gap([top, right, bottom, left]) => {
                 format!("{{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}")
+            }
+            Value::Gradient(g) => {
+                let colors: Vec<String> = g.rgba().map(|c| format!("{c:?}")).collect();
+                format!(
+                    "{{ colors = {{ {} }}, angle = {} }}",
+                    colors.join(", "),
+                    g.angle
+                )
             }
         }
     }
@@ -1334,13 +1416,16 @@ impl Value {
             Value::Bool(b) => b.to_string(),
             Value::Int(n) => n.to_string(),
             Value::Gap(g) => g.map(|n| n.to_string()).join(" "),
+            Value::Gradient(g) => {
+                let colors: Vec<String> = g.rgba().collect();
+                format!("{} {}deg", colors.join(" "), g.angle)
+            }
         }
     }
 }
 
 /// Hyprland's answer to `j/getoption`, of a kind [`Value`] has; none for
-/// another kind, such as a float or a gradient, or an option Hyprland
-/// doesn't have.
+/// another kind, such as a float, or an option Hyprland doesn't have.
 /// A gap comes as `css` from Hyprland 0.57, and as `custom` before it.
 fn value_of(answer: &str) -> Option<Value> {
     #[derive(Deserialize)]
@@ -1353,8 +1438,13 @@ fn value_of(answer: &str) -> Option<Value> {
         css: Option<String>,
         #[serde(default)]
         custom: Option<String>,
+        #[serde(default)]
+        gradient: Option<String>,
     }
     let a: Answer = serde_json::from_str(answer).ok()?;
+    if let Some(g) = a.gradient {
+        return Gradient::parse(&g).map(Value::Gradient);
+    }
     if let Some(b) = a.bool {
         return Some(Value::Bool(b));
     }
@@ -1414,7 +1504,9 @@ pub fn configure(values: &[(&str, Value)]) -> Vec<(String, String)> {
 
 /// `values` as one `hl.config` for a Lua config's `eval`, each option a
 /// table inside its section's, as `decoration:shadow:enabled` is
-/// `decoration = { shadow = { enabled = … } }`. The table sets only what it
+/// `decoration = { shadow = { enabled = … } }`, and
+/// `general:col.active_border` is
+/// `general = { col = { active_border = … } }`. The table sets only what it
 /// names: the options beside it keep their values (checked with `shadow`
 /// and `blur`, Hyprland 0.57.2).
 fn lua(values: &[(&str, Value)]) -> String {
@@ -1459,7 +1551,7 @@ fn lua(values: &[(&str, Value)]) -> String {
     }
     let mut table = Table::default();
     for (name, value) in values {
-        table.put(&name.split(':').collect::<Vec<_>>(), *value);
+        table.put(&name.split([':', '.']).collect::<Vec<_>>(), *value);
     }
     format!("eval hl.config({})", table.text())
 }
@@ -1482,8 +1574,9 @@ static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// the form its config takes, a Lua one's `eval` and dispatches or a
 /// classic one's batches of `keyword`s and dispatches, each `ok` but for
 /// what it refuses. A classic config's keywords set its options, which an
-/// `eval`'s don't, as reading Lua is beyond it. A dispatch waits for its
-/// answer while it is held.
+/// `eval`'s don't, as reading Lua is beyond it. A `reload` puts its
+/// options back to what its config has. A dispatch waits for its answer
+/// while it is held.
 #[cfg(test)]
 pub(crate) struct Answering {
     _folder: crate::testing::Folder,
@@ -1495,9 +1588,13 @@ pub(crate) struct Answering {
 struct Answers {
     lua: bool,
     options: Vec<(String, Value)>,
+    /// The options as its config has them, which a reload goes back to.
+    config: Vec<(String, Value)>,
     refuses: Vec<String>,
     asked: Vec<String>,
     held: bool,
+    /// The file it watches, with what it last read there.
+    watched: Option<(PathBuf, Vec<u8>)>,
 }
 
 #[cfg(test)]
@@ -1517,6 +1614,9 @@ impl Answering {
                 let mut request = vec![0; 1 << 16];
                 let n = stream.read(&mut request).unwrap_or(0);
                 let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                if lock(&answering).reads_again() {
+                    std::thread::sleep(ANSWER_WAIT + Duration::from_millis(100));
+                }
                 if request.starts_with("dispatch ") {
                     lock(&answering).asked.push(request.clone());
                     while lock(&answering).held {
@@ -1547,7 +1647,12 @@ impl Answering {
 
     /// Sets option `name`, as its config does.
     pub(crate) fn set(&self, name: &str, value: Value) {
-        lock(&self.answers).set(name, value);
+        let mut answers = lock(&self.answers);
+        answers.set(name, value);
+        match answers.config.iter_mut().find(|(n, _)| n == name) {
+            Some((_, v)) => *v = value,
+            None => answers.config.push((name.to_owned(), value)),
+        }
     }
 
     /// Refuses every request that names `name`, an option or what a
@@ -1560,6 +1665,15 @@ impl Answering {
     /// before the shell stops waiting for it.
     pub(crate) fn hold(&self, held: bool) {
         lock(&self.answers).held = held;
+    }
+
+    /// Watches `file` from here on, as its config watcher does a file its
+    /// config read: once the file changes, the next request gets its answer
+    /// only after [`ask`] has stopped waiting for one, as from a Hyprland
+    /// that is running its config again.
+    pub(crate) fn watch(&self, file: &Path) {
+        let read = std::fs::read(file).unwrap_or_default();
+        lock(&self.answers).watched = Some((file.to_owned(), read));
     }
 
     /// Every request, in the order it came.
@@ -1577,6 +1691,18 @@ impl Drop for Answering {
 
 #[cfg(test)]
 impl Answers {
+    /// Whether the file it watches changed since it last read it, which it
+    /// does here.
+    fn reads_again(&mut self) -> bool {
+        let Some((file, read)) = &mut self.watched else {
+            return false;
+        };
+        let now = std::fs::read(&*file).unwrap_or_default();
+        let changed = now != *read;
+        *read = now;
+        changed
+    }
+
     fn answer(&mut self, request: &str) -> String {
         if let Some(dispatch) = request.strip_prefix("dispatch ") {
             // Asked as it came, before a hold.
@@ -1591,6 +1717,12 @@ impl Answers {
                 Value::Bool(b) => format!(r#""bool": {b}"#),
                 Value::Int(n) => format!(r#""int": {n}"#),
                 Value::Gap(g) => format!(r#""css": "{}""#, g.map(|n| n.to_string()).join(" ")),
+                Value::Gradient(g) => {
+                    let colors: Vec<String> = (g.colors.iter().take(g.count))
+                        .map(|c| format!("{:02x}{:02x}{:02x}{:02x}", c.a, c.r, c.g, c.b))
+                        .collect();
+                    format!(r#""gradient": "{} {}deg""#, colors.join(" "), g.angle)
+                }
             };
             return format!(r#"{{"option": "{name}", {kind}, "set": true}}"#);
         }
@@ -1598,7 +1730,11 @@ impl Answers {
             return self.check(self.lua, request);
         }
         if request == "reload" {
-            return self.check(true, request);
+            let answer = self.check(true, request);
+            if answer == "ok" {
+                self.options.clone_from(&self.config);
+            }
+            return answer;
         }
         let Some(batch) = request.strip_prefix("[[BATCH]]") else {
             return "unknown request".into();
@@ -1646,8 +1782,28 @@ fn keyword_value(value: &str) -> Value {
         ("false", _) => Value::Bool(false),
         (_, &[n]) => Value::Int(n),
         (_, &[top, right, bottom, left]) => Value::Gap([top, right, bottom, left]),
-        _ => panic!("not a value the game mode sets: {value}"),
+        _ => keyword_gradient(value)
+            .map(Value::Gradient)
+            .unwrap_or_else(|| panic!("not a value tonish sets: {value}")),
     }
+}
+
+/// A keyword's gradient, as [`Value::keyword`] writes it.
+#[cfg(test)]
+fn keyword_gradient(value: &str) -> Option<Gradient> {
+    let mut words: Vec<&str> = value.split(' ').collect();
+    let angle = words.pop()?.strip_suffix("deg")?.parse().ok()?;
+    let mut colors = [Rgba::from_rgb(0, 0, 0, 0.0); Gradient::MOST];
+    for (color, word) in colors.iter_mut().zip(&words) {
+        let hex = word.strip_prefix("rgba(")?.strip_suffix(')')?;
+        let [r, g, b, a] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+        *color = Rgba { r, g, b, a };
+    }
+    Some(Gradient {
+        colors,
+        count: words.len(),
+        angle,
+    })
 }
 
 #[cfg(test)]
@@ -1928,7 +2084,21 @@ mod tests {
         assert_eq!(read(r#""css": "1 2 3""#), Some(Value::Gap([1, 2, 3, 2])));
         assert_eq!(read(r#""custom": "5""#), Some(Value::Gap([5; 4])));
         assert_eq!(read(r#""float": 0.5"#), None);
-        assert_eq!(read(r#""gradient": "0xffffffff 45deg""#), None);
+        // A border's colour: a Lua config's behind `0x`, a classic one's
+        // bare, each with its opacity first.
+        let white = Gradient::plain(Rgba::from_hex(0xffffff, 1.0));
+        let slanted = Value::Gradient(Gradient { angle: 45, ..white });
+        assert_eq!(read(r#""gradient": "0xffffffff 45deg""#), Some(slanted));
+        let rose = Value::Gradient(Gradient::plain(ROSE));
+        assert_eq!(read(r#""gradient": "80d7827e 0deg""#), Some(rose));
+        let Some(Value::Gradient(two)) = read(r#""gradient": "80d7827e ffffffff 90deg""#) else {
+            panic!("two colours are a gradient");
+        };
+        assert_eq!((two.count, two.colors[0], two.angle), (2, ROSE, 90));
+        assert_eq!(read(r#""gradient": "80d7827e""#), None, "without an angle");
+        let eleven = format!(r#""gradient": "{}0deg""#, "ffffffff ".repeat(11));
+        assert_eq!(read(&eleven), None, "more than Hyprland draws");
+        assert!(rose.same(rose) && !rose.same(slanted) && !rose.same(Value::Int(0)));
         assert_eq!(value_of("no such option"), None);
         // A classic config's bool reads as an int, an older gap as one.
         assert!(Value::Int(0).same(Value::Bool(false)));
@@ -1943,6 +2113,38 @@ mod tests {
             "j/getoption general:no_such",
         ];
         assert_eq!(hyprland.asked(), asked);
+    }
+
+    /// Half there, so that its opacity shows where it is written.
+    const ROSE: Rgba = Rgba {
+        r: 0xd7,
+        g: 0x82,
+        b: 0x7e,
+        a: 0x80,
+    };
+
+    /// With a size, in the one request: a Lua config takes a table of its
+    /// colours and its angle, inside `col`'s, and a classic one its
+    /// colours and its angle in a row, which reads back as it was set.
+    #[test]
+    fn a_colour_is_written_in_both_config_forms() {
+        let rose = Value::Gradient(Gradient::plain(ROSE));
+        let name = "general:col.active_border";
+        let looks = [("general:border_size", Value::Int(2)), (name, rose)];
+        let eval = "eval hl.config({ general = { border_size = 2, col = { active_border = \
+            { colors = { \"rgba(d7827e80)\" }, angle = 0 } } } })";
+        let batch = "[[BATCH]]keyword general:border_size 2;\
+            keyword general:col.active_border rgba(d7827e80) 0deg";
+        let lua = Answering::new(true, &[]);
+        assert_eq!(configure(&looks), []);
+        assert_eq!(lua.asked(), [eval]);
+        drop(lua);
+        FORM.store(0, Ordering::Relaxed);
+        let classic = Answering::new(false, &[]);
+        assert_eq!(configure(&looks), []);
+        assert_eq!(classic.asked(), [eval, batch]);
+        assert_eq!(classic.option(name), Some(rose));
+        assert_eq!(options(&[name]), Ok(vec![Some(rose)]));
     }
 
     const LOOKS: [(&str, Value); 3] = [
@@ -2210,6 +2412,20 @@ mod tests {
             &[window((12.0, 40.0), (1896.0, 1028.0))]
         ));
         assert!(!maximised_on("", 28.0, &[]));
+    }
+
+    /// Laid out under the hidden bar, which keeps no room, below the bar out
+    /// over it, which keeps its room, and still below the bar as it sets out
+    /// to hide and gives the room back, before Hyprland has moved it: judged
+    /// against the room with the bar shown, it fills the monitor every time,
+    /// and the bar's room changing under it starts no loop.
+    #[test]
+    fn a_window_that_makes_room_for_the_bar_still_counts_as_maximised() {
+        let under = [window((12.0, 12.0), (1896.0, 1056.0))];
+        let below = [window((12.0, 40.0), (1896.0, 1028.0))];
+        assert!(maximised_on("", 0.0, &under), "under the hidden bar");
+        assert!(maximised_on("", 28.0, &below), "below the bar out");
+        assert!(maximised_on("", 0.0, &below), "as the room goes");
     }
 
     /// The scrolling layout keeps the inner gap at a column's sides even at

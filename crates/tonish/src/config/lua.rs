@@ -131,6 +131,20 @@ pub(super) const TURN: [(&str, &str); 4] = [
 /// The global `Hide`, as [`ORIENTATION`] is `Orientation`, for [`Hide`].
 pub(super) const HIDE: [(&str, &str); 2] = [("Never", "never"), ("Maximised", "maximised")];
 
+/// The global `Opens`, as [`ORIENTATION`] is `Orientation`, for [`Opens`].
+pub(super) const OPENS: [(&str, &str); 6] = [
+    ("Auto", "auto"),
+    ("Widget", "widget"),
+    ("Top", "top"),
+    ("Right", "right"),
+    ("Bottom", "bottom"),
+    ("Left", "left"),
+];
+
+/// The global `Along`, as [`ORIENTATION`] is `Orientation`, for [`Along`].
+pub(super) const ALONG: [(&str, &str); 3] =
+    [("Start", "start"), ("Middle", "middle"), ("End", "end")];
+
 /// The global `Quality`, as [`ORIENTATION`] is `Orientation`, for
 /// [`Quality`].
 pub(super) const QUALITY: [(&str, &str); 6] = [
@@ -192,6 +206,16 @@ pub(super) const PRESET: [(&str, &str); 3] = [
 /// [`Animations`].
 pub(super) const ANIMATIONS: [(&str, &str); 3] =
     [("AsSet", "as-set"), ("Faster", "faster"), ("Off", "off")];
+
+/// The global `Edge`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NotificationsEdge`].
+pub(super) const EDGE: [(&str, &str); 5] = [
+    ("Bar", "bar"),
+    ("Top", "top"),
+    ("Right", "right"),
+    ("Bottom", "bottom"),
+    ("Left", "left"),
+];
 
 /// The global `From`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NotificationsFrom`].
@@ -423,6 +447,8 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     lua.globals().set("profile", profile)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
     constants(&lua, "Hide", &HIDE)?;
+    constants(&lua, "Opens", &OPENS)?;
+    constants(&lua, "Along", &ALONG)?;
     constants(&lua, "Look", &LOOK)?;
     // `Shell` among them for a widget's look, which takes the shell's set,
     // style or form for it, and which `icons.set`, `icons.style` and
@@ -461,6 +487,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "NzxtMode", &NZXT_MODE)?;
     constants(&lua, "Preset", &PRESET)?;
     constants(&lua, "Animations", &ANIMATIONS)?;
+    constants(&lua, "Edge", &EDGE)?;
     constants(&lua, "From", &FROM)?;
     constants(&lua, "Rule", &RULE)?;
     constants(&lua, "TimeLeft", &TIME_LEFT)?;

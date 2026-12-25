@@ -97,6 +97,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// The updates on the bar: print how many wait, or open, close or toggle their panel
+    Updates {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// The power mode on the bar: print the active mode, open, close or toggle its panel, or switch to the next mode or to one by name, and print it
     Powermode {
         #[arg(value_enum, default_value_t)]
@@ -613,6 +618,7 @@ impl Message {
             Message::Brightness { action } => format!("brightness {}", action.name()),
             Message::Battery { action } => format!("battery {}", action.name()),
             Message::Bluetooth { action } => format!("bluetooth {}", action.name()),
+            Message::Updates { action } => format!("updates {}", action.name()),
             Message::Powermode { action } => format!("powermode {}", action.name()),
             Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
@@ -786,6 +792,7 @@ mod tests {
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
             messages.push(Message::Bluetooth { action });
+            messages.push(Message::Updates { action });
             messages.push(Message::Launcher { action });
         }
         for &action in NzxtAction::value_variants() {
@@ -851,6 +858,24 @@ mod tests {
             Message::parse("notifications dnd-on"),
             notifications(NotificationAction::DndOn)
         );
+    }
+
+    /// Alone, it prints how many wait, as a widget's message shows what the
+    /// widget shows.
+    #[test]
+    fn updates_reads_and_writes_as_a_message() {
+        let updates = |action| Some(Message::Updates { action });
+        assert_eq!(Message::parse("updates"), updates(Action::Show));
+        for (word, action) in [
+            ("open", Action::Open),
+            ("close", Action::Close),
+            ("toggle", Action::Toggle),
+        ] {
+            let line = format!("updates {word}");
+            assert_eq!(Message::parse(&line), updates(action));
+            assert_eq!(Message::Updates { action }.line(), line);
+        }
+        assert_eq!(Message::parse("updates check"), None);
     }
 
     /// A key bound to `tonish msg nzxt balanced` keeps switching the power

@@ -232,8 +232,9 @@ impl Edge {
     }
 
     /// Cut to the monitor, for the bounds of a [`Liquid`](renderer::Liquid),
-    /// past which the CPU computes nothing.
-    pub(super) fn clip(&self, [p0, p1]: [Point; 2]) -> [Point; 2] {
+    /// past which the CPU computes nothing, and for the box of a surface,
+    /// which can't lie past it.
+    pub(crate) fn clip(&self, [p0, p1]: [Point; 2]) -> [Point; 2] {
         [
             Point::new(p0.x.max(0.0), p0.y.max(0.0)),
             Point::new(p1.x.min(self.screen.0), p1.y.min(self.screen.1)),

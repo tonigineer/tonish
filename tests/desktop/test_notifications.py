@@ -277,6 +277,32 @@ def test_notifications_come_out_from_the_bar_s_end(desktops):
     d.assert_color(PAST_THE_BAR, SURFACE, present=False)
 
 
+# A bar down the left, and the notifications from the end of the top edge:
+# the column, 380 wide, lies in the monitor's top right corner, from 1540
+# to 1920 and from 0 down, against both edges. In its padding 4 from the
+# monitor's right edge, and where it hangs under a bar along the top.
+TOP_RIGHT = (
+    "return { bar = { orientation = Orientation.Vertical }, "
+    "notifications = { edge = Edge.Top, from = From.End } }"
+)
+IN_THE_CORNER = (1916, 40)
+LEFT_OF_IT = (1500, 40)
+
+
+def test_notifications_come_out_at_the_top_right_with_the_bar_down_the_left(desktops):
+    """From the monitor's own edge, in its corner, off the bar."""
+    d = serving(desktops, TOP_RIGHT)
+    # Until the bar along the top, which the settings replace, is gone from
+    # the corner: `configure` returns once tonish has read them, which is
+    # before it has drawn them.
+    d.wait_for_color(IN_THE_CORNER, SURFACE, present=False)
+    notify(d, "Hello", timeout=0)
+    d.wait_for_color(IN_THE_CORNER, SURFACE)
+    d.wait_until_still()
+    d.assert_color(LEFT_OF_IT, SURFACE, present=False)
+    d.assert_color(IN_COLUMN, SURFACE, present=False)
+
+
 # In the test notification's column, in the room before its picture, which
 # covers IN_COLUMN.
 BEFORE_PICTURE = (776, 100)

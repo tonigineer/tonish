@@ -246,6 +246,14 @@ const HANDING_BACK: Duration = Duration::from_millis(250);
 /// moves.
 const DEMO_FPS: f32 = 60.0;
 
+/// A monitor's own scale, exactly, from its mode: `Output::scale` rounds a
+/// fractional one up.
+pub fn own_scale(o: &Output) -> f32 {
+    (o.mode)
+        .filter(|_| o.size.0 > 0.0)
+        .map_or(o.scale as f32, |((w, _), _)| w as f32 / o.size.0)
+}
+
 /// What the settings made of a monitor, kept to tell a save that changes
 /// something from one that does not.
 pub struct Monitor {
@@ -274,13 +282,8 @@ impl Monitor {
         self.screen.panel(self.size(), surface)
     }
 
-    /// The monitor's own scale, exactly, from its mode: `Output::scale`
-    /// rounds a fractional one up.
     pub fn own_scale(&self) -> f32 {
-        let o = &self.output;
-        (o.mode)
-            .filter(|_| o.size.0 > 0.0)
-            .map_or(o.scale as f32, |((w, _), _)| w as f32 / o.size.0)
+        own_scale(&self.output)
     }
 
     /// Where `panel`'s surface lands, as the compositor places it.
@@ -680,16 +683,33 @@ impl Shell {
         // theirs change.
         apps::ask(&scheme, light, &family, &setting.apps);
         let to = scheme.side(light).theme.clone();
-        if to == self.theme_to {
+        if to != self.theme_to {
+            info!(scheme = %setting.scheme, light, "colour scheme");
+            self.theme_from = fade.then(|| (self.theme.clone(), Instant::now()));
+            if !fade {
+                self.theme = to.clone();
+            }
+            self.theme_to = to;
+            self.redraw = Redraw::Everything;
+        }
+        self.follow_windows();
+    }
+
+    /// Hyprland's window looks follow the first monitor's settings and its
+    /// frame, as the scheme does, in the scheme's colours as they are once
+    /// it has crossed over: asked after every change of any of them, which
+    /// all come through [`Shell::retheme`].
+    fn follow_windows(&self) {
+        let Some(first) = self.monitors.keys().min_by_key(|id| id.0) else {
             return;
-        }
-        info!(scheme = %setting.scheme, light, "colour scheme");
-        self.theme_from = fade.then(|| (self.theme.clone(), Instant::now()));
-        if !fade {
-            self.theme = to.clone();
-        }
-        self.theme_to = to;
-        self.redraw = Redraw::Everything;
+        };
+        let m = &self.monitors[first];
+        let frame = m.screen.frame.as_ref();
+        crate::windows::configure(crate::windows::values(
+            &m.config.hyprland,
+            frame,
+            &self.theme_to,
+        ));
     }
 
     /// Steps the crossing over from one scheme to another. The surfaces in

@@ -26,8 +26,8 @@ pub(crate) use card::{
     RECOIL, shake, squash,
 };
 // For the notifications' column, which becomes the bar's island as a card
-// does, on the same motion.
-pub(crate) use card::REACHING;
+// does, on the same motion, and fills at the same point of its growth.
+pub(crate) use card::{ISLAND_SHOWS, REACHING};
 pub use draw::{Layers, Look, add, draw};
 pub(crate) use draw::{Span, flare, wave};
 pub(crate) use draw::{bar_shapes, drawn_box};

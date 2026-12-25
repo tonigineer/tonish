@@ -77,6 +77,19 @@ pub(super) fn centred(spec: SurfaceSpec, screen: (f32, f32)) -> SurfaceSpec {
     }
 }
 
+/// `spec`, in the app's pixels, as the engine asks for it at `zoom`, in
+/// logical pixels and marked [so](SurfaceSpec::logical): for an app that
+/// then moves its edges by logical pixels, such as with a band that ends on
+/// one of its choosing. Zoomed as a band is otherwise, each by itself, the
+/// band's outer end would land up to a logical pixel from where the app
+/// meant it.
+pub fn logical(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
+    SurfaceSpec {
+        logical: true,
+        ..surface(spec, zoom)
+    }
+}
+
 fn edge(at: i32, zoom: f32) -> i32 {
     (at as f32 * zoom).round() as i32
 }
@@ -102,7 +115,7 @@ fn along(size: u32, near: Option<i32>, zoom: f32) -> u32 {
 }
 
 pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
-    if zoom == 1.0 {
+    if zoom == 1.0 || spec.logical {
         return spec;
     }
     let a = spec.anchor;
@@ -234,6 +247,7 @@ mod tests {
             input: true,
             through: None,
             gpu: true,
+            logical: false,
         }
     }
 
@@ -241,6 +255,31 @@ mod tests {
     fn at_one_nothing_changes() {
         let bar = spec(Anchor::TOP, (600, 44), (3, 0, 0, 0));
         assert_eq!(surface(bar.clone(), 1.0), bar);
+    }
+
+    /// Zoomed once, as it is made, and never again: by the engine as it
+    /// asks for the surface, or as it tells where the surface lands.
+    #[test]
+    fn a_logical_spec_is_left_as_it_is() {
+        let bar = spec(Anchor::TOP, (601, 45), (3, 0, 0, 0));
+        let asked = logical(bar.clone(), 1.25);
+        let zoomed = surface(bar.clone(), 1.25);
+        assert_eq!((zoomed.size, zoomed.margin), ((751, 56), (4, 0, 0, 0)));
+        assert_eq!(
+            asked,
+            SurfaceSpec {
+                logical: true,
+                ..zoomed
+            }
+        );
+        // An edge of the app's choosing, a logical pixel on.
+        let grown = SurfaceSpec {
+            shade: (0, 1, 0, 0),
+            ..asked
+        };
+        assert_eq!(surface(grown.clone(), 1.25), grown);
+        let screen = (1920.0, 1080.0);
+        assert_eq!(lands(&grown, screen, 1.25), lands(&bar, screen, 1.25));
     }
 
     #[test]

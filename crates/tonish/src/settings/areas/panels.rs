@@ -3,7 +3,18 @@
 //! panel to its edge.
 
 use super::*;
+use crate::config::{Along, Opens};
 use crate::icons::symbols::Symbol;
+
+const OPENS: &[(&str, &str)] = &[
+    ("Auto", "auto"),
+    ("Widget", "widget"),
+    ("Top", "top"),
+    ("Right", "right"),
+    ("Bottom", "bottom"),
+    ("Left", "left"),
+];
+const ALONG: &[(&str, &str)] = &[("Start", "start"), ("Middle", "middle"), ("End", "end")];
 
 const PANEL_SHAPES: &[(&str, &str)] = &[
     ("Drop", "drop"),
@@ -54,6 +65,60 @@ pub(in crate::settings) const AREA: Area = Area {
                         label: "Closes After",
                         control: slider(0.0, 5.0, 0.1, "s"),
                         get: |c| Value::Number(c.panel.close_after),
+                    },
+                    Row {
+                        path: "panel.opens",
+                        about: "Auto: at the widget, or for a bar down a side, in the top corner away from it.",
+                        when: None,
+                        set: |c, v| {
+                            c.panel.opens = match v.text() {
+                                "widget" => Opens::Widget,
+                                "top" => Opens::Top,
+                                "right" => Opens::Right,
+                                "bottom" => Opens::Bottom,
+                                "left" => Opens::Left,
+                                _ => Opens::Auto,
+                            }
+                        },
+                        label: "Opens At",
+                        control: Control::Choice(OPENS),
+                        get: |c| {
+                            Value::Text(
+                                match c.panel.opens {
+                                    Opens::Auto => "auto",
+                                    Opens::Widget => "widget",
+                                    Opens::Top => "top",
+                                    Opens::Right => "right",
+                                    Opens::Bottom => "bottom",
+                                    Opens::Left => "left",
+                                }
+                                .into(),
+                            )
+                        },
+                    },
+                    Row {
+                        path: "panel.along",
+                        about: "",
+                        when: Some(|c| !matches!(c.panel.opens, Opens::Auto | Opens::Widget)),
+                        set: |c, v| {
+                            c.panel.along = match v.text() {
+                                "start" => Along::Start,
+                                "middle" => Along::Middle,
+                                _ => Along::End,
+                            }
+                        },
+                        label: "Along",
+                        control: Control::Choice(ALONG),
+                        get: |c| {
+                            Value::Text(
+                                match c.panel.along {
+                                    Along::Start => "start",
+                                    Along::Middle => "middle",
+                                    Along::End => "end",
+                                }
+                                .into(),
+                            )
+                        },
                     },
                 ],
             }],

@@ -204,8 +204,9 @@ pub(crate) fn bar_edges(config: &Config) -> Edges {
 /// The layout stays in code until the settings describe it; they only shape
 /// the one panel. Each orientation goes to an edge it lies along, so that
 /// the panel reserves its room and windows stay clear of it.
-/// A monitor `screen` large, in logical pixels.
-pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Panel> {
+/// A monitor `screen` large, in logical pixels, at `scale` physical pixels
+/// to one, exactly.
+pub fn layout(config: &Config, screen: (f32, f32), scale: f32, fonts: &mut Fonts) -> Vec<Panel> {
     let bar = config.bar;
     // Measured in the settings' font, as they will be drawn.
     fonts.choose(&config.font);
@@ -216,7 +217,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
     // The room along its edge is inside the frame where a gap keeps it off
     // the frame.
     let along = bar.orientation.along(screen);
-    let frame = Frame::new(config);
+    let frame = Frame::new(config, scale);
     let inset = frame
         .filter(|_| bar.gap > 0.0)
         .map_or(0.0, |f| f.inner_edge());
@@ -801,7 +802,17 @@ impl Panel {
         }
     }
 
+    /// On a frame's [grid](Frame::grid), the bar's is grown out onto it.
     pub fn surface(&self, screen: (f32, f32)) -> SurfaceSpec {
+        let spec = self.boxed(screen);
+        match self.frame {
+            Some(f) if f.gridded() && self.along_edge() => f.on_grid(spec, screen),
+            _ => spec,
+        }
+    }
+
+    /// Its surface as its box and its shadow alone, in tonish's pixels.
+    pub fn boxed(&self, screen: (f32, f32)) -> SurfaceSpec {
         let (t, b, l, r) = (
             engine::Anchor::TOP,
             engine::Anchor::BOTTOM,
@@ -865,6 +876,7 @@ impl Panel {
             // Inside a frame, its body is part of the frame's shape, which
             // the CPU draws.
             gpu: self.frame.is_none(),
+            logical: false,
         }
     }
 

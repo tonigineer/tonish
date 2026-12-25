@@ -38,9 +38,9 @@ pub enum Piece<'a> {
 
 impl Screen {
     /// What the settings make of a monitor `screen` large, in logical
-    /// pixels.
-    pub fn new(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Self {
-        let panels = panel::layout(config, screen, fonts);
+    /// pixels, at `scale` physical pixels to one, exactly.
+    pub fn new(config: &Config, screen: (f32, f32), scale: f32, fonts: &mut Fonts) -> Self {
+        let panels = panel::layout(config, screen, scale, fonts);
         let held: Vec<_> = (panels.iter().flat_map(|p| &p.components))
             .filter_map(Component::widget)
             .map(|w| w.name())
@@ -57,7 +57,7 @@ impl Screen {
             .collect();
         launcher::configure(&config.launcher, fit);
         Screen {
-            frame: Frame::new(config),
+            frame: Frame::new(config, scale),
             panels,
             unheld,
             corners: config.corners,
@@ -185,9 +185,13 @@ impl Piece<'_> {
             // room another surface keeps moves it.
             // Its edges rounded, rather than its corner and size cut short:
             // at a scale, the monitor's far edges are a fraction, and the
-            // tiles along them would stop a pixel short of it.
+            // tiles along them would stop a pixel short of it. On the
+            // frame's grid, in logical pixels, which its edges are whole
+            // ones of.
             Piece::Tile(tile) => {
-                let [p0, p1] = tile.rect.map(|p| Point::new(p.x.round(), p.y.round()));
+                let zoom = tile.logical.unwrap_or(1.0);
+                let [p0, p1] =
+                    (tile.rect).map(|p| Point::new((p.x * zoom).round(), (p.y * zoom).round()));
                 SurfaceSpec {
                     name: "frame",
                     layer: Layer::Top,
@@ -199,6 +203,7 @@ impl Piece<'_> {
                     input: false,
                     through: None,
                     gpu: false,
+                    logical: tile.logical.is_some(),
                 }
             }
             // One pixel: the room it keeps doesn't depend on its size.
@@ -213,6 +218,7 @@ impl Piece<'_> {
                 input: false,
                 through: None,
                 gpu: false,
+                logical: false,
             },
             // On the top layer, which goes under a fullscreen window by
             // itself, made after the frame and the panels so that they lie
@@ -237,6 +243,7 @@ impl Piece<'_> {
                     input: false,
                     through: None,
                     gpu: false,
+                    logical: false,
                 }
             }
         }

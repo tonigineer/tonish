@@ -527,6 +527,50 @@ fn the_notification_preview_hangs_where_from_says() {
     assert!(lefts[1] < lefts[2], "the bell is right of the middle");
 }
 
+/// Off the bar, the stretch is of the side `edge` names, with no bar and
+/// no bell on it: the notification's text lies nearer that side of the
+/// picture than the one across, and across the middle of the other way.
+#[test]
+fn the_preview_draws_the_column_on_its_edge() {
+    for edge in ["top", "right", "bottom", "left"] {
+        let mut config = Config::default();
+        (row("notifications.edge").set)(&mut config, &Value::Text(edge.into()));
+        let (mut s, _) = preview_shown(FLOATING, NOTIFICATION, &config);
+        let (scene, icons, _) = rested(&mut s, FLOATING, &config, Instant::now());
+        let p = s.placed(FLOATING, NOTIFICATION).unwrap();
+        let r @ [a, b] = area_of(&s, &p);
+        let bells = (icons_in(&s, &p, &icons).into_iter())
+            .filter(|(symbol, _)| *symbol == Symbol::Bell)
+            .count();
+        assert_eq!(bells, 0, "{edge}: no bar");
+        let texts: Vec<_> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some() && inside(s.bounds(), r))
+            .map(|s| s.bounds())
+            .collect();
+        assert!(texts.len() >= 3, "{edge}: {texts:?}");
+        let lo = |f: fn(&Point) -> f32| {
+            texts
+                .iter()
+                .map(|[p, _]| f(p))
+                .fold(f32::INFINITY, f32::min)
+        };
+        let hi = |f: fn(&Point) -> f32| texts.iter().map(|[_, q]| f(q)).fold(0.0, f32::max);
+        // The room on each side of the text: left, right, above, below.
+        let (left, right) = (lo(|p| p.x) - a.x, b.x - hi(|p| p.x));
+        let (above, below) = (lo(|p| p.y) - a.y, b.y - hi(|p| p.y));
+        let (near, far, beside) = match edge {
+            "top" => (above, below, (left, right)),
+            "bottom" => (below, above, (left, right)),
+            "left" => (left, right, (above, below)),
+            _ => (right, left, (above, below)),
+        };
+        assert!(near < far, "{edge}: {near} {far}");
+        if matches!(edge, "top" | "bottom") {
+            assert!(beside.0 > 40.0 && beside.1 > 40.0, "{edge}: {beside:?}");
+        }
+    }
+}
+
 /// As it first shows, then not at a change of nothing it draws from, but
 /// at a change of the notification's look or of where it comes out, and
 /// at a press on it; out and still in between, frame after frame.
@@ -550,10 +594,11 @@ fn the_preview_plays_at_a_change_then_rests() {
     (row("clock.format").set)(&mut config, &Value::Text("%H".into()));
     drawn_at(&mut s, FLOATING, &config, now);
     assert!(!s.animating(), "clock.format");
-    let changes: [(&str, Value); 3] = [
+    let changes: [(&str, Value); 4] = [
         ("notifications.width", Value::Number(300.0)),
         ("notifications.lines", Value::Number(4.0)),
         ("notifications.from", Value::Text("start".into())),
+        ("notifications.edge", Value::Text("bottom".into())),
     ];
     for (path, value) in changes {
         (row(path).set)(&mut config, &value);

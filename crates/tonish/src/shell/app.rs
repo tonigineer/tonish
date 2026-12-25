@@ -970,6 +970,9 @@ impl App for Shell {
             Some(Message::Bluetooth { action }) => {
                 reply(self.widget_message(crate::widgets::bluetooth::NAME, action))
             }
+            Some(Message::Updates { action }) => {
+                reply(self.widget_message(crate::widgets::updates::NAME, action))
+            }
             Some(Message::Powermode { action }) => reply(self.powermode_message(action)),
             Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),

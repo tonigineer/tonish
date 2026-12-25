@@ -307,13 +307,29 @@ local settings: Settings = {
         -- line turns into the panel's where they meet.
         inverse_radius = 14,
 
-        -- How long a panel hanging from the bar stays once the pointer has
-        -- gone from it and from the bar without a click, in seconds, from
-        -- 0 to 10; then it closes. 0 keeps it open until a click elsewhere.
-        -- A panel pulled off the bar, or opened from a key, stays either
-        -- way, and the power menu closes after its own `power.idle`
-        -- instead.
+        -- How long a panel stays where it opened once the pointer has gone
+        -- from it without a click, and from the bar where it hangs from the
+        -- bar, in seconds, from 0 to 10; then it closes. 0 keeps it open
+        -- until a click elsewhere. A panel pulled off its edge, or opened
+        -- from a key, stays either way, and the power menu closes after its
+        -- own `power.idle` instead.
         close_after = 1,
+
+        -- Where a widget's panel opens: Opens.Widget, at its widget on the
+        -- bar; or Opens.Top, Opens.Right, Opens.Bottom or Opens.Left, docked
+        -- to the frame's inside edge on that side, or the monitor's own
+        -- without a frame, as a panel pulled there. Opens.Auto is
+        -- Opens.Widget for a bar along the top or the bottom, and for a bar
+        -- down a side the top edge, at its end away from the bar. On the
+        -- side the bar lies along, and where a panel is too long for the
+        -- edge, it opens at its widget. The launcher, the power menu and a
+        -- menu from a tray icon on the bar open where they always do.
+        opens = Opens.Auto,
+
+        -- Where along that edge it opens: Along.Start, Along.Middle or
+        -- Along.End. At the start or the end it sits in the corner, against
+        -- the edge across too. Opens.Auto leaves it aside.
+        along = Along.End,
     },
 
     -- How panels move as they open, close and are pulled off the bar. The
@@ -446,6 +462,42 @@ local settings: Settings = {
         -- puts them under the window, and Hyprland can then pass it
         -- straight to the monitor.
         over_fullscreen = false,
+    },
+
+    -- Hyprland's window looks, which tonish sets while apply is on, so that
+    -- each profile has its own: they change at once with the settings, and
+    -- are set again after Hyprland reads its own. With apply off, Hyprland's
+    -- config decides them, and takes them back from tonish. The game mode
+    -- still turns off the ones its hyprland table names while it is on.
+    -- Outside Hyprland it changes nothing. The sizes are in Hyprland's own
+    -- pixels, which scale above leaves as they are.
+    hyprland = {
+        apply = false,
+
+        -- How wide the windows' borders are, in pixels, from 0 to 10.
+        border_size = 2,
+
+        -- How round the windows' corners are, in pixels, from 0 to 40.
+        rounding = 10,
+
+        -- The gap between the windows, in pixels, from 0 to 40.
+        gaps_in = 4,
+
+        -- The gap between the windows and the monitor's edges, or the bar
+        -- and the frame along them, in pixels, from 0 to 60.
+        gaps_out = 10,
+
+        -- The border of the window in focus and of every other: "scheme"
+        -- for the colour scheme's accent and its surface, another of the
+        -- scheme's colours by its word, as border_color takes them, or one
+        -- of its own, as #rrggbb, or #rrggbbaa with its opacity.
+        active_border = "accent",
+        inactive_border = "surface",
+
+        -- With a frame, the windows' corners run parallel to the frame's
+        -- inside corners, whatever rounding says: as round as those, less
+        -- gaps_out and border_size.
+        follow_frame = true,
     },
 
     -- The clock at the end of the bar. A left click on it opens its panel,
@@ -1008,9 +1060,16 @@ local settings: Settings = {
         -- Off, tonish leaves them to other programs.
         serve = true,
 
-        -- Where along the bar they come out: From.Bell, under the bell, or
-        -- from the bar's middle where no bar holds it; From.Middle;
-        -- From.Start; or From.End.
+        -- The edge of the monitor they come out of: Edge.Bar, the bar's; or
+        -- Edge.Top, Edge.Right, Edge.Bottom or Edge.Left, the frame's inside
+        -- edge on that side, or the monitor's own without a frame. On the
+        -- side the bar lies along, they come out of the bar.
+        edge = Edge.Bar,
+
+        -- Where along that edge they come out: From.Bell, under the bell, or
+        -- from the middle where the edge holds no bell; From.Middle;
+        -- From.Start; or From.End. At the start or the end of the top or the
+        -- bottom edge, they sit in the monitor's corner.
         from = From.Bell,
 
         -- How long a notification shows, from 1 to 30 seconds, where its

@@ -132,6 +132,12 @@ numbers! {
     fn inverse_radius = not_negative("inverse_radius");
     fn corner_radius = not_negative("radius");
     fn frame_width = not_negative("width");
+    /// Hyprland's window looks, within what its own settings are of use
+    /// at.
+    fn window_border = within("border_size", 0.0, 10.0);
+    fn window_rounding = within("rounding", 0.0, 40.0);
+    fn gaps_in = within("gaps_in", 0.0, 40.0);
+    fn gaps_out = within("gaps_out", 0.0, 60.0);
     fn font_size = at_least("size", 1.0);
     fn max_fps = not_negative("max_fps");
     /// 0 would never move, and leave a panel that never opens or closes.

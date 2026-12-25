@@ -538,7 +538,7 @@ impl Settings {
         }
         let [a, b] = strip_rect(p);
         let grown = rect(a.x, a.y - 3.0, b.x, b.y + 3.0);
-        contains(grown, (at.x, at.y)).then(|| Hit::Hue(mode, (at.x - a.x) / (b.x - a.x) * 360.0))
+        contains(grown, (at.x, at.y)).then_some(Hit::Hue(mode, (at.x - a.x) / (b.x - a.x) * 360.0))
     }
 
     pub(super) fn press_block(&mut self, hit: Hit, config: &Config, size: (f32, f32)) -> Response {

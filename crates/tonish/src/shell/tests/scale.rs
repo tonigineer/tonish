@@ -109,7 +109,8 @@ fn a_card_meets_the_bar_where_its_edge_shows_at_a_fractional_scale() {
     for (side, text) in [
         (
             "left",
-            "bar = { orientation = Orientation.Vertical, thickness = 45 }",
+            "bar = { orientation = Orientation.Vertical, thickness = 45 },
+            panel = { opens = Opens.Widget }",
         ),
         ("top", "bar = { thickness = 45 }"),
     ] {

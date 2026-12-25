@@ -361,6 +361,22 @@ def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypa
     desktop.assert_not_logged("popup dismissed", seconds=0.3)
 
 
+def test_on_a_bar_down_a_side_a_panel_opens_in_the_top_corner_away_from_it(desktop):
+    # The clock alone in the middle of a bar down the left, 44 thick: as
+    # `panel.opens` ships, its panel opens docked to the monitor's top edge
+    # at its right end, from 1480 to 1920 and down to 295, rather than beside
+    # the clock.
+    opened(
+        desktop,
+        "return { bar = { orientation = Orientation.Vertical },"
+        ' widgets = { left = {}, center = { "clock" }, right = {} } }',
+        clock=(22, 540),
+        inside=(1480 + EMPTY[0], EMPTY[1]),
+        moved=((960, 22), (22, 300)),
+    )
+    desktop.wait_for_color((44 + EMPTY[0], 540), SURFACE, present=False)
+
+
 def test_a_message_hangs_a_panel_without_its_widget_from_the_bar(desktop):
     """From the middle of the bar of the monitor the pointer is on, as it
     would from the clock in CLOCK. A message comes from a key, so the panel

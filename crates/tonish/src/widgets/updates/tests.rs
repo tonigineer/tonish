@@ -365,6 +365,22 @@ fn the_panel_opens_on_the_band_with_the_count() {
     assert_eq!(t.checked, "checked 10:32");
 }
 
+/// As `tonish msg updates` prints it. None found before the first check
+/// says nothing of whether any wait.
+#[test]
+fn it_shows_how_many_wait_or_that_it_has_yet_to_check() {
+    let w = updater();
+    let shows = || w.show(&jiff::Zoned::now());
+    check::stand_in(Updates::default());
+    assert_eq!(shows(), "not checked yet");
+    checked(Vec::new());
+    assert_eq!(shows(), "up to date");
+    checked(vec![package("mesa", "1:25.2.6-1", "1:25.2.7-1")]);
+    assert_eq!(shows(), "1 update");
+    checked(every_level());
+    assert_eq!(shows(), "5 updates");
+}
+
 #[test]
 fn the_count_leaves_out_the_packages_left_out() {
     checked(every_level());

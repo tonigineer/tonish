@@ -318,17 +318,6 @@ fn a_card_hangs_from_the_bar_in_the_frame() {
     assert_eq!(open(gap), 58);
 }
 
-/// What the popup on DP-1 shows at `points` on it now, drawn by the CPU.
-fn popup_pixels(shell: &mut Shell, points: &[(usize, usize)]) -> Vec<[u8; 4]> {
-    let scene = paint(shell, POPUP);
-    let picture = renderer::snapshot::Picture::paint((1920.0, 1080.0), 1.0, &scene.shapes);
-    let at = |&(x, y): &(usize, usize)| {
-        let i = (y * picture.w as usize + x) * 4;
-        picture.px[i..i + 4].try_into().unwrap()
-    };
-    points.iter().map(at).collect()
-}
-
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 const NOTHING: [u8; 4] = [0; 4];
 
@@ -481,4 +470,270 @@ fn a_bar_joined_into_the_frame_keeps_its_thickness() {
     let mut shell = panel_opening_on(text);
     play(&mut shell, 1.0);
     assert_eq!(shell.popup.as_ref().unwrap().rect()[0].y, 48.0);
+}
+
+/// DP-1, 1920 × 1080 logical pixels, at `own` physical pixels to each.
+fn monitor_at(own: f32) -> Output {
+    Output {
+        mode: Some((((1920.0 * own) as _, (1080.0 * own) as _), 60_000)),
+        scale: own.ceil() as i32,
+        ..output(1, "DP-1")
+    }
+}
+
+/// Frames and bars with edges between the whole physical pixels of a
+/// monitor at 1.25, which every fourth logical pixel is: a bar that is the
+/// frame's top, one a gap inside it, shorter ones hanging from it and a
+/// gap off it, and one down its side.
+const OFF_THE_GRID: [&str; 5] = [
+    "frame = { width = 50, inverse_radius = 25 }",
+    "bar = { gap = 6, thickness = 45 }, frame = { width = 10, inverse_radius = 17 }",
+    "bar = { length = 1001, thickness = 33, inverse_radius = 14 }, frame = { width = 9 }",
+    "bar = { length = 1000, gap = 5 }, frame = { width = 7, inverse_radius = 30 }",
+    "bar = { orientation = Orientation.Vertical }, frame = { width = 10, inverse_radius = 13 }",
+];
+
+/// A surface of the frame's or the bar's, with where it lies on its
+/// monitor, its band included, in logical pixels: left, top, right and
+/// bottom.
+type Lying = (SurfaceId, SurfaceSpec, [i32; 4]);
+
+/// The frame's and the bar's surfaces on DP-1 at `own`, with the settings
+/// `source`.
+fn lying_at(source: &str, own: f32) -> (Shell, Vec<Lying>) {
+    let mut shell = Shell::new(source.into());
+    let specs = shell.surfaces(&monitor_at(own));
+    let m = &shell.monitors[&DP1];
+    let lying = (specs.into_iter().enumerate())
+        .filter(|(_, s)| s.name == "frame" || s.name == "panel")
+        .map(|(i, s)| {
+            let l = engine::lands(&s, m.output.size, m.config.scale);
+            let (_, right, bottom, _) = s.shade;
+            let (x1, y1) = (l.band.0 + l.size.0, l.band.1 + l.size.1);
+            let (x, y) = l.at;
+            let at = [x, y, x + x1 + right as i32, y + y1 + bottom as i32];
+            (SurfaceId(i), s, at)
+        })
+        .collect();
+    (shell, lying)
+}
+
+/// On a monitor at 1.25: every edge of the frame's and the bar's surfaces
+/// lies on a whole physical pixel, since both surfaces would cover a part
+/// of the one an edge ended inside, and what is under them show through as
+/// a line; no two of them overlap; and together they cover the frame.
+fn meets_without_a_seam(source: &str) {
+    let own = 1.25;
+    let (shell, lying) = lying_at(source, own);
+    let m = &shell.monitors[&DP1];
+    assert_eq!(m.own_scale(), own);
+    for (_, spec, at) in &lying {
+        assert!(spec.logical, "{source}: {} at {at:?}", spec.name);
+        for edge in at {
+            let physical = *edge as f32 * own;
+            let off = (physical - physical.round()).abs();
+            assert!(off < 1e-3, "{source}: {} at {at:?}", spec.name);
+        }
+    }
+    for (i, (_, _, a)) in lying.iter().enumerate() {
+        for (_, _, b) in &lying[i + 1..] {
+            let w = a[2].min(b[2]) - a[0].max(b[0]);
+            let h = a[3].min(b[3]) - a[1].max(b[1]);
+            assert!(w <= 0 || h <= 0, "{source}: {a:?} and {b:?} overlap");
+        }
+    }
+    let (l, zoom) = (m.screen.layout(m.size()).unwrap(), m.config.scale);
+    for y in (0..1080).step_by(3) {
+        for x in (0..1920).step_by(3) {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            if solid(&l, x / zoom, y / zoom) {
+                let inside = |(_, _, r): &Lying| {
+                    (r[0] as f32..r[2] as f32).contains(&x)
+                        && (r[1] as f32..r[3] as f32).contains(&y)
+                };
+                assert!(
+                    lying.iter().any(inside),
+                    "{source}: ({x}, {y}) in no surface"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn at_a_scale_of_1_25_every_shared_edge_lands_on_a_whole_physical_pixel() {
+    for source in OFF_THE_GRID {
+        meets_without_a_seam(&format!("return {{ {source} }}"));
+    }
+}
+
+/// tonish's own whole pixels land on only some of the logical ones, so the
+/// surfaces are asked for in logical pixels.
+#[test]
+fn at_tonish_s_scale_of_1_25_on_a_monitor_at_1_25_every_shared_edge_lands_on_a_whole_physical_pixel()
+ {
+    for source in OFF_THE_GRID {
+        meets_without_a_seam(&format!("return {{ scale = 1.25, {source} }}"));
+    }
+}
+
+/// By less than the grid's step on each side, with its box where it was,
+/// so that the bar itself shows where it did. At a whole scale its surface
+/// is its box.
+#[test]
+fn the_bar_s_surface_grows_onto_the_grid_and_never_shrinks() {
+    let mut grew = 0;
+    for scale in ["", "scale = 1.25, "] {
+        for source in OFF_THE_GRID {
+            let source = format!("return {{ {scale}{source} }}");
+            let (shell, lying) = lying_at(&source, 1.25);
+            let m = &shell.monitors[&DP1];
+            let (id, spec, grown) = (lying.iter()).find(|(_, s, _)| s.name == "panel").unwrap();
+            let panel = m.panel(*id).unwrap();
+            let (screen, zoom) = (m.output.size, m.config.scale);
+            let boxed = engine::lands(&panel.boxed(m.size()), screen, zoom);
+            let landed = engine::lands(spec, screen, zoom);
+            let corner = |l: &engine::Landing| (l.at.0 + l.band.0, l.at.1 + l.band.1);
+            let (x, y) = corner(&boxed);
+            assert_eq!(
+                (corner(&landed), landed.size),
+                ((x, y), boxed.size),
+                "{source}"
+            );
+            let was = [x, y, x + boxed.size.0, y + boxed.size.1];
+            for (side, (grown, was)) in grown.iter().zip(was).enumerate() {
+                let by = if side < 2 { was - grown } else { grown - was };
+                assert!((0..4).contains(&by), "{source}: {grown} from {was}");
+                grew += by;
+            }
+        }
+    }
+    assert!(grew > 0, "none of them off the grid");
+    let source = format!("return {{ {} }}", OFF_THE_GRID[0]);
+    let (shell, lying) = lying_at(&source, 2.0);
+    let m = &shell.monitors[&DP1];
+    let (id, spec, _) = lying.iter().find(|(_, s, _)| s.name == "panel").unwrap();
+    assert_eq!(*spec, m.panel(*id).unwrap().boxed(m.size()));
+}
+
+/// Where every logical pixel is a whole number of physical ones there is
+/// no grid: the surfaces are asked for in tonish's pixels, on whole ones.
+#[test]
+fn at_whole_scales_the_tiles_are_as_before() {
+    for scale in ["", "scale = 1.25, "] {
+        for source in OFF_THE_GRID {
+            let source = format!("return {{ {scale}{source} }}");
+            let specs = |own: f32| -> Vec<SurfaceSpec> {
+                let (_, lying) = lying_at(&source, own);
+                lying.into_iter().map(|(_, spec, _)| spec).collect()
+            };
+            let (once, twice) = (specs(1.0), specs(2.0));
+            assert_eq!(once, twice, "{source}");
+            assert!(once.iter().all(|s| !s.logical), "{source}");
+            let (shell, _) = lying_at(&source, 2.0);
+            let m = &shell.monitors[&DP1];
+            let l = m.screen.layout(m.size()).unwrap();
+            for tile in l.tiles.iter().chain(&l.bar) {
+                assert_eq!(tile.logical, None, "{source}");
+                let [p0, p1] = tile.rect;
+                let whole = [p0.x, p0.y, p1.x, p1.y].iter().all(|v| v.fract() == 0.0);
+                assert!(whole, "{source}: {:?}", tile.rect);
+            }
+        }
+    }
+}
+
+/// Each surface drawn as the engine draws it and placed as the compositor
+/// places it, on the physical pixels of a monitor at 1.25: every pixel
+/// inside the frame's and the bar's shape is covered whole, those along
+/// the edges two surfaces share too, which a tile cut or drawn a part of a
+/// pixel off its surface would leave thin.
+#[test]
+fn at_a_scale_of_1_25_no_pixel_between_the_frame_s_surfaces_shows_through() {
+    let own = 1.25;
+    let (w, h) = (2400usize, 1350usize);
+    for scale in ["", "scale = 1.25, "] {
+        for source in [OFF_THE_GRID[0], OFF_THE_GRID[2]] {
+            let source = format!("return {{ {scale}{source} }}");
+            let (mut shell, lying) = lying_at(&source, own);
+            let zoom = shell.monitors[&DP1].config.scale;
+            let factor = own * zoom;
+            let mut shown = vec![0u8; w * h];
+            let physical = |v: i32| (v as f32 * own).round() as usize;
+            for (id, spec, at) in &lying {
+                let (top, right, bottom, left) = spec.shade;
+                let across = (at[2] - at[0]) as u32 - left - right;
+                let down = (at[3] - at[1]) as u32 - top - bottom;
+                let mut scene = Scene::new();
+                let mut paint = Paint {
+                    scene: &mut scene,
+                    size: (across as f32 / zoom, down as f32 / zoom),
+                    scale: factor,
+                    time: Instant::now(),
+                };
+                shell.draw(DP1, *id, &mut paint);
+                let (x0, y0) = (physical(at[0]), physical(at[1]));
+                let (bw, bh) = (physical(at[2]) - x0, physical(at[3]) - y0);
+                let mut px = vec![0; bw * bh * 4];
+                let origin = (physical(left as i32) as i32, physical(top as i32) as i32);
+                renderer::cpu::draw_at(&mut px, bw, bh, factor, origin, &scene.shapes);
+                for y in 0..bh {
+                    for x in 0..bw {
+                        let over = u32::from(px[(y * bw + x) * 4 + 3]);
+                        let under = &mut shown[(y0 + y) * w + x0 + x];
+                        *under = (over + u32::from(*under) * (255 - over) / 255) as u8;
+                    }
+                }
+            }
+            let m = &shell.monitors[&DP1];
+            let l = m.screen.layout(m.size()).unwrap();
+            for y in 0..h {
+                for x in 0..w {
+                    let at = Point::new((x as f32 + 0.5) / factor, (y as f32 + 0.5) / factor);
+                    // Further in than the shape's own soft edge.
+                    if l.rim.distance(at) < -1.5 / factor {
+                        assert_eq!(shown[y * w + x], 255, "{source}: ({x}, {y})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// On a monitor at 1.25 with tonish's own scale at 1.25, across each of
+/// the frame's inside edges, the bar's along the left for the frame's
+/// there, clear of the corners: every physical pixel is the frame's whole
+/// or none of it. An edge that ended inside a pixel's row would leave it
+/// a part of the frame over the window under it, a thin line of the two
+/// mixed all along the frame.
+#[test]
+fn at_a_scale_of_1_25_the_frame_s_inside_edges_land_on_whole_physical_pixels() {
+    let source = r#"return { scale = 1.25, border = 0,
+        widgets = { left = {}, center = {}, right = {} },
+        bar = { orientation = Orientation.Vertical, thickness = 40 },
+        frame = { width = 10, inverse_radius = 25 } }"#;
+    let mut shell = Shell::new(source.into());
+    let shown = shown_at_1_25(&mut shell, Instant::now());
+    let alpha = |x: usize, y: usize| crate::testing::at(&shown, 1920, (x, y))[3];
+    let sides = [
+        ("top", 8..28, 150..1800, true),
+        ("bottom", 1172..1192, 150..1800, true),
+        ("left", 50..75, 100..1100, false),
+        ("right", 1895..1915, 100..1100, false),
+    ];
+    for (side, across, along, rows) in sides {
+        let mut seen = [false; 2];
+        for a in across {
+            for b in along.clone().step_by(50) {
+                let (x, y) = if rows { (b, a) } else { (a, b) };
+                let alpha = alpha(x, y);
+                assert!(
+                    alpha == 0 || alpha == 255,
+                    "{side}: ({x}, {y}) is covered {alpha} of 255"
+                );
+                seen[usize::from(alpha == 255)] = true;
+            }
+        }
+        assert_eq!(seen, [true; 2], "{side}: the edge lies elsewhere");
+    }
 }
