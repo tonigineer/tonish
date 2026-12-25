@@ -1077,9 +1077,14 @@ fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
+/// How long [`ask`] waits for Hyprland's answer. Hyprland answers nothing
+/// while it runs its config, which took 650 ms with a config that starts
+/// programs as it loads (0.57.2).
+const ANSWER_WAIT: Duration = Duration::from_millis(500);
+
 fn ask(dir: &Path, what: &str) -> Result<String, String> {
     let mut s = UnixStream::connect(dir.join(".socket.sock")).map_err(|e| e.to_string())?;
-    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = s.set_read_timeout(Some(ANSWER_WAIT));
     s.write_all(what.as_bytes()).map_err(|e| e.to_string())?;
     let mut out = String::new();
     s.read_to_string(&mut out).map_err(|e| e.to_string())?;
@@ -1498,6 +1503,8 @@ struct Answers {
     refuses: Vec<String>,
     asked: Vec<String>,
     held: bool,
+    /// The file it watches, with what it last read there.
+    watched: Option<(PathBuf, Vec<u8>)>,
 }
 
 #[cfg(test)]
@@ -1517,6 +1524,9 @@ impl Answering {
                 let mut request = vec![0; 1 << 16];
                 let n = stream.read(&mut request).unwrap_or(0);
                 let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                if lock(&answering).reads_again() {
+                    std::thread::sleep(ANSWER_WAIT + Duration::from_millis(100));
+                }
                 if request.starts_with("dispatch ") {
                     lock(&answering).asked.push(request.clone());
                     while lock(&answering).held {
@@ -1562,6 +1572,15 @@ impl Answering {
         lock(&self.answers).held = held;
     }
 
+    /// Watches `file` from here on, as its config watcher does a file its
+    /// config read: once the file changes, the next request gets its answer
+    /// only after [`ask`] has stopped waiting for one, as from a Hyprland
+    /// that is running its config again.
+    pub(crate) fn watch(&self, file: &Path) {
+        let read = std::fs::read(file).unwrap_or_default();
+        lock(&self.answers).watched = Some((file.to_owned(), read));
+    }
+
     /// Every request, in the order it came.
     pub(crate) fn asked(&self) -> Vec<String> {
         lock(&self.answers).asked.clone()
@@ -1577,6 +1596,18 @@ impl Drop for Answering {
 
 #[cfg(test)]
 impl Answers {
+    /// Whether the file it watches changed since it last read it, which it
+    /// does here.
+    fn reads_again(&mut self) -> bool {
+        let Some((file, read)) = &mut self.watched else {
+            return false;
+        };
+        let now = std::fs::read(&*file).unwrap_or_default();
+        let changed = now != *read;
+        *read = now;
+        changed
+    }
+
     fn answer(&mut self, request: &str) -> String {
         if let Some(dispatch) = request.strip_prefix("dispatch ") {
             // Asked as it came, before a hold.

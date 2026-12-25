@@ -256,6 +256,10 @@ fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
             }
             continue;
         }
+        // Asked before anything is written: Hyprland starts on its config
+        // the moment a file of it changes, and answers nothing until it has
+        // run it, which can take longer than tonish waits for an answer.
+        let reads_itself = app.reads_itself.is_some_and(|reads| reads());
         let mut put = Put::of_job(app.name, config, home, job);
         if on {
             (app.put)(&mut put);
@@ -281,7 +285,7 @@ fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
         // and a file of tonish's it read before, never one written where
         // there was none.
         let seen = put.edited || (put.wrote && !put.created);
-        if seen && app.reads_itself.is_some_and(|reads| reads()) {
+        if seen && reads_itself {
             debug!(app = app.name, "app reads its colours again by itself");
             continue;
         }
@@ -982,7 +986,11 @@ mod tests {
             reload: true,
         };
         put_all(home.path(), None, &job(only("")));
-        assert_eq!(hyprland.asked(), Vec::<String>::new());
+        assert_eq!(
+            hyprland.asked(),
+            ["j/getoption misc:disable_autoreload"],
+            "only whether it reloads by itself"
+        );
         put_all(home.path(), None, &job(only("hyprland")));
         put_all(home.path(), None, &job(only("hyprland")));
         assert_eq!(reloads(&hyprland), 2, "written, then as it was");
@@ -1028,6 +1036,31 @@ mod tests {
         hyprland.set("misc:disable_autoreload", Value::Bool(true));
         put_all(home.path(), None, &job("Nord", false));
         assert_eq!(reloads(&hyprland), 2, "with its own reloads off");
+    }
+
+    /// Hyprland starts on its config the moment tonish.lua changes, and
+    /// answers nothing until it has run it, which takes longer than tonish
+    /// waits for an answer: asked only then whether it reloads by itself,
+    /// it would seem not to, and tonish would have it read the config a
+    /// second time.
+    #[test]
+    fn a_hyprland_busy_with_its_own_reload_is_asked_for_no_second_one() {
+        use crate::hyprland::{Answering, Value};
+        let home = Folder::new("app-colours-autoreload-busy");
+        let lua = home.path().join("hypr/hyprland.lua");
+        fs::create_dir_all(lua.parent().unwrap()).unwrap();
+        fs::write(&lua, "require(\"conf.vanity\")\n").unwrap();
+        let hyprland = Answering::new(true, &[("misc:disable_autoreload", Value::Bool(false))]);
+        let job = |scheme| Job {
+            colours: colours(scheme),
+            family: "sans-serif".into(),
+            apps: only("hyprland"),
+            reload: false,
+        };
+        put_all(home.path(), None, &job("Nord"));
+        hyprland.watch(&home.path().join("hypr/tonish.lua"));
+        put_all(home.path(), None, &job("Dracula"));
+        assert_eq!(reloads(&hyprland), 0);
     }
 
     /// Hyprland watches only the files it read: a tonish.lua that a pcall
