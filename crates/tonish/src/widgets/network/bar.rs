@@ -224,6 +224,7 @@ mod tests {
     use super::super::vpn::{self, Vpns};
     use super::*;
     use crate::config::{BadgeCorner, Config, NetworkSettings};
+    use crate::icons::badge as glyphs;
     use crate::icons::symbols::{self, Drawn};
     use crate::panel::Orientation;
     use crate::testing::{until, with_pen};
@@ -379,12 +380,19 @@ mod tests {
         v
     }
 
-    /// The picture, the first icon `w` draws, and the icon of `symbol` on
-    /// it, if one is drawn.
-    fn badge(w: &Network, symbol: Symbol) -> (Scene, Drawn, Option<Drawn>) {
-        let (scene, icons) = on_bar(w);
-        let on = icons.iter().find(|d| d.symbol == symbol).copied();
+    /// The picture, the first icon `w` draws, and tonish's glyph of
+    /// `symbol` in a badge on it, if one is drawn.
+    fn badge(w: &Network, symbol: Symbol) -> (Scene, Drawn, Option<glyphs::Drawn>) {
+        let ((scene, icons), marks) = glyphs::drawn(|| on_bar(w));
+        let glyph = glyphs::glyph(symbol).unwrap();
+        let on = marks.iter().find(|d| d.glyph == glyph).copied();
         (scene, icons[0], on)
+    }
+
+    /// Where a badge seats `glyph` on `corner` of `picture`.
+    fn seat(picture: Drawn, corner: BadgeCorner, glyph: glyphs::Drawn) -> Point {
+        let at = icon_badge::corner(picture.center, picture.side, corner);
+        glyphs::seat(at, glyph.side, 1.0)
     }
 
     fn color(kind: icon_badge::Kind) -> Rgba {
@@ -413,8 +421,11 @@ mod tests {
             vpn::tests::read(v);
             let (scene, picture, shield) = badge(&w, Symbol::Shield);
             let shield = shield.expect(why);
-            let at = icon_badge::corner(picture.center, picture.side, badge_corner());
-            assert_eq!(shield.center, at, "{why}");
+            assert_eq!(
+                shield.center,
+                seat(picture, badge_corner(), shield),
+                "{why}"
+            );
             assert_eq!(shield.color, surface, "{why}: cut out of its disc");
             let vpn = color(icon_badge::Kind::Vpn);
             assert!(scene.shapes.iter().any(|s| s.color() == vpn), "{why}");
@@ -434,8 +445,7 @@ mod tests {
             vpn::tests::read(up.clone());
             let (scene, picture, mark) = badge(&w, Symbol::Tailnet);
             let mark = mark.expect("up");
-            let at = icon_badge::corner(picture.center, picture.side, badge_corner());
-            assert_eq!(mark.center, at);
+            assert_eq!(mark.center, seat(picture, badge_corner(), mark));
             assert!(scene.shapes.iter().any(|s| s.color() == tailnet));
             assert_eq!(badge(&w, Symbol::Shield).2, None, "no exit node");
             vpn::tests::read(down.clone());
@@ -457,17 +467,19 @@ mod tests {
         vpn::tests::read(exit);
         for corner in [BadgeCorner::TopLeft, BadgeCorner::BottomRight] {
             let w = network_on(&Config::default().network, corner);
-            let (_, icons) = on_bar_at(&w, corner);
-            let [picture, mark, shield] = icons[..] else {
-                panic!("{icons:?}");
+            let ((_, icons), marks) = glyphs::drawn(|| on_bar_at(&w, corner));
+            let ([picture], [mark, shield]) = (&icons[..], &marks[..]) else {
+                panic!("{icons:?} {marks:?}");
             };
             assert_eq!(
-                (mark.symbol, shield.symbol),
-                (Symbol::Tailnet, Symbol::Shield)
+                (Some(mark.glyph), Some(shield.glyph)),
+                (
+                    glyphs::glyph(Symbol::Tailnet),
+                    glyphs::glyph(Symbol::Shield)
+                )
             );
-            let at = icon_badge::corner(picture.center, picture.side, corner);
-            assert_eq!(shield.center, at, "{corner:?}");
-            assert_eq!(mark.center.y, at.y, "{corner:?}");
+            assert_eq!(shield.center, seat(*picture, corner, *shield), "{corner:?}");
+            assert_eq!(mark.center.y, shield.center.y, "{corner:?}");
             let away = mark.center.x - shield.center.x;
             let left = corner == BadgeCorner::TopLeft;
             assert!(if left { away < 0.0 } else { away > 0.0 }, "{corner:?}");
@@ -595,14 +607,13 @@ mod tests {
         vpn::tests::read(exit);
         for corner in [BadgeCorner::TopLeft, BadgeCorner::BottomRight] {
             let w = down_a_side(corner);
-            let (_, icons) = on_bar_at(&w, corner);
-            let [picture, mark, shield] = icons[..] else {
-                panic!("{icons:?}");
+            let ((_, icons), marks) = glyphs::drawn(|| on_bar_at(&w, corner));
+            let ([picture], [mark, shield]) = (&icons[..], &marks[..]) else {
+                panic!("{icons:?} {marks:?}");
             };
             assert_eq!(picture.center.x, 100.0, "{corner:?}");
-            let at = icon_badge::corner(picture.center, picture.side, corner);
-            assert_eq!(shield.center, at, "{corner:?}");
-            assert_eq!(mark.center.x, at.x, "{corner:?}");
+            assert_eq!(shield.center, seat(*picture, corner, *shield), "{corner:?}");
+            assert_eq!(mark.center.x, shield.center.x, "{corner:?}");
             let away = mark.center.y - shield.center.y;
             let top = corner == BadgeCorner::TopLeft;
             assert!(if top { away < 0.0 } else { away > 0.0 }, "{corner:?}");

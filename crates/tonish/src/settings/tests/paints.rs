@@ -10,6 +10,7 @@ use super::*;
 use crate::config::{
     BadgeCorner, BadgeStyle, PALETTE, Paint, Role, color_text, paint_text, parse_paint,
 };
+use crate::icons::badge;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::theme::Theme;
 use crate::widgets::icon_badge::{self, Kind};
@@ -530,8 +531,10 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
             (r.set)(&mut config, &Value::Text(color_text(lilac())));
             let mut s = Settings::default();
             let p = show_with(&mut s, size(), r.path, &config);
-            let (scene, drawn) = drawn_with_icons(&mut s, &config, |icons| {
-                (icons.badge_style, icons.badge_corner) = (style, corner);
+            let ((scene, drawn), glyphs) = badge::drawn(|| {
+                drawn_with_icons(&mut s, &config, |icons| {
+                    (icons.badge_style, icons.badge_corner) = (style, corner);
+                })
             });
             let of = format!("{name} {style:?}");
             let [t0, t1] = tile_rect(&p);
@@ -539,17 +542,25 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
             let on = (drawn.iter()).find(|d| d.symbol == icon && d.center == middle);
             let on = on.unwrap_or_else(|| panic!("{of}: no {icon:?} in {drawn:?}"));
             let at = icon_badge::corner(on.center, on.side, corner);
+            // A device's kind is the set's symbol, on the corner itself, and
+            // every other mark tonish's glyph, seated on it with its disc.
+            let symbol = (drawn.iter()).find(|d| d.symbol != icon && d.center == at);
+            let glyph = (glyphs.iter()).find(|g| g.center == badge::seat(at, g.side, 1.0));
+            assert_eq!(symbol.is_some(), name == "device", "{of}");
+            let held = match name {
+                "battery_held" | "vpn" => badge::glyph(Symbol::Shield),
+                "battery_low" => Some(badge::BANG),
+                _ => glyph.map(|g| g.glyph),
+            };
+            assert_eq!(glyph.map(|g| g.glyph), held, "{of}: as its widget wears it");
+            let at = glyph.map_or(at, |g| g.center);
             let centred = |[a, b]: [Point; 2]| {
                 ((a.x + b.x) / 2.0 - at.x).abs() < 1e-3 && ((a.y + b.y) / 2.0 - at.y).abs() < 1e-3
             };
-            let mark = (drawn.iter()).find(|d| d.symbol != icon && d.center == at);
-            if name == "battery_held" {
-                let held = mark.map(|d| d.symbol);
-                assert_eq!(held, Some(Symbol::Shield), "{of}: as the battery wears it");
-            }
+            let mark = symbol.map(|d| d.color).or(glyph.map(|g| g.color));
             match (style, mark) {
-                (BadgeStyle::Filled, Some(mark)) => assert_eq!(mark.color, surface, "{of}"),
-                (BadgeStyle::Symbol, Some(mark)) => assert_eq!(mark.color, lilac(), "{of}"),
+                (BadgeStyle::Filled, Some(mark)) => assert_eq!(mark, surface, "{of}"),
+                (BadgeStyle::Symbol, Some(mark)) => assert_eq!(mark, lilac(), "{of}"),
                 // A dot or the count: a disc, or the count's digits, in the
                 // colour.
                 (_, None) => {

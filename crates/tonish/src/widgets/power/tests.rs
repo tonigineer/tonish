@@ -10,7 +10,7 @@ use renderer::{Point, Scene};
 
 use super::*;
 use crate::config::Config;
-use crate::icons::symbols;
+use crate::icons::{badge, symbols};
 use crate::panel::Orientation;
 use crate::testing::with_pen;
 
@@ -546,14 +546,16 @@ fn the_power_symbol_wears_a_cup_while_awake() {
         [Symbol::Power]
     );
     awake::set(true);
-    let (scene, icons) = on_bar(&w);
-    let [power, cup] = icons[..] else {
-        panic!("{icons:?}");
+    let ((scene, icons), glyphs) = badge::drawn(|| on_bar(&w));
+    let ([power], [cup]) = (&icons[..], &glyphs[..]) else {
+        panic!("{icons:?} {glyphs:?}");
     };
-    assert_eq!((power.symbol, cup.symbol), (Symbol::Power, Symbol::Cup));
+    assert_eq!(power.symbol, Symbol::Power);
+    assert_eq!(Some(cup.glyph), badge::glyph(Symbol::Cup), "tonish's glyph");
     let on = with_pen(|pen| pen.icons.badge_corner);
     let corner = icon_badge::corner(power.center, power.side, on);
-    assert_eq!(cup.center, corner, "on the badges' corner");
+    let seat = badge::seat(corner, cup.side, 1.0);
+    assert_eq!(cup.center, seat, "seated on the badges' corner");
     let (surface, color) = with_pen(|pen| {
         let kind = icon_badge::Kind::Awake;
         (pen.theme.surface, icon_badge::color(pen, kind))

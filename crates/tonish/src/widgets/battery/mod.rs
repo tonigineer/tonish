@@ -194,7 +194,7 @@ impl Battery {
         let held = b.limit.is_some_and(|l| l.on);
         match b.state {
             State::Charging => Some((Kind::BatteryCharging, Inside::Symbol(Symbol::Bolt))),
-            _ if self.low(b) => Some((Kind::BatteryLow, Inside::Letter('!'))),
+            _ if self.low(b) => Some((Kind::BatteryLow, Inside::Bang)),
             State::PendingCharge if held => {
                 Some((Kind::BatteryHeld, Inside::Symbol(Symbol::Shield)))
             }

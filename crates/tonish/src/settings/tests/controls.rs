@@ -832,7 +832,7 @@ fn the_icons_rows_read_and_set_the_badges() {
     for (path, range, at, text) in [
         ("icons.badge_outline", (0.5, 3.0, 0.1), 1.2, "1.2 px"),
         ("icons.badge_roundness", (0.0, 1.0, 0.05), 1.0, "1.00"),
-        ("icons.badge_size", (0.3, 0.7, 0.05), 0.5, "0.50 ×"),
+        ("icons.badge_size", (0.3, 0.7, 0.05), 0.62, "0.62 ×"),
         ("icons.badge_border", (0.0, 3.0, 0.1), 1.3, "1.3 px"),
         ("icons.badge_offset", (-3.0, 6.0, 0.5), 0.0, "0.0 px"),
     ] {

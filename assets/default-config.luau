@@ -2186,7 +2186,7 @@ local settings: Settings = {
 
         -- How large a badge is across, as a share of its icon, from 0.3 to
         -- 0.7.
-        badge_size = 0.5,
+        badge_size = 0.62,
 
         -- How thick the ring of the bar's colour round each badge is, in
         -- pixels, from 0 to 3, where the icon's lines stop short of it: 0

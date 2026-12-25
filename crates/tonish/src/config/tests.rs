@@ -602,7 +602,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             badge_style: BadgeStyle::Filled,
             badge_roundness: 1.0,
             badge_outline: 1.2,
-            badge_size: 0.5,
+            badge_size: 0.62,
             badge_border: 1.3,
             badge_offset: 0.0,
             badge_colors: BadgeColors {

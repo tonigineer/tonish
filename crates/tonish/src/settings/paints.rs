@@ -88,7 +88,7 @@ fn on_icon(kind: icon_badge::Kind) -> (Symbol, Inside) {
         Kind::PowerUnder | Kind::PowerOver => (Symbol::Gpu, Inside::Symbol(Symbol::Bolt)),
         Kind::Awake => (Symbol::Power, Inside::Symbol(Symbol::Cup)),
         Kind::BatteryCharging => (Symbol::Battery, Inside::Symbol(Symbol::Bolt)),
-        Kind::BatteryLow => (Symbol::Battery, Inside::Letter('!')),
+        Kind::BatteryLow => (Symbol::Battery, Inside::Bang),
         Kind::BatteryFull => (Symbol::Battery, Inside::Symbol(Symbol::Check)),
         Kind::BatteryHeld => (Symbol::Battery, Inside::Symbol(Symbol::Shield)),
     }

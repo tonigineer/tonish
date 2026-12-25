@@ -11,6 +11,7 @@ use super::upower::{
 };
 use super::*;
 use crate::config::{BadgeCorner, Config};
+use crate::icons::badge::{self, Glyph};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, drawn};
 use crate::testing::{until, with_pen, written_in};
@@ -204,42 +205,47 @@ fn reading(scene: &Scene, color: Rgba) -> Option<&dyn renderer::Shape> {
         .find(|s| s.color() == color)
 }
 
+/// The glyph `w` draws in its badge on `corner`, if it wears one there:
+/// the one seated on that corner, as a badge seats its glyph.
+fn glyph_on(w: &Battery, corner: BadgeCorner) -> Option<badge::Drawn> {
+    let ((), glyphs) = badge::drawn(|| {
+        on_bar_with(w, corner);
+    });
+    let (icon_at, _) = w.places(center());
+    let at = icon_badge::corner(icon_at, w.side * w.k, corner);
+    (glyphs.into_iter()).find(|g| g.center == badge::seat(at, g.side, 1.0))
+}
+
 /// The badge on `corner` of the battery, if it wears one there: the colour
-/// of the disc as large as a badge round that corner, and the symbol in
-/// it, where it holds one.
-fn badge_on(
-    w: &Battery,
-    corner: BadgeCorner,
-    scene: &Scene,
-    icons: &[Drawn],
-) -> Option<(Rgba, Option<Symbol>)> {
-    let [p0, p1] = disc(w, corner);
-    let at = Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+/// of the disc as large as a badge round the glyph seated on that corner,
+/// and the glyph.
+fn badge_on(w: &Battery, corner: BadgeCorner, scene: &Scene) -> Option<(Rgba, Glyph)> {
+    let glyph = glyph_on(w, corner)?;
+    let [p0, p1] = disc(w, glyph.center);
     let same = |a: Point, b: Point| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01;
     let color = (scene.shapes.iter())
         .find(|s| same(s.bounds()[0], p0) && same(s.bounds()[1], p1))
         .map(|s| s.color())?;
-    let symbol = (icons.iter())
-        .find(|d| d.symbol != Symbol::Battery && same(d.center, at))
-        .map(|d| d.symbol);
-    Some((color, symbol))
+    Some((color, glyph.glyph))
 }
 
 /// [`badge_on`] the corner the badges ship on.
-fn badge(w: &Battery, scene: &Scene, icons: &[Drawn]) -> Option<(Rgba, Option<Symbol>)> {
-    badge_on(w, shipped_corner(), scene, icons)
+fn badge(w: &Battery, scene: &Scene) -> Option<(Rgba, Glyph)> {
+    badge_on(w, shipped_corner(), scene)
 }
 
-/// Where a badge's disc lies on `corner` of the battery.
-fn disc(w: &Battery, corner: BadgeCorner) -> [Point; 2] {
-    let (icon_at, _) = w.places(center());
-    let side = w.side * w.k;
-    let at = icon_badge::corner(icon_at, side, corner);
-    let half = with_pen(|pen| icon_badge::size(&pen.icons, side)) / 2.0;
+/// A badge's disc on the battery, round `at`.
+fn disc(w: &Battery, at: Point) -> [Point; 2] {
+    let half = with_pen(|pen| icon_badge::size(&pen.icons, w.side * w.k)) / 2.0;
     [
         Point::new(at.x - half, at.y - half),
         Point::new(at.x + half, at.y + half),
     ]
+}
+
+/// tonish's glyph of `symbol`, which a badge holds.
+fn glyph(symbol: Symbol) -> Glyph {
+    badge::glyph(symbol).unwrap()
 }
 
 /// A badge's colour, as shipped.
@@ -425,25 +431,27 @@ fn charging_a_bolt_badge_sits_on_the_battery_s_corner() {
             pen.theme.surface,
         )
     });
-    let at = icon_badge::corner(icon_at, side, shipped_corner());
     let drawn: Vec<_> = icons
         .iter()
         .map(|d| (d.symbol, d.center, d.color))
         .collect();
-    let want = [
-        (Symbol::Battery, icon_at, rest),
-        (Symbol::Bolt, at, surface),
-    ];
-    assert_eq!(drawn, want, "one bolt, on the corner");
-    assert!(icons[1].side < side / 2.0, "as small as a badge holds it");
-    let bolt = (badge_color(Kind::BatteryCharging), Some(Symbol::Bolt));
-    assert_eq!(badge(&w, &scene, &icons), Some(bolt));
+    assert_eq!(
+        drawn,
+        [(Symbol::Battery, icon_at, rest)],
+        "no bolt of the set's"
+    );
+    let on = glyph_on(&w, shipped_corner()).expect("a glyph on the corner");
+    assert_eq!((on.glyph, on.color), (glyph(Symbol::Bolt), surface));
+    let d = with_pen(|pen| icon_badge::size(&pen.icons, side));
+    assert!(on.side < d, "as small as a badge holds it");
+    let bolt = (badge_color(Kind::BatteryCharging), glyph(Symbol::Bolt));
+    assert_eq!(badge(&w, &scene), Some(bolt));
     assert!(reading(&scene, primary).is_some(), "the fill");
     assert!(says(&w, &scene, "0:25"), "the time to full");
 }
 
-/// The mark is a letter in the bar's font, cut out of the disc in the bar's
-/// colour, as no icon set has one; the battery keeps its bad colour.
+/// The mark is tonish's own glyph, as bold as the symbols' are, cut out of
+/// the disc in the bar's colour; the battery keeps its bad colour.
 #[test]
 fn low_on_battery_it_wears_an_exclamation_mark() {
     let w = widget(Some(Ok(low())));
@@ -451,16 +459,12 @@ fn low_on_battery_it_wears_an_exclamation_mark() {
     let (bad, surface) = with_pen(|pen| (pen.theme.bad, pen.theme.surface));
     let drawn: Vec<_> = icons.iter().map(|d| (d.symbol, d.color)).collect();
     assert_eq!(drawn, [(Symbol::Battery, bad)], "no symbol in the badge");
-    let mark = (badge_color(Kind::BatteryLow), None);
-    assert_eq!(badge(&w, &scene, &icons), Some(mark));
-    let [p0, p1] = disc(&w, shipped_corner());
-    let written = scene.shapes.iter().any(|s| {
-        let [a, b] = s.bounds();
-        let (x, y) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-        let inside = p0.x < x && x < p1.x && p0.y < y && y < p1.y;
-        s.coverage().is_some() && s.color() == surface && inside
-    });
-    assert!(written, "the mark in the disc");
+    let mark = (badge_color(Kind::BatteryLow), badge::BANG);
+    assert_eq!(badge(&w, &scene), Some(mark));
+    let on = glyph_on(&w, shipped_corner()).unwrap();
+    assert_eq!(on.color, surface, "cut out of the disc");
+    let written = (scene.shapes.iter()).any(|s| s.coverage().is_some() && s.color() == surface);
+    assert!(!written, "no letter");
 }
 
 /// Full as UPower says it, or on the mains at 100 % without a limit that
@@ -468,7 +472,7 @@ fn low_on_battery_it_wears_an_exclamation_mark() {
 /// pending charge without a limit says nothing.
 #[test]
 fn full_on_the_mains_it_wears_a_tick() {
-    let tick = Some((badge_color(Kind::BatteryFull), Some(Symbol::Check)));
+    let tick = Some((badge_color(Kind::BatteryFull), glyph(Symbol::Check)));
     let pending = |percentage: f32, limit: Option<Limit>| Read {
         state: State::PendingCharge,
         percentage,
@@ -489,8 +493,8 @@ fn full_on_the_mains_it_wears_a_tick() {
     ] {
         let at = (read.state, read.percentage);
         let w = widget(Some(Ok(read)));
-        let (scene, icons) = on_bar(&w);
-        assert_eq!(badge(&w, &scene, &icons), want, "{at:?}");
+        let (scene, _) = on_bar(&w);
+        assert_eq!(badge(&w, &scene), want, "{at:?}");
     }
 }
 
@@ -498,7 +502,7 @@ fn full_on_the_mains_it_wears_a_tick() {
 /// level, so that a battery held at 100 % wears the shield and not the tick.
 #[test]
 fn held_at_the_limit_it_wears_a_shield() {
-    let shield = Some((badge_color(Kind::BatteryHeld), Some(Symbol::Shield)));
+    let shield = Some((badge_color(Kind::BatteryHeld), glyph(Symbol::Shield)));
     let at_100 = Read {
         percentage: 100.0,
         ..held()
@@ -506,8 +510,8 @@ fn held_at_the_limit_it_wears_a_shield() {
     for read in [held(), at_100] {
         let level = read.percentage;
         let w = widget(Some(Ok(read)));
-        let (scene, icons) = on_bar(&w);
-        assert_eq!(badge(&w, &scene, &icons), shield, "{level}");
+        let (scene, _) = on_bar(&w);
+        assert_eq!(badge(&w, &scene), shield, "{level}");
     }
 }
 
@@ -522,7 +526,7 @@ fn on_battery_above_the_alert_it_wears_no_badge() {
         let level = read.percentage;
         let w = widget(Some(Ok(read)));
         let (scene, icons) = on_bar(&w);
-        assert_eq!(badge(&w, &scene, &icons), None, "{level}");
+        assert_eq!(badge(&w, &scene), None, "{level}");
         assert_eq!(icons.len(), 1, "{level}: the battery alone");
         assert_eq!(outside_the_icon(&w, &scene), 0, "{level}");
     }
@@ -537,10 +541,10 @@ fn a_low_battery_on_the_charger_wears_the_bolt() {
     };
     let w = widget(Some(Ok(read)));
     let (scene, icons) = on_bar(&w);
-    let bolt = (badge_color(Kind::BatteryCharging), Some(Symbol::Bolt));
-    assert_eq!(badge(&w, &scene, &icons), Some(bolt));
+    let bolt = (badge_color(Kind::BatteryCharging), glyph(Symbol::Bolt));
+    assert_eq!(badge(&w, &scene), Some(bolt));
     let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
-    assert_eq!(symbols, [Symbol::Battery, Symbol::Bolt]);
+    assert_eq!(symbols, [Symbol::Battery]);
 }
 
 #[test]
@@ -548,7 +552,7 @@ fn without_a_battery_there_is_no_badge() {
     for missing in [Missing::NoBattery, Missing::Unreachable("no UPower".into())] {
         let w = widget(Some(Err(missing.clone())));
         let (scene, icons) = on_bar(&w);
-        assert_eq!(badge(&w, &scene, &icons), None, "{missing:?}");
+        assert_eq!(badge(&w, &scene), None, "{missing:?}");
         let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
         assert_eq!(symbols, [Symbol::BatteryOff], "{missing:?}");
         assert_eq!(outside_the_icon(&w, &scene), 0, "{missing:?}");
@@ -634,13 +638,9 @@ fn the_badge_follows_the_icons_corner() {
         BadgeCorner::BottomRight,
     ] {
         let w = widget_on(Orientation::Horizontal, corner, Some(Ok(charging())));
-        let (scene, icons) = on_bar_with(&w, corner);
-        let bolt = (badge_color(Kind::BatteryCharging), Some(Symbol::Bolt));
-        assert_eq!(
-            badge_on(&w, corner, &scene, &icons),
-            Some(bolt),
-            "{corner:?}"
-        );
+        let (scene, _) = on_bar_with(&w, corner);
+        let bolt = (badge_color(Kind::BatteryCharging), glyph(Symbol::Bolt));
+        assert_eq!(badge_on(&w, corner, &scene), Some(bolt), "{corner:?}");
         let (before, after) = badge_reach(&w, corner);
         let left = matches!(corner, BadgeCorner::TopLeft | BadgeCorner::BottomLeft);
         assert_eq!((before > 0.0, after > 0.0), (left, !left), "{corner:?}");
@@ -664,23 +664,23 @@ fn the_badge_follows_the_icons_corner() {
 
 /// A set's own battery has a level drawn into it, so the bar draws
 /// tonish's, which the fill fits, in the set's style; the bolt in its
-/// badge is the set's.
+/// badge is tonish's glyph in every set.
 #[test]
 fn every_icon_set_draws_the_battery_filled() {
     let w = widget(Some(Ok(charging())));
     for set in IconSet::ALL {
-        let (scene, icons, primary) = with_pen(|pen| {
-            pen.icons.set = set;
-            let mut scene = Scene::new();
-            let ((), icons) = drawn(|| w.draw(&mut scene, center(), pen));
-            (scene, icons, pen.theme.primary)
+        let ((scene, icons, primary), glyphs) = badge::drawn(|| {
+            with_pen(|pen| {
+                pen.icons.set = set;
+                let mut scene = Scene::new();
+                let ((), icons) = drawn(|| w.draw(&mut scene, center(), pen));
+                (scene, icons, pen.theme.primary)
+            })
         });
         let sets: Vec<_> = icons.iter().map(|d| (d.symbol, d.set)).collect();
-        assert_eq!(
-            sets,
-            [(Symbol::Battery, IconSet::Tonish), (Symbol::Bolt, set)],
-            "{set:?}"
-        );
+        assert_eq!(sets, [(Symbol::Battery, IconSet::Tonish)], "{set:?}");
+        let glyphs: Vec<_> = glyphs.iter().map(|g| g.glyph).collect();
+        assert_eq!(glyphs, [glyph(Symbol::Bolt)], "{set:?}");
         assert!(reading(&scene, primary).is_some(), "{set:?}'s fill");
     }
 }
@@ -731,14 +731,13 @@ fn with_both_off_the_battery_stands_alone_and_the_widget_is_as_long_as_it() {
         time: false,
         ..Config::default().battery
     };
-    for (read, alone) in [
-        (sample(), vec![Symbol::Battery]),
-        (held(), vec![Symbol::Battery, Symbol::Shield]),
-    ] {
+    for (read, shield) in [(sample(), None), (held(), Some(glyph(Symbol::Shield)))] {
         let w = widget_with(&settings, Some(Ok(read.clone())));
         let (scene, icons) = on_bar(&w);
         let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
-        assert_eq!(symbols, alone, "the battery and its badge alone");
+        assert_eq!(symbols, [Symbol::Battery], "the battery alone");
+        let wears = badge(&w, &scene).map(|(_, glyph)| glyph);
+        assert_eq!(wears, shield, "and its badge");
         for text in ["79%", "80%", "3:42", "79% 3:42"] {
             assert!(!says(&w, &scene, text), "{text} at {}%", read.percentage);
         }

@@ -13,6 +13,11 @@
 //! colour. In every style it is ringed by the bar's colour, so that the
 //! icon's lines stop short of it rather than run into it.
 //!
+//! A symbol in a badge is tonish's own bold drawing of it for that size
+//! ([`badge::glyph`]), the same in every icon set. A symbol without one,
+//! as the kinds of Bluetooth's devices, is the set's, filled, so that it
+//! is in one tone too.
+//!
 //! Every badge sits on the one corner `icons.badge_corner` gives, and
 //! several on one icon stack there, each peeking out from under the one
 //! before, away from the icon along its bar: to the side on a bar along
@@ -29,13 +34,16 @@ use renderer::{Bitmap, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::Pen;
 use crate::config::{BadgeColors, BadgeCorner, BadgeStyle, Paint, Role};
+use crate::icons::badge;
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::panel::Orientation;
 
-/// What a disc holds, as a share of it across: a symbol's box, and the
-/// size of a letter or of digits, to the em, whose capitals then stand
-/// about as high as a symbol's ink.
+/// What a disc holds, as a share of it across: the box of a set's symbol,
+/// that of one of tonish's glyphs, whose ink then spans 0.72 of the disc,
+/// and the size of a letter or of digits, to the em, whose capitals then
+/// stand about as high as a symbol's ink.
 const SYMBOL: f32 = 0.72;
+const BOLD: f32 = 0.86;
 const TEXT: f32 = 0.8;
 /// A dot, which holds nothing, as a share of a badge.
 const DOT: f32 = 0.6;
@@ -81,6 +89,9 @@ pub(crate) enum Kind {
 /// What a badge holds.
 pub(crate) enum Inside {
     Symbol(Symbol),
+    /// An exclamation mark, drawn as the symbols are rather than written,
+    /// so that it is as bold as they are.
+    Bang,
     Letter(char),
     /// An app's own icon, in its own colours, drawn as large as the disc:
     /// painted the badge's colour, it would no longer tell which app it is.
@@ -304,6 +315,22 @@ fn draw(scene: &mut Scene, pen: &mut Pen, at: Point, side: f32, inside: Inside, 
     if matches!(inside, Inside::Nothing) {
         d *= DOT;
     }
+    // With no disc round it, a symbol takes the disc's room.
+    let (symbol_box, glyph_box) = if style == BadgeStyle::Symbol {
+        (d, d)
+    } else {
+        (d * SYMBOL, d * BOLD)
+    };
+    let scale = pen.scale;
+    let glyph = match inside {
+        Inside::Symbol(symbol) => badge::glyph(symbol),
+        Inside::Bang => Some(badge::BANG),
+        _ => None,
+    };
+    let at = match glyph {
+        Some(_) => badge::seat(at, glyph_box, scale),
+        None => at,
+    };
     let text = d * TEXT;
     // At most half the badge, where the line would close up its middle.
     let line = scaled(icons, side, icons.badge_outline).min(d / 2.0);
@@ -339,12 +366,6 @@ fn draw(scene: &mut Scene, pen: &mut Pen, at: Point, side: f32, inside: Inside, 
         }
         BadgeStyle::Symbol => color,
     };
-    // With no disc round it, a symbol takes the disc's room.
-    let symbol_box = if style == BadgeStyle::Symbol {
-        d
-    } else {
-        d * SYMBOL
-    };
     let mut write = |scene: &mut Scene, line: &str| {
         let mid = Point::new(at.x, at.y - pen.capitals(0.0, text));
         pen.text(scene, line, mid, text, ink);
@@ -352,7 +373,11 @@ fn draw(scene: &mut Scene, pen: &mut Pen, at: Point, side: f32, inside: Inside, 
     match inside {
         Inside::Letter(letter) => write(scene, &letter.to_uppercase().collect::<String>()),
         Inside::Digits(n) => write(scene, &n),
-        Inside::Symbol(symbol) => pen.icon(scene, symbol, at, symbol_box, ink),
+        Inside::Symbol(symbol) => match glyph {
+            Some(glyph) => glyph.draw(scene, at, glyph_box, scale, ink),
+            None => pen.filled_icon(scene, symbol, at, symbol_box, ink),
+        },
+        Inside::Bang => badge::BANG.draw(scene, at, glyph_box, scale, ink),
         Inside::Bitmap(pixmap) => {
             let (w, h) = pixmap.size();
             let p0 = Point::new(
@@ -371,7 +396,9 @@ mod tests {
 
     use super::*;
     use crate::config::{BadgeColors, Paint};
-    use crate::icons::symbols::{Drawn, drawn};
+    use crate::icons::badge::Glyph;
+    use crate::icons::sets::IconSet;
+    use crate::icons::symbols::{Drawn, IconStyle, drawn};
     use crate::testing::with_pen;
     use crate::theme::Theme;
 
@@ -503,7 +530,7 @@ mod tests {
             Rgba::from_hex(0xd06060, 1.0),
             Rgba::from_hex(0x60a060, 1.0),
         ];
-        let badges = Vec::from(colors.map(|color| (Inside::Symbol(Symbol::Shield), color)));
+        let badges = Vec::from(colors.map(|color| (Inside::Symbol(Symbol::Headphones), color)));
         let set = |icons: &mut Symbols| icons.badge_corner = c;
         let (scene, _) = stacked_along(Orientation::Vertical, set, badges);
         let discs = colors.map(|color| {
@@ -524,11 +551,14 @@ mod tests {
         Inside::Bitmap(Pixmap::new((n, n), [0xd0, 0x30, 0x30, 0xff].repeat(n * n)))
     }
 
-    /// A badge holding each of what one can hold, but an app's icon still
-    /// coming, which draws nothing.
+    /// A badge holding each of what one can hold, a set's symbol and two of
+    /// tonish's glyphs among them, but an app's icon still coming, which
+    /// draws nothing.
     fn every_inside() -> Vec<Inside> {
         vec![
+            Inside::Symbol(Symbol::Headphones),
             Inside::Symbol(Symbol::Shield),
+            Inside::Bang,
             Inside::Letter('f'),
             Inside::Digits("9+".into()),
             app(),
@@ -538,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_badge_is_a_disc_in_its_colour_ringed_by_the_bar_s() {
-        let (scene, p, _) = badge(|_| {}, Inside::Symbol(Symbol::Shield), lilac());
+        let (scene, p, _) = badge(|_| {}, Inside::Symbol(Symbol::Headphones), lilac());
         let (d, ring) = shipped();
         assert!(ring > 2.0, "a ring {ring} pixels across");
         assert_eq!(scene.shapes[0].color(), surface());
@@ -564,11 +594,11 @@ mod tests {
     #[test]
     fn the_symbol_is_cut_out_in_the_bar_s_colour() {
         let (d, _) = shipped();
-        let (scene, _, icons) = badge(|_| {}, Inside::Symbol(Symbol::Bolt), lilac());
+        let (scene, _, icons) = badge(|_| {}, Inside::Symbol(Symbol::Headphones), lilac());
         let bolt: Vec<_> = (icons.iter())
             .map(|i| (i.symbol, i.center, i.side, i.color))
             .collect();
-        assert_eq!(bolt, [(Symbol::Bolt, at(), d * SYMBOL, surface())]);
+        assert_eq!(bolt, [(Symbol::Headphones, at(), d * SYMBOL, surface())]);
         assert!(scene.shapes.len() > 2);
         // A letter too, in capitals, in the middle of the disc.
         let letter = |c: char| {
@@ -586,11 +616,14 @@ mod tests {
 
     #[test]
     fn an_app_keeps_its_own_icon_inside_the_ring() {
-        let (d, ring) = shipped();
+        let (_, ring) = shipped();
+        // A disc a whole number of pixels across, which an app's icon is.
+        let whole = |icons: &mut Symbols| icons.badge_size = 0.5;
+        let d = 0.5 * SIDE;
         let red = [0xd0, 0x30, 0x30, 0xff];
         let n = d as usize;
         let icon = Pixmap::new((n, n), red.repeat(n * n));
-        let (scene, p, icons) = badge(|_| {}, Inside::Bitmap(icon), surface());
+        let (scene, p, icons) = badge(whole, Inside::Bitmap(icon), surface());
         assert_eq!(icons, [], "no symbol");
         let colors: Vec<Rgba> = scene.shapes[..2].iter().map(|s| s.color()).collect();
         assert_eq!(
@@ -668,7 +701,7 @@ mod tests {
     fn the_size_is_its_share_of_the_icon() {
         for share in [0.3, 0.5, 0.7] {
             let set = |icons: &mut Symbols| icons.badge_size = share;
-            let (scene, _, _) = badge(set, Inside::Symbol(Symbol::Shield), lilac());
+            let (scene, _, _) = badge(set, Inside::Symbol(Symbol::Headphones), lilac());
             assert!((across(&scene, 1) - share * SIDE).abs() < 1e-3, "{share}");
             let (dot, _, _) = badge(set, Inside::Nothing, lilac());
             assert!(
@@ -681,12 +714,12 @@ mod tests {
     #[test]
     fn a_border_of_0_draws_no_ring() {
         let set = |icons: &mut Symbols| icons.badge_border = 0.0;
-        for inside in [Inside::Symbol(Symbol::Shield), Inside::Nothing] {
+        for inside in [Inside::Symbol(Symbol::Headphones), Inside::Nothing] {
             let (scene, p, _) = badge(set, inside, lilac());
             assert_eq!(scene.shapes[0].color(), lilac(), "the disc first");
             let (d, _) = shipped();
             let out = scene.shapes[0].bounds()[1].x - at().x;
-            assert!(out <= d / 2.0);
+            assert!(out <= d / 2.0 + 1e-3);
             assert_eq!(pixel(&p, out + 1.0, 0.0), [0; 4]);
         }
     }
@@ -754,7 +787,7 @@ mod tests {
             Rgba::from_hex(0x60a060, 1.0),
         ];
         for c in CORNERS {
-            let badges = Vec::from(colors.map(|color| (Inside::Symbol(Symbol::Shield), color)));
+            let badges = Vec::from(colors.map(|color| (Inside::Symbol(Symbol::Headphones), color)));
             let (scene, icons) = stacked(|icons| icons.badge_corner = c, badges);
             let discs = colors.map(|color| {
                 let disc = scene.shapes.iter().position(|s| s.color() == color);
@@ -769,7 +802,7 @@ mod tests {
             for (i, disc) in discs.into_iter().enumerate() {
                 let want = Point::new(first.x + away * i as f32 * d * PEEK, first.y);
                 assert!(near(middle_of(&scene, disc), want), "{c:?}: {i}");
-                assert!(near(icons[2 - i].center, want), "{c:?}: its shield");
+                assert!(near(icons[2 - i].center, want), "{c:?}: its symbol");
             }
         }
     }
@@ -781,12 +814,12 @@ mod tests {
         let (d, _) = shipped();
         let badges = vec![
             (Inside::Coming, surface()),
-            (Inside::Symbol(Symbol::Shield), lilac()),
+            (Inside::Symbol(Symbol::Headphones), lilac()),
         ];
         let right = |icons: &mut Symbols| icons.badge_corner = BadgeCorner::BottomRight;
         let (scene, icons) = stacked(right, badges);
         let colors: Vec<Rgba> = scene.shapes[..2].iter().map(|s| s.color()).collect();
-        assert_eq!(colors, [surface(), lilac()], "the shield's alone");
+        assert_eq!(colors, [surface(), lilac()], "the second's alone");
         assert_eq!(icons.len(), 1);
         let first = corner(at(), SIDE, BadgeCorner::BottomRight);
         let second = Point::new(first.x + d * PEEK, first.y);
@@ -816,7 +849,7 @@ mod tests {
                 assert_eq!(reach_of(0), (0.0, 0.0), "none");
                 for n in 1..=3 {
                     let badges = (0..n)
-                        .map(|_| (Inside::Symbol(Symbol::Shield), lilac()))
+                        .map(|_| (Inside::Symbol(Symbol::Headphones), lilac()))
                         .collect();
                     let (scene, _) = stacked(set, badges);
                     let bounds = scene.shapes.iter().map(|s| s.bounds());
@@ -880,7 +913,7 @@ mod tests {
                 };
                 let boxes = |orientation, n: usize| -> Vec<[Point; 2]> {
                     let badges = (0..n)
-                        .map(|_| (Inside::Symbol(Symbol::Shield), lilac()))
+                        .map(|_| (Inside::Symbol(Symbol::Headphones), lilac()))
                         .collect();
                     let (scene, _) = stacked_along(orientation, set, badges);
                     scene.shapes.iter().map(|s| s.bounds()).collect()
@@ -920,7 +953,7 @@ mod tests {
                 assert_eq!(reach_of(0), (0.0, 0.0), "none");
                 for n in 1..=3 {
                     let badges = (0..n)
-                        .map(|_| (Inside::Symbol(Symbol::Shield), lilac()))
+                        .map(|_| (Inside::Symbol(Symbol::Headphones), lilac()))
                         .collect();
                     let (scene, _) = stacked_along(Orientation::Vertical, set, badges);
                     let bounds = scene.shapes.iter().map(|s| s.bounds());
@@ -966,8 +999,16 @@ mod tests {
                     let (scene, _, _) = badge(set, inside, lilac());
                     let of = format!("{style:?} at {roundness}, badge {i}");
                     assert_eq!(scene.shapes[0].color(), surface(), "{of}");
-                    assert!(same(scene.shapes[0].bounds(), ring), "{of}");
-                    let [r0, r1] = ring;
+                    // A glyph is seated by its box, which is larger with no
+                    // disc round it, so its ring may lie half a pixel off.
+                    let [r0, r1] = scene.shapes[0].bounds();
+                    let moved = [r0.x - ring[0].x, r0.y - ring[0].y];
+                    assert!(moved.iter().all(|m| m.abs() <= 0.5 + 1e-3), "{of}");
+                    let as_large = [
+                        Point::new(ring[0].x + moved[0], ring[0].y + moved[1]),
+                        Point::new(ring[1].x + moved[0], ring[1].y + moved[1]),
+                    ];
+                    assert!(same([r0, r1], as_large), "{of}");
                     for shape in &scene.shapes[1..] {
                         let [a, b] = shape.bounds();
                         let within = a.x >= r0.x && a.y >= r0.y && b.x <= r1.x && b.y <= r1.y;
@@ -985,7 +1026,7 @@ mod tests {
     fn an_outlined_badge_is_its_colour_round_the_bar_s_with_what_it_holds_in_its_colour() {
         let (d, ring) = shipped();
         let outlined = |icons: &mut Symbols| icons.badge_style = BadgeStyle::Outlined;
-        let (scene, p, icons) = badge(outlined, Inside::Symbol(Symbol::Bolt), lilac());
+        let (scene, p, icons) = badge(outlined, Inside::Symbol(Symbol::Headphones), lilac());
         let line = with_pen(|pen| scaled(&pen.icons, SIDE, pen.icons.badge_outline));
         assert!(line > 2.0, "a line {line} pixels across");
         let whole = d + 2.0 * ring;
@@ -1011,7 +1052,7 @@ mod tests {
         let bolt: Vec<_> = (icons.iter())
             .map(|i| (i.symbol, i.center, i.side, i.color))
             .collect();
-        assert_eq!(bolt, [(Symbol::Bolt, at(), d * SYMBOL, lilac())]);
+        assert_eq!(bolt, [(Symbol::Headphones, at(), d * SYMBOL, lilac())]);
         for inside in [Inside::Letter('f'), Inside::Digits("9+".into())] {
             let (scene, _, _) = badge(outlined, inside, lilac());
             assert!(scene.shapes.len() > 2);
@@ -1026,14 +1067,14 @@ mod tests {
     fn a_symbol_badge_is_its_symbol_in_its_colour_on_the_bar_s() {
         let (d, ring) = shipped();
         let alone = |icons: &mut Symbols| icons.badge_style = BadgeStyle::Symbol;
-        let (scene, _, icons) = badge(alone, Inside::Symbol(Symbol::Bolt), lilac());
+        let (scene, _, icons) = badge(alone, Inside::Symbol(Symbol::Headphones), lilac());
         let whole = d + 2.0 * ring;
         assert_eq!(scene.shapes[0].color(), surface());
         assert!(same(scene.shapes[0].bounds(), around(whole, whole)));
         let bolt: Vec<_> = (icons.iter())
             .map(|i| (i.symbol, i.center, i.side, i.color))
             .collect();
-        assert_eq!(bolt, [(Symbol::Bolt, at(), d, lilac())]);
+        assert_eq!(bolt, [(Symbol::Headphones, at(), d, lilac())]);
         for text in ["f", "9+"] {
             let inside = || match text {
                 "f" => Inside::Letter('f'),
@@ -1112,7 +1153,10 @@ mod tests {
         let gap = |radius: f32| radius * (std::f32::consts::SQRT_2 - 1.0);
         for roundness in [0.0, 0.5, 1.0] {
             let set = |icons: &mut Symbols| icons.badge_roundness = roundness;
-            for inside in [Inside::Symbol(Symbol::Shield), Inside::Digits("9+".into())] {
+            for inside in [
+                Inside::Symbol(Symbol::Headphones),
+                Inside::Digits("9+".into()),
+            ] {
                 let (scene, p, _) = badge(set, inside, lilac());
                 let radius = roundness * d / 2.0;
                 let [_, b] = scene.shapes[1].bounds();
@@ -1146,7 +1190,7 @@ mod tests {
             let c = Point::new(0.0, 0.0);
             for k in [1.0, 3.0] {
                 let mut scene = Scene::new();
-                let badges = vec![(Inside::Symbol(Symbol::Shield), lilac())];
+                let badges = vec![(Inside::Symbol(Symbol::Headphones), lilac())];
                 stack(
                     &mut scene,
                     pen,
@@ -1178,7 +1222,7 @@ mod tests {
                     icons.badge_corner = c;
                     icons.badge_offset = offset;
                 };
-                let badges = vec![(Inside::Symbol(Symbol::Shield), lilac())];
+                let badges = vec![(Inside::Symbol(Symbol::Headphones), lilac())];
                 middle_of(&stacked(set, badges).0, 1)
             };
             let none = disc(0.0);
@@ -1279,5 +1323,196 @@ mod tests {
         ];
         let want: Vec<Rgba> = roles.iter().map(|r| r.of(&t)).collect();
         assert_eq!(kinds(every(Paint::Scheme)), want);
+    }
+
+    // ── The glyphs ───────────────────────────────────────────────────────────
+
+    /// What a badge with a glyph holds, by the symbols and by the bang.
+    fn glyphs() -> [(Glyph, fn() -> Inside); 6] {
+        let of = |symbol| badge::glyph(symbol).unwrap();
+        [
+            (of(Symbol::Bolt), || Inside::Symbol(Symbol::Bolt)),
+            (of(Symbol::Check), || Inside::Symbol(Symbol::Check)),
+            (of(Symbol::Shield), || Inside::Symbol(Symbol::Shield)),
+            (of(Symbol::Tailnet), || Inside::Symbol(Symbol::Tailnet)),
+            (of(Symbol::Cup), || Inside::Symbol(Symbol::Cup)),
+            (badge::BANG, || Inside::Bang),
+        ]
+    }
+
+    /// As [`badge`], with the glyphs among its shapes too.
+    fn glyph_badge(
+        set: impl FnOnce(&mut Symbols),
+        inside: Inside,
+    ) -> (Scene, Picture, Vec<Drawn>, Vec<badge::Drawn>) {
+        let ((scene, picture, icons), glyphs) = badge::drawn(|| badge(set, inside, lilac()));
+        (scene, picture, icons, glyphs)
+    }
+
+    /// In each style, every glyph and the low battery's bang: no symbol of
+    /// the set's, and the glyph alone in the one colour the style gives
+    /// what a badge holds, cut out of a filled disc in the bar's.
+    #[test]
+    fn a_badge_draws_its_glyph_in_one_tone() {
+        let (d, _) = shipped();
+        for style in STYLES {
+            let (side, ink) = match style {
+                BadgeStyle::Filled => (d * BOLD, surface()),
+                BadgeStyle::Outlined => (d * BOLD, lilac()),
+                BadgeStyle::Symbol => (d, lilac()),
+            };
+            for (i, (glyph, inside)) in glyphs().into_iter().enumerate() {
+                let of = format!("{style:?}, glyph {i}");
+                let set = |icons: &mut Symbols| icons.badge_style = style;
+                let (scene, p, icons, drawn) = glyph_badge(set, inside());
+                assert_eq!(icons, [], "{of}: none of the set's");
+                let want = badge::Drawn {
+                    glyph,
+                    center: badge::seat(at(), side, 1.0),
+                    side,
+                    color: ink,
+                };
+                assert_eq!(drawn, [want], "{of}");
+                let last = scene.shapes.last().unwrap().bounds();
+                let across = (side).round();
+                let c = want.center;
+                let boxed = [
+                    Point::new(c.x - across / 2.0, c.y - across / 2.0),
+                    Point::new(c.x + across / 2.0, c.y + across / 2.0),
+                ];
+                assert!(same(last, boxed), "{of}: drawn last, over its disc");
+                let inked = (p.px.as_chunks::<4>().0.iter()).any(|px| *px == opaque(ink));
+                assert!(inked, "{of}: solid in its colour");
+            }
+        }
+    }
+
+    /// Its box is 0.86 of the disc where a set's symbol has 0.72, and it
+    /// still lies inside the disc.
+    #[test]
+    fn a_glyph_fills_more_of_its_disc_than_a_set_s_symbol() {
+        let (d, _) = shipped();
+        let (_, _, icons, none) = glyph_badge(|_| {}, Inside::Symbol(Symbol::Headphones));
+        assert_eq!(none, []);
+        let [symbol] = icons[..] else {
+            panic!("{icons:?}");
+        };
+        for (i, (_, inside)) in glyphs().into_iter().enumerate() {
+            let (scene, _, _, drawn) = glyph_badge(|_| {}, inside());
+            assert!(drawn[0].side > symbol.side * 1.15, "glyph {i}");
+            assert!(drawn[0].side < d, "glyph {i}");
+            let [d0, d1] = scene.shapes[1].bounds();
+            let [g0, g1] = scene.shapes.last().unwrap().bounds();
+            assert!(
+                d0.x < g0.x && d0.y < g0.y && g1.x < d1.x && g1.y < d1.y,
+                "glyph {i}: inside its disc"
+            );
+        }
+    }
+
+    /// Pixel for pixel, in each of the icons' styles too, since no set's
+    /// symbol is drawn for this size.
+    #[test]
+    fn a_glyph_is_the_same_in_every_icon_set() {
+        for (i, (_, inside)) in glyphs().into_iter().enumerate() {
+            let (_, tonish, _, _) = glyph_badge(|_| {}, inside());
+            for set in IconSet::ALL {
+                for style in [IconStyle::Thin, IconStyle::Duotone, IconStyle::Filled] {
+                    let with = |icons: &mut Symbols| (icons.set, icons.style) = (set, style);
+                    let (_, p, icons, drawn) = glyph_badge(with, inside());
+                    assert_eq!(icons, [], "glyph {i} in {set:?}");
+                    assert_eq!(drawn.len(), 1, "glyph {i} in {set:?}");
+                    assert!(p.px == tonish.px, "glyph {i} in {set:?}, {style:?}");
+                }
+            }
+        }
+    }
+
+    /// The kind of a Bluetooth device: the set's own symbol, filled
+    /// whatever the icons' style, so that it is in one tone as a glyph is,
+    /// in the smaller box, and where the badge is, unseated.
+    #[test]
+    fn a_symbol_without_a_glyph_draws_filled_from_the_set() {
+        let (d, _) = shipped();
+        for set in IconSet::ALL {
+            for style in [IconStyle::Line, IconStyle::Duotone, IconStyle::Filled] {
+                let with = |icons: &mut Symbols| (icons.set, icons.style) = (set, style);
+                let (scene, _, icons, glyphs) =
+                    glyph_badge(with, Inside::Symbol(Symbol::Headphones));
+                assert_eq!(glyphs, [], "{set:?}, {style:?}");
+                let want = Drawn {
+                    set,
+                    style: IconStyle::Filled,
+                    symbol: Symbol::Headphones,
+                    center: at(),
+                    side: d * SYMBOL,
+                    color: surface(),
+                };
+                assert_eq!(icons, [want], "{set:?}, {style:?}");
+                assert!(same(scene.shapes[1].bounds(), around(d, d)));
+            }
+        }
+    }
+
+    /// Wherever the badge's corner falls and at every scale, in each
+    /// style: the glyph's box lies on whole pixels, at most half a pixel
+    /// from the corner, and the ring, the disc and the line are round the
+    /// glyph's middle rather than the corner, so that the glyph stands in
+    /// the middle of its disc.
+    #[test]
+    fn a_glyph_s_badge_is_seated_on_whole_pixels_with_its_disc_round_the_glyph() {
+        for style in STYLES {
+            for scale in [1.0, 1.5, 2.0] {
+                for (x, y) in [(60.0, 60.0), (41.3, 22.75), (17.49, 30.01)] {
+                    for (i, (_, inside)) in glyphs().into_iter().enumerate() {
+                        let of = format!("{style:?} at {scale}, ({x}, {y}), glyph {i}");
+                        let corner = Point::new(x, y);
+                        let (scene, drawn) = with_pen(|pen| {
+                            pen.scale = scale;
+                            pen.icons.badge_style = style;
+                            let mut scene = Scene::new();
+                            let side = pen.icons.side;
+                            let draw = || draw(&mut scene, pen, corner, side, inside(), lilac());
+                            let ((), drawn) = badge::drawn(draw);
+                            (scene, drawn)
+                        });
+                        let [glyph] = drawn[..] else {
+                            panic!("{of}: {drawn:?}");
+                        };
+                        let c = glyph.center;
+                        assert_eq!(c, badge::seat(corner, glyph.side, scale), "{of}");
+                        let off = (c.x - x).abs().max((c.y - y).abs());
+                        assert!(off * scale <= 0.5 + 1e-3, "{of}: moved by {off}");
+                        let [g0, _] = scene.shapes.last().unwrap().bounds();
+                        for edge in [g0.x * scale, g0.y * scale] {
+                            assert!((edge - edge.round()).abs() < 1e-3, "{of}: at {edge}");
+                        }
+                        for (n, shape) in scene.shapes.iter().enumerate() {
+                            assert!(near(middle_of(&scene, n), c), "{of}: shape {n}");
+                            assert!(shape.bounds()[0].x <= g0.x, "{of}: shape {n}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// What isn't a glyph is drawn round the corner itself.
+    #[test]
+    fn a_badge_without_a_glyph_stays_where_its_corner_is() {
+        let corner = Point::new(41.3, 22.75);
+        for inside in every_inside() {
+            if matches!(inside, Inside::Symbol(Symbol::Shield) | Inside::Bang) {
+                continue;
+            }
+            let scene = with_pen(|pen| {
+                let mut scene = Scene::new();
+                let side = pen.icons.side;
+                draw(&mut scene, pen, corner, side, inside, lilac());
+                scene
+            });
+            assert!(near(middle_of(&scene, 0), corner));
+            assert!(near(middle_of(&scene, 1), corner));
+        }
     }
 }
