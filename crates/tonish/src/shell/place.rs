@@ -697,12 +697,7 @@ impl Shell {
     /// from the monitor's top edge. The bar's surface holds its grab, as
     /// any card's.
     fn hang_top(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
-        let mut place = self.place(at.output, at.surface, size)?;
-        let i = place
-            .docks
-            .iter()
-            .position(|d| d.edge.side == Side::Below)?;
-        place.docks.swap(0, i);
+        let place = self.place_top(at.output, at.surface, size)?;
         let dock = place.docks[0];
         let m = self.monitors.get(&at.output)?;
         let width = m.size().0;
@@ -712,6 +707,19 @@ impl Shell {
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
         card.step(0.0);
         Some(card)
+    }
+
+    /// As [`Shell::place`], with the edge along the monitor's top first,
+    /// the bar's where the bar is there, for a card that drops from it. None
+    /// where no edge runs along the top.
+    fn place_top(&self, output: OutputId, surface: SurfaceId, size: (f32, f32)) -> Option<Place> {
+        let mut place = self.place(output, surface, size)?;
+        let i = place
+            .docks
+            .iter()
+            .position(|d| d.edge.side == Side::Below)?;
+        place.docks.swap(0, i);
+        Some(place)
     }
 
     /// As [`Shell::place`], with the monitor's right edge first, the one
@@ -794,8 +802,11 @@ impl Shell {
     }
 
     /// As [`Shell::place`] for a card that shows `content`, with the edge it
-    /// opens from first: the one [`Shell::place_edge`] finds for a widget's
-    /// panel, where it finds one, or else the bar's.
+    /// opens from first, chosen as [`Shell::open`] chooses it, so that a
+    /// card hung again stays on the edge it opened from: the right edge for
+    /// the power menu, the top for a launcher that drops from it, the one
+    /// [`Shell::place_edge`] finds for a widget's panel, and the bar's for
+    /// every other card and wherever that edge has no room.
     pub(super) fn place_for(
         &self,
         content: Content,
@@ -803,12 +814,20 @@ impl Shell {
         surface: SurfaceId,
         size: (f32, f32),
     ) -> Option<Place> {
-        let at_edge = matches!(content, Content::Widget(name) if opens_by_setting(name));
-        (at_edge
-            .then(|| self.place_edge(output, surface, size))
-            .flatten())
-        .map(|(place, _)| place)
-        .or_else(|| self.place(output, surface, size))
+        let drops = (self.monitors.get(&output))
+            .and_then(|m| m.launcher(surface))
+            .is_some_and(|l| l.placement() == launcher::Placement::Top);
+        let place = match content {
+            Content::Widget(name) if name == power::NAME => self.place_right(output, surface, size),
+            Content::Widget(name) if name == launcher::NAME => {
+                (drops.then(|| self.place_top(output, surface, size))).flatten()
+            }
+            Content::Widget(name) if opens_by_setting(name) => {
+                (self.place_edge(output, surface, size)).map(|(place, _)| place)
+            }
+            _ => None,
+        };
+        place.or_else(|| self.place(output, surface, size))
     }
 
     /// A card `size` large out of the edge [`Shell::place_edge`] finds, where

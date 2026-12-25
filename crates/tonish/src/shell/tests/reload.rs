@@ -81,6 +81,96 @@ fn turned_down_the_side_the_bar_s_card_goes_where_its_panels_open() {
     assert_eq!(card(&shell).1, 0);
 }
 
+/// The side the open card hangs on its edge, and its box on the monitor.
+fn hangs_at(shell: &Shell) -> (Side, (f32, f32, f32, f32)) {
+    let p = shell.popup.as_ref().expect("the card stays open");
+    assert!(!p.closing());
+    (p.edge.side, card_rect(shell))
+}
+
+/// Out of the right edge, which it opened from, rather than from the bar,
+/// whose edge is the first a card hangs from.
+#[test]
+fn a_save_leaves_the_open_power_menu_on_the_right_edge() {
+    let power = |fields: &str| {
+        format!(
+            r#"return {{ widgets = {{ right = {{ "power", "clock" }} }},
+                power = {{ lock = "true", logout = "true" }}, {fields} }}"#
+        )
+    };
+    let saved = Saved::new("power-menu", &power(""));
+    let mut shell = saved.shell();
+    assert_eq!(shell.message("power open").text, "ok");
+    play(&mut shell, 1.5);
+    let before = hangs_at(&shell);
+    assert_eq!((before.0, before.1.2), (Side::Left, 1920.0));
+    saved.save(&mut shell, &power("font = { size = 14 }"));
+    play(&mut shell, 1.5);
+    assert_eq!(hangs_at(&shell), before);
+}
+
+/// From the monitor's top beside a bar down a side, rather than from that
+/// bar's side.
+#[test]
+fn a_save_leaves_the_open_launcher_where_it_dropped_from() {
+    let dropped = |fields: &str| {
+        clock_and(&format!(
+            "bar = {{ orientation = Orientation.Vertical }},
+            launcher = {{ position = {{ vertical = Position.Top }} }}, {fields}"
+        ))
+    };
+    let saved = Saved::new("launcher-dropped", &dropped(""));
+    let mut shell = saved.shell();
+    assert_eq!(shell.message("launcher open").text, "ok");
+    play(&mut shell, 1.5);
+    let before = hangs_at(&shell);
+    assert_eq!((before.0, before.1.1), (Side::Below, 0.0));
+    saved.save(&mut shell, &dropped("font = { size = 14 }"));
+    play(&mut shell, 1.5);
+    let after = hangs_at(&shell);
+    assert_eq!((after.0, after.1.1), (Side::Below, 0.0));
+}
+
+/// Free of every edge, where a launcher in the monitor's middle opens.
+#[test]
+fn a_save_leaves_the_open_launcher_in_the_middle() {
+    let middle = |fields: &str| {
+        clock_and(&format!(
+            "launcher = {{ position = {{ horizontal = Position.Center }} }}, {fields}"
+        ))
+    };
+    let saved = Saved::new("launcher-middle", &middle(""));
+    let mut shell = saved.shell();
+    assert_eq!(shell.message("launcher open").text, "ok");
+    play(&mut shell, 1.5);
+    let before = hangs_at(&shell);
+    saved.save(&mut shell, &middle("font = { size = 14 }"));
+    play(&mut shell, 1.5);
+    assert_eq!(hangs_at(&shell), before);
+}
+
+/// A tray icon's menu belongs to its icon, wherever `panel.opens` has the
+/// widgets' panels open.
+#[test]
+fn a_save_leaves_an_open_tray_menu_under_its_icon() {
+    let tray =
+        |fields: &str| format!(r#"return {{ widgets = {{ right = {{ "tray" }} }}, {fields} }}"#);
+    crate::widgets::tray::stand_in(&["Chat"]);
+    let saved = Saved::new("tray-menu", &tray(""));
+    let mut shell = saved.shell();
+    let on = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, crate::widgets::tray::NAME);
+    shell.pressed(on, at, Button::Right);
+    shell.released(on, at, Button::Right);
+    assert!(shell.shows(Content::Widget(crate::widgets::tray::NAME)));
+    play(&mut shell, 1.5);
+    let before = hangs_at(&shell);
+    assert_eq!(before.0, Side::Below);
+    saved.save(&mut shell, &tray("panel = { opens = Opens.Right }"));
+    play(&mut shell, 1.5);
+    assert_eq!(hangs_at(&shell), before);
+}
+
 #[test]
 fn only_a_shell_read_from_a_file_watches_it() {
     // Every shell follows the desktop: its light or dark, and its palettes.
