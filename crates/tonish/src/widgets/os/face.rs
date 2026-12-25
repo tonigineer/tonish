@@ -23,9 +23,10 @@ pub(super) enum Face {
     Missing,
 }
 
-/// The pictures kept: at most the one the panel shows at each monitor's
-/// scale, and the one before it while a new file takes its place.
-const KEPT: usize = 4;
+/// The pictures kept: the small one and the large one the panel shows, at
+/// a few monitors' scales, or those before them while a new file takes
+/// their place.
+const KEPT: usize = 6;
 
 type Key = (PathBuf, SystemTime, usize);
 
@@ -57,6 +58,16 @@ pub(super) fn face(path: &Path, written: SystemTime, px: usize) -> Face {
         }
     });
     Face::Coming
+}
+
+/// Keeps `pixmap` as the picture made from the file at `path`, so that a
+/// test draws it without a file or a thread.
+#[cfg(test)]
+pub(super) fn made(path: &Path, written: SystemTime, px: usize, pixmap: Arc<Pixmap>) {
+    let key = (path.to_owned(), written, px);
+    let mut made = lock(&MADE);
+    made.retain(|(k, _)| *k != key);
+    made.push((key, Face::Ready(pixmap)));
 }
 
 /// `picture` cut to a square from its middle, `px` pixels across, and

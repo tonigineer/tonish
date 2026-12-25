@@ -49,8 +49,16 @@ const BAND_FACTS: [&str; 2] = ["Uptime", "Packages"];
 const SYSTEM_LINES: usize = 3;
 /// The user's tile under the band: how high it is, and how far across the
 /// picture on it is.
-const USER: f32 = 44.0;
-const FACE: f32 = 28.0;
+const USER: f32 = 66.0;
+const FACE: f32 = 40.0;
+/// How far across the picture is under the pointer, and the lines of the
+/// user's tile down it: the name's, the account's and the groups'.
+const FACE_LARGE: f32 = 128.0;
+const USER_LINES: [f32; 3] = [23.0, 40.0, 55.0];
+/// How much higher a line of the system's tile is where a fact on it has a
+/// note, which stands under the fact's value on a line of its own: beside
+/// it, `Wayland + XWayland` is cut short in half the tile's width.
+const NOTE: f32 = 13.0;
 /// A tile of rows: where its first row's line is on it, how far apart the
 /// rows are, and the room under the last; and the room under the last
 /// tile, as the sound's panel has it.
@@ -289,32 +297,23 @@ impl Os {
 
     /// The user's tile, its top `top` down the layout: the picture, round,
     /// or the name's first letter on a disc in `color` while it comes and
-    /// where there is none; the name; and at the right the login name at
-    /// the host, or the host alone.
-    fn draw_user(&self, s: &mut Sheet, top: f32, info: &Info, color: Rgba) {
+    /// where there is none; the name, with the login name at the host at
+    /// the right; and under them the account's number, home and groups.
+    /// Returns the picture's box.
+    fn draw_user(&self, s: &mut Sheet, top: f32, info: &Info, color: Rgba) -> [Point; 2] {
         let (left, right) = (s.left(), s.right());
         s.tile(left, right, top, top + USER);
         let pad = s.g(PAD);
         let side = s.g(FACE);
-        let (size, line) = (s.g(12.5), top + USER / 2.0 + 4.5);
-        let center = Point::new(
-            left + pad + side / 2.0,
-            s.pen.capitals(s.p0.y + s.g(line), size),
-        );
-        let px = (side * s.pen.scale).round().max(1.0) as usize;
-        let made = match &info.face {
-            Some((path, written)) => face::face(path, *written, px),
-            None => face::Face::Missing,
-        };
-        match made {
-            face::Face::Ready(pixmap) => {
-                let at = Point::new(center.x - side / 2.0, center.y - side / 2.0);
-                s.scene.push(Bitmap::new(pixmap, at, s.pen.scale, s.fade));
+        let center = Point::new(left + pad + side / 2.0, s.p0.y + s.g(top + USER / 2.0));
+        let corner = Point::new(center.x - side / 2.0, center.y - side / 2.0);
+        let (size, line) = (s.g(12.5), top + USER_LINES[0]);
+        match self.face(s, info, side) {
+            Some(pixmap) => {
+                s.scene
+                    .push(Bitmap::new(pixmap, corner, s.pen.scale, s.fade));
             }
-            coming => {
-                if matches!(coming, face::Face::Coming) {
-                    self.waiting.set(true);
-                }
+            None => {
                 s.scene.push(Circle {
                     center,
                     r: side / 2.0,
@@ -323,20 +322,79 @@ impl Os {
                 let initial: String = (info.user.chars().take(1))
                     .flat_map(char::to_uppercase)
                     .collect();
-                let (at, ink) = (Point::new(center.x, s.p0.y + s.g(line)), s.faded(color));
-                s.pen.write(s.scene, &initial, at, Align::Middle, size, ink);
+                let big = s.g(16.0);
+                let at = Point::new(center.x, center.y + big * 0.36);
+                let ink = s.faded(color);
+                s.pen.write(s.scene, &initial, at, Align::Middle, big, ink);
             }
         }
-        let x = left + pad + side + s.g(10.0);
+        let x = left + pad + side + s.g(12.0);
         let (at, small, ink) = (s.at(right - pad, line), s.g(10.5), s.ink(0.5));
-        // The host alone where the name is the login name, said once.
-        let login = format!("{}@", info.user);
-        let host = (info.user_host.strip_prefix(&login)).unwrap_or(&info.user_host);
-        s.pen.write(s.scene, host, at, Align::End, small, ink);
-        let room = (right - pad - x) * 0.6;
+        s.pen
+            .write(s.scene, &info.user_host, at, Align::End, small, ink);
+        let room = (right - pad - x) * 0.55;
         let name = s.pen.fit_in(Family::Sans, &info.user, room, size);
         let (at, ink) = (s.at(x, line), s.ink(0.92));
         s.pen.write(s.scene, &name, at, Align::Start, size, ink);
+        // Under the name, small: the number and the home, and the groups,
+        // as many as the line holds.
+        let small = s.g(10.0);
+        let account: Vec<String> = [("UID", &info.uid), ("Home", &info.home)]
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(name, value)| format!("{name} {value}"))
+            .collect();
+        let lines = [account.join("  ·  "), info.groups.join(" · ")];
+        for (text, y) in lines.iter().zip(&USER_LINES[1..]) {
+            let text = s.pen.fit_in(Family::Sans, text, right - pad - x, small);
+            let (at, ink) = (s.at(x, top + y), s.ink(0.5));
+            s.pen.write(s.scene, &text, at, Align::Start, small, ink);
+        }
+        [corner, Point::new(corner.x + side, corner.y + side)]
+    }
+
+    /// The user's picture `side` across, or none while it comes, which
+    /// has the panel drawn again soon, and where there is none.
+    fn face(&self, s: &Sheet, info: &Info, side: f32) -> Option<Arc<Pixmap>> {
+        let (path, written) = info.face.as_ref()?;
+        let px = (side * s.pen.scale).round().max(1.0) as usize;
+        match face::face(path, *written, px) {
+            face::Face::Ready(pixmap) => Some(pixmap),
+            face::Face::Coming => {
+                self.waiting.set(true);
+                None
+            }
+            face::Face::Missing => None,
+        }
+    }
+
+    /// The picture large, over what is under it, from the corner of the
+    /// small one at `small`, while the pointer is on that; on a disc of the
+    /// panel's own colour, which parts it from the tiles' text.
+    fn draw_face_large(
+        &self,
+        s: &mut Sheet,
+        small: [Point; 2],
+        info: &Info,
+        pointer: Option<Point>,
+    ) {
+        let r = (small[1].x - small[0].x) / 2.0;
+        let center = Point::new(small[0].x + r, small[0].y + r);
+        if !pointer.is_some_and(|at| (at.x - center.x).hypot(at.y - center.y) <= r) {
+            return;
+        }
+        let side = s.g(FACE_LARGE);
+        let Some(pixmap) = self.face(s, info, side) else {
+            return;
+        };
+        let rim = s.g(3.0);
+        s.scene.push(Circle {
+            center: Point::new(small[0].x + side / 2.0, small[0].y + side / 2.0),
+            r: side / 2.0 + rim,
+            color: s.faded(s.pen.theme.surface),
+        });
+        s.scene
+            .push(Bitmap::new(pixmap, small[0], s.pen.scale, s.fade));
     }
 
     /// What the panel tells, read again once it is older than [`FRESH`].
@@ -374,8 +432,14 @@ impl Os {
     }
 
     pub(super) fn card_size(&self) -> (f32, f32) {
-        let [.., hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        let [.., hardware] = self.tiles(HARDWARE_ROWS + monitors().len().max(1));
         (self.grown(WIDTH), self.grown(hardware.1 + FOOT))
+    }
+
+    /// The panel's tiles with `hardware` rows on the hardware's, as
+    /// [`tiles`] lays them out for the notes the system's facts have now.
+    fn tiles(&self, hardware: usize) -> [(f32, f32); 3] {
+        tiles(hardware, noted(&system_facts(&self.info())))
     }
 
     fn draw_card(
@@ -391,8 +455,7 @@ impl Os {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let color = self.hue(s.pen.theme);
         let second = s.pen.theme.secondary;
-        let (band, system): (Vec<Fact>, Vec<Fact>) =
-            (info.facts().into_iter()).partition(|(name, ..)| BAND_FACTS.contains(name));
+        let (band, system): (Vec<Fact>, Vec<Fact>) = (info.facts().into_iter()).partition(is_band);
         let fact = |name: &str| {
             (band.iter())
                 .find(|(n, ..)| *n == name)
@@ -422,8 +485,8 @@ impl Os {
         );
 
         let hardware = info.hardware(&monitors(), figures.gpu.as_deref());
-        let [user_tile, system_tile, hardware_tile] = tiles(hardware.len());
-        self.draw_user(&mut s, user_tile.0, &info, color);
+        let [user_tile, system_tile, hardware_tile] = tiles(hardware.len(), noted(&system));
+        let face = self.draw_user(&mut s, user_tile.0, &info, color);
         // The boots' statistics take the place of both tiles once the
         // pointer has rested on the uptime, and while it is on them.
         let (left, right) = (s.left(), s.right());
@@ -458,20 +521,21 @@ impl Os {
             uptime_stats(&mut s, below, color, &now, pointer);
             (s.fade, s.p0.y) = (fade * (1.0 - up), p0.y);
         }
-        if up >= 1.0 {
-            return;
+        if up < 1.0 {
+            cells(&mut s, system_tile.0, "System", &system, color);
+            let memory = info.memory.share();
+            let heading = ("Hardware", std::env::consts::ARCH);
+            rows(
+                &mut s,
+                hardware_tile.0,
+                heading,
+                &hardware,
+                color,
+                Some((3, memory)),
+            );
         }
-        cells(&mut s, system_tile.0, "System", &system, color);
-        let memory = info.memory.share();
-        let heading = ("Hardware", std::env::consts::ARCH);
-        rows(
-            &mut s,
-            hardware_tile.0,
-            heading,
-            &hardware,
-            color,
-            Some((3, memory)),
-        );
+        s.fade = fade;
+        self.draw_face_large(&mut s, face, &info, pointer);
     }
 }
 
@@ -480,12 +544,31 @@ fn tile_height(rows: usize) -> f32 {
     FIRST + rows.saturating_sub(1) as f32 * ROW + UNDER
 }
 
-/// The user's tile, the system's and the hardware's, with `hardware` rows,
-/// each its top and its bottom down the layout.
-fn tiles(hardware: usize) -> [(f32, f32); 3] {
+/// Whether `fact` is one of the band's figures rather than the system's
+/// tile's.
+fn is_band(fact: &Fact) -> bool {
+    BAND_FACTS.contains(&fact.0)
+}
+
+/// The facts on the system's tile, those the band leaves.
+fn system_facts(info: &Info) -> Vec<Fact> {
+    (info.facts().into_iter()).filter(|f| !is_band(f)).collect()
+}
+
+/// How many lines of `facts`, two to a line, have a fact with a note.
+fn noted(facts: &[Fact]) -> usize {
+    (facts.chunks(2))
+        .filter(|line| line.iter().any(|(.., note)| !note.is_empty()))
+        .count()
+}
+
+/// The user's tile, the system's, `noted` of whose lines have a note, and
+/// the hardware's, with `hardware` rows, each its top and its bottom down
+/// the layout.
+fn tiles(hardware: usize, noted: usize) -> [(f32, f32); 3] {
     let user = (sheet::BAND, sheet::BAND + USER);
     let top = user.1 + SPACE;
-    let system = (top, top + tile_height(SYSTEM_LINES));
+    let system = (top, top + tile_height(SYSTEM_LINES) + noted as f32 * NOTE);
     let top = system.1 + SPACE;
     [user, system, (top, top + tile_height(hardware))]
 }
@@ -548,25 +631,32 @@ fn rule_under(s: &mut Sheet, x0: f32, x1: f32, y: f32) {
 }
 
 /// A tile whose top is `top`, titled `title`, with `facts` two to a line, a
-/// fact's note after its value, and a faint rule between two lines.
+/// fact's note under its value, on a line that is [`NOTE`] higher for it,
+/// and a faint rule between two lines.
 fn cells(s: &mut Sheet, top: f32, title: &str, facts: &[Fact], color: Rgba) {
     let lines = facts.len().div_ceil(2);
     let (left, right) = (s.left(), s.right());
-    s.tile(left, right, top, top + tile_height(lines));
+    let bottom = top + tile_height(lines) + noted(facts) as f32 * NOTE;
+    s.tile(left, right, top, bottom);
     let (x0, x1) = tile_heading(s, top, (title, ""), color);
     let gap = s.g(PAD * 2.0);
     let half = (x1 - x0 - gap) / 2.0;
-    for (k, (name, value, note)) in facts.iter().enumerate() {
-        let y = top + FIRST + (k / 2) as f32 * ROW;
-        let a = x0 + (half + gap) * (k % 2) as f32;
-        let value = match note.as_str() {
-            "" => value.clone(),
-            note => format!("{value} {note}"),
-        };
-        s.cell([a, a + half], y, name, &value, None);
-        if k % 2 == 0 && k / 2 + 1 < lines {
-            rule_under(s, x0, x1, y);
+    let mut y = top + FIRST;
+    for (l, line) in facts.chunks(2).enumerate() {
+        let mut low = 0.0;
+        for (k, (name, value, note)) in line.iter().enumerate() {
+            let a = x0 + (half + gap) * k as f32;
+            s.cell([a, a + half], y, name, value, None);
+            if !note.is_empty() {
+                low = NOTE;
+                let (at, size, ink) = (s.at(a + half, y + NOTE), s.g(10.0), s.ink(0.6));
+                s.pen.write(s.scene, note, at, Align::End, size, ink);
+            }
         }
+        if l + 1 < lines {
+            rule_under(s, x0, x1, y + low);
+        }
+        y += ROW + low;
     }
 }
 
@@ -1045,7 +1135,7 @@ mod tests {
             let s = Sheet::new(&mut scene, pen, rect[0], os.size, 1.0).wide(WIDTH);
             ([s.pair_figure(0), s.pair_figure(1)], (s.left(), s.right()))
         });
-        let [_, system, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        let [_, system, hardware] = os.tiles(HARDWARE_ROWS + monitors().len().max(1));
         let below = (system.0, hardware.1);
         // The tile in their place, as wide as the panel's lines and as high
         // as both tiles it stands for, and whether the system's tile shows.
@@ -1093,6 +1183,98 @@ mod tests {
         assert_eq!(stats(Some(middle(figures[1]))), facts, "the packages");
     }
 
+    /// A fact with a note has it under its value, on a line of the
+    /// system's tile that is higher for it, which pushes the hardware's
+    /// tile and the panel's foot down by as much.
+    #[test]
+    fn a_note_stands_under_its_fact_on_a_higher_line() {
+        let fact = |name, note: &str| (name, "x".to_owned(), note.to_owned());
+        let plain = [fact("a", ""), fact("b", ""), fact("c", ""), fact("d", "")];
+        let one = [
+            fact("a", ""),
+            fact("b", "+ y"),
+            fact("c", ""),
+            fact("d", ""),
+        ];
+        let both = [
+            fact("a", "+ y"),
+            fact("b", "+ y"),
+            fact("c", "+ y"),
+            fact("d", ""),
+        ];
+        assert_eq!((noted(&plain), noted(&one), noted(&both)), (0, 1, 2));
+        let [_, system, hardware] = tiles(4, 0);
+        let [_, higher, lower] = tiles(4, 1);
+        assert_eq!(higher.1 - system.1, NOTE);
+        assert_eq!((lower.0 - hardware.0, lower.1 - hardware.1), (NOTE, NOTE));
+        // The tile drawn is as high as the layout has it, and the note is
+        // written lower than its fact's value.
+        let drawn = |facts: &[Fact]| {
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
+                cells(
+                    &mut s,
+                    system.0,
+                    "System",
+                    facts,
+                    Rgba::from_hex(0xffffff, 1.0),
+                );
+            });
+            let [a, b] = scene.shapes[0].bounds();
+            (b.y - a.y, scene.shapes.len())
+        };
+        let (flat, shapes) = drawn(&plain);
+        let (high, more) = drawn(&one);
+        assert_eq!(high - flat, NOTE);
+        assert!(more > shapes, "the note is written");
+    }
+
+    /// With the pointer on the picture, it shows large from the small one's
+    /// corner, over the tiles; off it, and without a picture, only small.
+    #[test]
+    fn the_picture_shows_large_under_the_pointer() {
+        let os = read_arch();
+        let path = Path::new("/nowhere/.face");
+        let written = std::time::SystemTime::UNIX_EPOCH;
+        if let Some((_, info)) = &mut *os.info.borrow_mut() {
+            info.face = Some((path.to_owned(), written));
+        }
+        for side in [FACE, FACE_LARGE] {
+            let px = side as usize;
+            face::made(
+                path,
+                written,
+                px,
+                Pixmap::new((px, px), vec![255; px * px * 4]),
+            );
+        }
+        let (w, h) = os.panel_size();
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        // The squares drawn, by how far across they are.
+        let squares = |pointer| {
+            let mut scene = Scene::new();
+            with_pen(|pen| os.draw_panel(&mut scene, rect, 1.0, pointer, pen));
+            let mut sides: Vec<f32> = (scene.shapes.iter())
+                .map(|s| s.bounds())
+                .map(|[a, b]| (b.x - a.x, b.y - a.y))
+                .filter(|(w, h)| w == h && (*w == FACE || *w == FACE_LARGE))
+                .map(|(w, _)| w)
+                .collect();
+            sides.sort_by(f32::total_cmp);
+            sides
+        };
+        let on = with_pen(|pen| {
+            let mut none = Scene::new();
+            let s = Sheet::new(&mut none, pen, rect[0], os.size, 1.0).wide(WIDTH);
+            Point::new(s.left() + PAD + FACE / 2.0, sheet::BAND + USER / 2.0)
+        });
+        assert_eq!(squares(None), [FACE]);
+        assert_eq!(squares(Some(on)), [FACE, FACE_LARGE]);
+        let beside = Point::new(on.x + FACE, on.y);
+        assert_eq!(squares(Some(beside)), [FACE]);
+    }
+
     /// The pointer has rested where it is for as long as the statistics
     /// wait for it.
     fn rest(os: &Os) {
@@ -1118,7 +1300,7 @@ mod tests {
             let [x0, x1] = s.pair_figure(0);
             Point::new((x0 + x1) / 2.0, sheet::BAND / 2.0)
         });
-        let [_, system, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        let [_, system, hardware] = os.tiles(HARDWARE_ROWS + monitors().len().max(1));
         // The tops of the shapes as high as both tiles together: the
         // statistics' tile, wherever it is on its way.
         let tile_tops = |os: &Os| {
