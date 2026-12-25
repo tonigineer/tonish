@@ -720,11 +720,12 @@ fn a_panel_in_the_corner_casts_no_shadow_on_the_frame_beside_it() {
     }
 }
 
-/// On a monitor at 1.25 with tonish's own scale at 1.25, the frame's edge
-/// along the top lands a quarter into a physical pixel's row, which the
-/// frame's own surface covers a quarter of. Along the panel's top, from
-/// its side to the frame's right side, that row is the panel's fill
-/// alone, under a row of the frame's colour alone: no row of the two
+/// On a monitor at 1.25 with tonish's own scale at 1.25, a surface's edge
+/// at the frame's along the top lands a quarter into a physical pixel's
+/// row, and the frame's shape has its edge where that row starts
+/// ([`frame::Frame::lands`](crate::frame::Frame::lands)). Along the panel's
+/// top, from its side to the frame's right side, that row is the panel's
+/// fill alone, under a row of the frame's colour alone: no row of the two
 /// mixed, or of what lies under both, runs between a frame and a panel
 /// of another colour.
 #[test]
@@ -737,7 +738,7 @@ fn a_panel_in_the_corner_fills_the_row_the_frame_s_edge_above_it_ends_in() {
         let (shown, _, fill, [p0, p1]) = cornered_at_1_25(&look, r##"color = "#1a130b""##);
         assert_eq!(fill, [0xf3, 0xfa, 0xff, 0xff]);
         let factor = 1.25 * 1.25;
-        assert_eq!(p0.y * factor, 16.25);
+        assert!((p0.y * factor - 16.0).abs() < 1e-3, "{}", p0.y * factor);
         let columns = (p0.x * factor).ceil() as usize..(p1.x * factor) as usize;
         for x in columns {
             for (y, color) in [(15, dark), (16, fill)] {
@@ -773,4 +774,34 @@ fn a_panel_opened_at_another_edge_leaves_a_short_bar_as_it_is() {
     play(&mut shell, 1.5);
     assert_eq!(card_rect(&shell), (1472.0, 826.0, 1912.0, 1072.0));
     assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
+}
+
+/// On a monitor at 1.25 with tonish's own scale at 1.25: left of where the
+/// panel's top begins to curve into the frame's edge, 14 from the panel's
+/// side, the rows about that edge show what they show far from the panel,
+/// the frame alone, without a shadow. The liquid's box runs on 2 past the
+/// curve, and fills the edge there as far as the edge's overlap: over an
+/// edge that ended inside a pixel's row, that lay on the frame's own soft
+/// row as a short lighter stretch beside the joint.
+#[test]
+fn a_panel_in_the_corner_leaves_the_frame_s_edge_beside_its_joint_as_it_is() {
+    let cream = r##"theme = { overrides = {
+        dark = { surface = "#fffaf3" }, light = { surface = "#fffaf3" } } }"##;
+    let look = format!(
+        "border = 0, shadow = {{ strength = 0 }}, panel = {{ inverse_radius = 14 }}, {cream}"
+    );
+    let (shown, _, _, [p0, _]) = cornered_at_1_25(&look, r##"color = "#1a130b""##);
+    let factor = 1.25 * 1.25;
+    let curve = ((p0.x - 14.0) * factor).floor() as usize;
+    let edge = (p0.y * factor).round() as usize;
+    for y in edge - 2..=edge + 2 {
+        let far = crate::testing::at(&shown, 1920, (curve - 200, y));
+        for x in curve - 20..curve {
+            let px = crate::testing::at(&shown, 1920, (x, y));
+            assert!(
+                crate::testing::near(px, far, 2),
+                "({x}, {y}) is {px:?}, as BGRA, and {far:?} far from the panel"
+            );
+        }
+    }
 }

@@ -151,6 +151,30 @@ impl Frame {
         }
     }
 
+    /// Where an edge of its shape at `v`, in the app's pixels, lies: where
+    /// a surface's edge there [lands](landing::landed), and on a
+    /// [grid](Self::grid), on the whole physical pixel nearest that. A
+    /// whole logical pixel ends inside a physical one there, at 1.25 three
+    /// times in four, and an edge drawn at it would cover a part of that
+    /// pixel's row all along the frame, through which the window under it
+    /// shows as a line. The surfaces reach on to the grid past the edge, so
+    /// they cover it wherever it goes. Half a pixel goes away from the
+    /// monitor's start, as Hyprland rounds a window's box.
+    pub fn lands(&self, v: f32) -> f32 {
+        self.on_pixel(landing::landed(v, self.zoom))
+    }
+
+    /// `v`, in the app's pixels, on the whole physical pixel nearest it
+    /// where its surfaces keep to a [grid](Self::grid), as its shape's
+    /// edges are ([`Frame::lands`]).
+    pub fn on_pixel(&self, v: f32) -> f32 {
+        if !self.gridded() {
+            return v;
+        }
+        let pixel = self.scale * self.zoom;
+        (v * pixel).round() / pixel
+    }
+
     /// The radius of its inside corners at its line's outside, which keep
     /// their centres: tighter than its `inverse_radius` by the line's width,
     /// so that the line keeps its width round them.
@@ -363,13 +387,14 @@ impl Layout {
         for i in hang::near(side) {
             radii[i] = near_radius;
         }
-        // Its edges where the tiles' surfaces land, which the tiles are
-        // clipped to and the cards hang from: an edge between two pixels of
-        // the surface it is drawn on would put the line inside it partly
-        // past the surface, and a card hung from the landed edge would hang
-        // a fraction of a pixel off the shape's, which the line would show
-        // as a step.
-        let land = |p: Point| landing::point(p, f.zoom);
+        // Its edges where the tiles' surfaces land, or on a grid, on the
+        // physical pixel nearest that ([`Frame::lands`]), which the tiles
+        // are clipped to and the cards hang from: an edge between two
+        // pixels of the surface it is drawn on would put the line inside it
+        // partly past the surface, and a card hung from the landed edge
+        // would hang a fraction of a pixel off the shape's, which the line
+        // would show as a step.
+        let land = |p: Point| Point::new(f.lands(p.x), f.lands(p.y));
         let joined = joined.map(|j| Joined {
             p0: land(j.p0),
             p1: land(j.p1),
@@ -451,10 +476,11 @@ pub fn edges(
             (side, p.x, (p.y.min(q.y), p.y.max(q.y)))
         };
         // Where the frame's shape has its edge, as `Layout` lands it.
-        let edge = f.map_or(edge, |f| landing::landed(edge, f.zoom));
+        let edge = f.map_or(edge, |f| f.lands(edge));
         // Over the frame's line, and without one, back to where the
-        // physical pixel the edge lands in starts: the edge lands on a
-        // whole logical pixel, which on a monitor at 1.25 ends inside a
+        // physical pixel the edge lands in starts, which is the edge
+        // itself on a grid. Without one, at a monitor's scale such as 1.1,
+        // the edge lands on a whole logical pixel, which ends inside a
         // physical one. The frame's own surface covers a part of that
         // pixel, and a fill that began at the edge would cover the rest of
         // it over that, so that what lies under both would show through
@@ -525,7 +551,7 @@ const ON_GRID: f32 = 1e-3;
 /// How far from a whole physical pixel, in physical pixels, an edge counts
 /// as on it: one that lands on it comes back a rounding error off, and its
 /// overlap would otherwise reach a whole pixel further.
-const ON_PIXEL: f32 = 1e-3;
+pub(crate) const ON_PIXEL: f32 = 1e-3;
 
 /// Which way an edge goes onto the grid.
 #[derive(Clone, Copy)]
@@ -909,6 +935,37 @@ mod tests {
         ] {
             assert_eq!(grid(scale), step, "at {scale}");
         }
+    }
+
+    /// A frame 10 wide at tonish's `scale` on a monitor at `monitor`.
+    fn frame(scale: f32, monitor: f32) -> Frame {
+        let shipped = config::Config::default();
+        let c = config::Config {
+            scale,
+            frame: config::Frame {
+                width: 10.0,
+                ..shipped.frame
+            },
+            ..shipped
+        };
+        Frame::new(&c, monitor).expect("a frame 10 wide shows")
+    }
+
+    /// At 1.25 on a monitor at 1.25, a physical pixel is 1.5625 of
+    /// tonish's: an edge at 10 lands at 16.25 of them and lies on 16, and
+    /// one at 40 lands at 62.5 and lies on 63, where Hyprland's
+    /// `std::round` puts a window's edge there. At 1.1 the monitor has no
+    /// grid, and the edge stays where a surface's lands.
+    #[test]
+    fn on_a_grid_an_edge_lies_on_the_nearest_whole_physical_pixel_and_a_half_goes_up() {
+        let f = frame(1.25, 1.25);
+        for (v, pixel) in [(10.0, 16.0), (40.0, 63.0), (0.0, 0.0)] {
+            assert_eq!(f.lands(v) * 1.5625, pixel, "an edge at {v}");
+            assert_eq!(f.on_pixel(v) * 1.5625, pixel, "an edge landed at {v}");
+        }
+        let f = frame(1.25, 1.1);
+        assert_eq!(f.lands(18.0), landing::landed(18.0, 1.25));
+        assert_eq!(f.on_pixel(18.4), 18.4);
     }
 
     #[test]

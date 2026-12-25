@@ -212,7 +212,8 @@ impl Shell {
         // surface's edges to whole logical pixels at the zoom, and a card
         // hung from the edge unrounded leaves a seam of up to half a pixel,
         // or overlaps it. The bar's own runs on to its box's inner end, as
-        // it lands, and a frame's inner edge lands as a tile of its does.
+        // it lands, and a frame's inner edge lies where the frame's shape
+        // has it ([`frame::Frame::lands`]).
         let landed = |v: f32| landing::landed(v, config.scale);
         let shown = match side {
             Side::Below => (far.y, near.y),
@@ -221,18 +222,28 @@ impl Shell {
             Side::Left => (near.x, far.x),
         };
         let shown = match merged {
-            Some(_) => (landed(edge), landed(back)),
+            Some(f) => (f.lands(edge), landed(back)),
             None => shown,
         };
         // The bar's surface draws its line from where its own top or left
         // lands, so the line lies up to this far from the edge as it lands.
         let moved = (shown.0 - edge).abs() + (shown.1 - back).abs();
         let (edge, back) = shown;
+        // Inside a frame its body is part of the frame's shape, whose edges
+        // lie on whole physical pixels on a grid, the bar's with them. The
+        // line lies inside that edge, so this moves nothing off it.
+        let edge = panel.frame.map_or(edge, |f| f.on_pixel(edge));
         let pixel = monitor.own_scale() * config.scale;
         let reach = panel.edges.border + moved;
+        // An edge on a whole pixel comes back a rounding error off it, and
+        // would otherwise reach a whole pixel further.
         let overlap = match side {
-            Side::Below | Side::Right => edge - ((edge - reach) * pixel).floor() / pixel,
-            Side::Above | Side::Left => ((edge + reach) * pixel).ceil() / pixel - edge,
+            Side::Below | Side::Right => {
+                edge - ((edge - reach) * pixel + frame::ON_PIXEL).floor() / pixel
+            }
+            Side::Above | Side::Left => {
+                ((edge + reach) * pixel - frame::ON_PIXEL).ceil() / pixel - edge
+            }
         };
         let bar_straight = (
             origin + panel.room() + first,

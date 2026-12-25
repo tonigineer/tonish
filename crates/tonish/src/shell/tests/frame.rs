@@ -699,3 +699,41 @@ fn at_a_scale_of_1_25_no_pixel_between_the_frame_s_surfaces_shows_through() {
         }
     }
 }
+
+/// On a monitor at 1.25 with tonish's own scale at 1.25, across each of
+/// the frame's inside edges, the bar's along the left for the frame's
+/// there, clear of the corners: every physical pixel is the frame's whole
+/// or none of it. An edge that ended inside a pixel's row would leave it
+/// a part of the frame over the window under it, a thin line of the two
+/// mixed all along the frame.
+#[test]
+fn at_a_scale_of_1_25_the_frame_s_inside_edges_land_on_whole_physical_pixels() {
+    let source = r#"return { scale = 1.25, border = 0,
+        widgets = { left = {}, center = {}, right = {} },
+        bar = { orientation = Orientation.Vertical, thickness = 40 },
+        frame = { width = 10, inverse_radius = 25 } }"#;
+    let mut shell = Shell::new(source.into());
+    let shown = shown_at_1_25(&mut shell, Instant::now());
+    let alpha = |x: usize, y: usize| crate::testing::at(&shown, 1920, (x, y))[3];
+    let sides = [
+        ("top", 8..28, 150..1800, true),
+        ("bottom", 1172..1192, 150..1800, true),
+        ("left", 50..75, 100..1100, false),
+        ("right", 1895..1915, 100..1100, false),
+    ];
+    for (side, across, along, rows) in sides {
+        let mut seen = [false; 2];
+        for a in across {
+            for b in along.clone().step_by(50) {
+                let (x, y) = if rows { (b, a) } else { (a, b) };
+                let alpha = alpha(x, y);
+                assert!(
+                    alpha == 0 || alpha == 255,
+                    "{side}: ({x}, {y}) is covered {alpha} of 255"
+                );
+                seen[usize::from(alpha == 255)] = true;
+            }
+        }
+        assert_eq!(seen, [true; 2], "{side}: the edge lies elsewhere");
+    }
+}
