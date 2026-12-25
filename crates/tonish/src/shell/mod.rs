@@ -78,6 +78,15 @@ pub struct Shell {
     /// Escape or a choice. The power menu takes the grab all the same
     /// ([`App::popup_grab`](engine::App::popup_grab)).
     from_key: bool,
+    /// The command line carries out what was typed on it, so a panel that
+    /// opens meanwhile opens from the line rather than from a press or a
+    /// key binding.
+    from_line: bool,
+    /// The card open now was opened from the command line: it hangs in the
+    /// monitor's top left corner whatever `panel.opens` says
+    /// ([`Shell::opens_at`]), since no pointer is at its widget and the
+    /// eyes are on the line.
+    by_line: bool,
     /// The command line ran `quit`, which [`App::to_quit`] answers, as the
     /// engine ends at a quit message's reply.
     ///
@@ -398,6 +407,8 @@ impl Shell {
             live_due: None,
             slide_due: None,
             from_key: false,
+            from_line: false,
+            by_line: false,
             quit: false,
             passed_on: None,
             source,

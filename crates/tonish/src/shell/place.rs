@@ -617,6 +617,7 @@ impl Shell {
         if self.without_panel(at.output, at.surface, name) || self.wait_for_bar(name, size, at) {
             return;
         }
+        self.by_line = self.from_line;
         if name == power::NAME {
             power::reset();
             self.power_idle = Some(std::time::Instant::now());
@@ -767,10 +768,14 @@ impl Shell {
     /// its `bar` side, on monitor `output`, by the side a card hangs on it,
     /// and where along it, as `panel.opens` and `panel.along` have it. None
     /// where it opens at its widget, as on the side the bar lies along,
-    /// which is the bar's.
+    /// which is the bar's. A panel opened from the command line opens in
+    /// the monitor's top left corner instead, whatever the settings say:
+    /// on the top edge, or on the left one under a bar along the top.
     fn opens_at(&self, output: OutputId, bar: Side) -> Option<(Side, Along)> {
         let panel = self.monitors.get(&output)?.config.panel;
         let (side, along) = match panel.opens {
+            _ if self.by_line && bar == Side::Below => (Side::Right, Along::Start),
+            _ if self.by_line => (Side::Below, Along::Start),
             Opens::Widget => return None,
             Opens::Auto => match bar {
                 Side::Below | Side::Above => return None,
@@ -958,14 +963,18 @@ impl Shell {
                 };
                 // Enter opened it, not a press.
                 self.from_key = true;
+                self.from_line = true;
                 self.open(brightness::NAME, size, at);
+                self.from_line = false;
             }
             launcher::Act::Profile(act) => self.profile_act(act),
             launcher::Act::Message(text) => {
                 // Enter runs it, not a press, so that a panel it opens
                 // takes the keyboard without the grab, as from a key.
                 self.from_key = true;
+                self.from_line = true;
                 let reply = engine::App::message(self, &text);
+                self.from_line = false;
                 self.quit |= reply.quit;
                 if let Some(answer) = reply.text.strip_prefix("error:") {
                     // Not `message`, which is tracing's own field for the
