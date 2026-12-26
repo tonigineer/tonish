@@ -1,7 +1,14 @@
 //! How far what the window shows is scrolled: an area's page, each of
-//! which keeps its own while another shows, what the search found, and the
-//! areas in a window too short for them all. A wheel's notch and a tab's
-//! click ease there; a touchpad follows the fingers.
+//! which keeps its own while another shows, what the search found, the
+//! widgets' index, and the areas in a window too short for them all. A
+//! wheel's notch and a tab's click ease there; a touchpad follows the
+//! fingers.
+//!
+//! An area's page scrolls until its last part's heading is under the
+//! strip, however short that part is, by empty room after it. Down the
+//! column's end a gauge has a stretch for each part, as long as the part's
+//! share of the page, and what of the page is in sight is coloured on it,
+//! as a scrollbar's thumb is on its track.
 //!
 //! The strip of tabs over the page marks the part at its top, or the part
 //! a tab's click picked, and where it is wider than its room, slides to
@@ -29,9 +36,8 @@ pub(super) struct Scroll {
     pub(super) at: f32,
     pub(super) to: f32,
     /// A tab's click sent it to its part, whose tab stays marked until a
-    /// hand scrolls the page, though another part shows at the top: as a
-    /// short last part does, whose heading the page never brings up to the
-    /// strip.
+    /// hand scrolls the page, though another part shows at the top while
+    /// the page is on its way there.
     pub(super) picked: bool,
 }
 
@@ -115,12 +121,85 @@ pub(super) fn dragged(track: (f32, f32), long: f32, y: f32, most: f32) -> f32 {
     ((y - long / 2.0 - a) / room).clamp(0.0, 1.0) * most
 }
 
+/// The room between two stretches of the gauge, and how long a stretch is
+/// at the least, for the shortest part's to be seen and pressed.
+pub(super) const STRETCH_GAP: f32 = 4.0;
+const STRETCH_LEAST: f32 = 8.0;
+/// How far the pointer moves from where it pressed the gauge before the
+/// press is a drag: a hand is not that still, and its press glides to a
+/// part's start, which a drag would take the page from at once.
+const DRAG_SLACK: f32 = 3.0;
+
+/// The gauge's stretches along its `track`, as where each starts and ends,
+/// for parts that take `extents` of the page: each as long as its part's
+/// share, but for a least length each has first, with a gap between two.
+/// None on a track too short for the gaps.
+pub(super) fn stretches(track: (f32, f32), extents: &[f32]) -> Vec<(f32, f32)> {
+    let n = extents.len() as f32;
+    let free = track.1 - track.0 - STRETCH_GAP * (n - 1.0);
+    let whole: f32 = extents.iter().sum();
+    if free <= 0.0 || whole <= 0.0 {
+        return Vec::new();
+    }
+    let least = STRETCH_LEAST.min(free / n);
+    let spare = free - least * n;
+    let mut y = track.0;
+    (extents.iter())
+        .map(|extent| {
+            let span = (y, y + least + spare * extent / whole);
+            y = span.1 + STRETCH_GAP;
+            span
+        })
+        .collect()
+}
+
+/// The piece of a part's stretch that is coloured, as where it starts and
+/// ends along the gauge, with `view` of the page in sight: the stretch,
+/// `span`, stands for the part's own `page`, from its heading to its end.
+/// None for a part out of sight.
+pub(super) fn in_sight(view: (f32, f32), page: (f32, f32), span: (f32, f32)) -> Option<(f32, f32)> {
+    let (from, to) = page;
+    let (a, b) = (view.0.max(from), view.1.min(to));
+    if to <= from || b <= a {
+        return None;
+    }
+    let along = |at: f32| span.0 + (span.1 - span.0) * (at - from) / (to - from);
+    Some((along(a), along(b)))
+}
+
+/// How far the view is through a part, from 0 to 1, with the page scrolled
+/// `at`: from `from`, where the part's heading is at the top, to `to`,
+/// where the part's end comes in sight. A part whose end is in sight with
+/// its heading at the top is through as it starts.
+pub(super) fn through(at: f32, (from, to): (f32, f32)) -> f32 {
+    if to <= from {
+        return if at >= from { 1.0 } else { 0.0 };
+    }
+    ((at - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+/// How long the tag by the gauge stays once the page has come to rest, in
+/// a window without the room for the parts' names, and the last of that
+/// in which it fades.
+pub(super) const TAG_STAYS: f32 = 0.9;
+pub(super) const TAG_FADE: f32 = 0.25;
+
 impl Settings {
     /// What shows eases to where a wheel or a tab sent it, the marker of
-    /// where a widget dragged would go eases to its gap, or the find bar
-    /// comes down or goes up.
+    /// where a widget dragged would go eases to its gap, the find bar
+    /// comes down or goes up, or the gauge's tag has yet to go.
     pub fn moving(&self) -> bool {
-        self.scrolled().moving() || self.gliding() || self.find_drop != self.find_to()
+        self.scrolled().moving()
+            || self.gliding()
+            || self.find_drop != self.find_to()
+            || self.tag_left > 0.0
+    }
+
+    /// Whether the page itself is on its way somewhere, apart from the
+    /// gauge's tag, which outlasts it.
+    #[cfg(test)]
+    pub(crate) fn easing(&self) -> bool {
+        self.scrolled().moving()
     }
 
     /// The wheel turned, or fingers moved on a touchpad, with the pointer at
@@ -181,6 +260,9 @@ impl Settings {
             *self.scrolled_mut() = now;
             if moved {
                 self.follow(&laid);
+                if self.tags(&laid, size) {
+                    self.tag_left = TAG_STAYS;
+                }
             }
             moved
         };
@@ -210,6 +292,37 @@ impl Settings {
         moved
     }
 
+    /// The gauge held at `y` in a window `size` large: the page goes to
+    /// where the coloured part starts at `y`, as a press on a stretch
+    /// brings its part's heading to the top, once the pointer has left
+    /// where it pressed. Returns whether it moved.
+    pub(super) fn drag_gauge(&mut self, y: f32, size: (f32, f32)) -> bool {
+        if let Some(from) = self.gauge_from {
+            if (y - from).abs() < DRAG_SLACK {
+                return false;
+            }
+            self.gauge_from = None;
+        }
+        let gauge = self.gauge(size);
+        // Between two stretches, the end of the one before.
+        let Some(s) = (gauge.iter().rfind(|s| s.span.0 <= y)).or(gauge.first()) else {
+            return false;
+        };
+        let (a, b) = s.span;
+        let (from, to) = s.page;
+        let laid = self.lay(size);
+        let at = from + (to - from) * ((y - a) / (b - a).max(1.0)).clamp(0.0, 1.0);
+        let at = at.min(laid.run.most());
+        let s = self.scrolled_mut();
+        let moved = (s.at, s.to) != (at, at);
+        s.jump(at);
+        if moved {
+            s.picked = false;
+            self.follow(&laid);
+        }
+        moved
+    }
+
     /// The page eases to `start`, a tab's part's, as after a wheel's notch,
     /// so that the way it goes shows, and that tab stays marked until a
     /// hand scrolls the page.
@@ -225,9 +338,11 @@ impl Settings {
 
     /// One frame on at `now`, in a window `size` large: the scroll eases
     /// on, within how far what shows scrolls, the marker toward its gap,
-    /// and the find bar toward its place.
+    /// and the find bar toward its place, and the gauge's tag nears its
+    /// end once the page rests.
     pub(super) fn advance(&mut self, now: Instant, size: (f32, f32)) {
         let laid = self.lay(size);
+        let tags = self.tags(&laid, size);
         let part = self.part_index();
         let since = self.stepped.unwrap_or(now);
         // A long wait, as for a frame the compositor held back, ends the
@@ -253,6 +368,11 @@ impl Settings {
         } else if eased {
             self.follow(&laid);
         }
+        self.tag_left = if tags && self.scrolled().moving() {
+            TAG_STAYS
+        } else {
+            (self.tag_left - dt).max(0.0)
+        };
         self.glide(dt);
         let to = self.find_to();
         if self.find_drop != to {
@@ -376,5 +496,81 @@ mod tests {
         }
         assert_eq!(s.at, 300.0);
         assert!(!s.moving());
+    }
+
+    /// Two parts, of a quarter and three quarters of the page, on a track
+    /// of 100: a gap of 4 between them, each 8 long before the rest is
+    /// shared out, and the last ends where the track does.
+    #[test]
+    fn the_gauge_s_stretches_share_the_track_as_their_parts_the_page() {
+        let spans = stretches((0.0, 100.0), &[10.0, 30.0]);
+        assert_eq!(spans, [(0.0, 28.0), (32.0, 100.0)]);
+        let (a, b) = (spans[0].1 - spans[0].0, spans[1].1 - spans[1].0);
+        assert_eq!((a - STRETCH_LEAST) * 3.0, b - STRETCH_LEAST);
+        // Along a track that starts down the window.
+        let down = stretches((50.0, 150.0), &[10.0, 30.0]);
+        assert_eq!(down, [(50.0, 78.0), (82.0, 150.0)]);
+        assert_eq!(stretches((0.0, 100.0), &[]), []);
+        assert_eq!(stretches((0.0, 100.0), &[0.0, 0.0]), []);
+    }
+
+    #[test]
+    fn a_short_part_s_stretch_is_never_under_the_least() {
+        let spans = stretches((0.0, 200.0), &[1.0, 1000.0, 0.0]);
+        for (a, b) in &spans {
+            assert!(b - a >= STRETCH_LEAST, "{a} to {b}");
+        }
+        assert_eq!(spans[2].1 - spans[2].0, STRETCH_LEAST);
+        assert!((spans[2].1 - 200.0).abs() < 0.01, "to the track's end");
+        // On a track too short for that, each as long as the track has,
+        // and none on one too short for the gaps.
+        let short = stretches((0.0, 16.0), &[1.0, 1.0, 1.0]);
+        assert_eq!(short.len(), 3);
+        assert!(short.iter().all(|(a, b)| b - a < STRETCH_LEAST && b > a));
+        assert_eq!(stretches((0.0, 8.0), &[1.0, 1.0, 1.0]), []);
+    }
+
+    /// A part of 200 on a stretch from 10 to 110, half as long.
+    #[test]
+    fn what_is_in_sight_is_coloured_from_the_view_s_start_to_its_end() {
+        let (page, span) = ((0.0, 200.0), (10.0, 110.0));
+        assert_eq!(in_sight((0.0, 100.0), page, span), Some((10.0, 60.0)));
+        assert_eq!(in_sight((50.0, 150.0), page, span), Some((35.0, 85.0)));
+        // A view that runs on into the next part ends at the stretch's
+        // end, and one that started in the part before, at its start.
+        assert_eq!(in_sight((150.0, 400.0), page, span), Some((85.0, 110.0)));
+        let later = (300.0, 500.0);
+        assert_eq!(in_sight((250.0, 350.0), later, span), Some((10.0, 35.0)));
+    }
+
+    #[test]
+    fn a_part_out_of_sight_has_nothing_coloured() {
+        let (page, span) = ((100.0, 200.0), (10.0, 110.0));
+        assert_eq!(in_sight((0.0, 100.0), page, span), None);
+        assert_eq!(in_sight((200.0, 300.0), page, span), None);
+        // Nor has a part none of whose rows shows, which takes none of
+        // the page.
+        assert_eq!(in_sight((0.0, 300.0), (100.0, 100.0), span), None);
+    }
+
+    /// From its heading at the top to where its end comes in sight.
+    #[test]
+    fn a_part_is_through_once_its_end_is_in_sight() {
+        let part = (100.0, 300.0);
+        assert_eq!(through(0.0, part), 0.0);
+        assert_eq!(through(100.0, part), 0.0);
+        assert_eq!(through(150.0, part), 0.25);
+        assert_eq!(through(300.0, part), 1.0);
+        assert_eq!(through(900.0, part), 1.0);
+    }
+
+    /// Its end in sight with its heading at the top, or before.
+    #[test]
+    fn a_part_that_fits_the_room_is_through_at_its_heading() {
+        for fits in [(100.0, 100.0), (100.0, 40.0)] {
+            assert_eq!(through(100.0, fits), 1.0);
+            assert_eq!(through(99.0, fits), 0.0);
+            assert_eq!(through(500.0, fits), 1.0);
+        }
     }
 }

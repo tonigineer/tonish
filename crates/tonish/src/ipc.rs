@@ -130,7 +130,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: GamemodeAction,
     },
-    /// The other apps' colours: write them again into every app the settings' App Colours area turns on, and take them out of the rest
+    /// The other apps' colours: write them again into every app the settings' App Colours part turns on, and take them out of the rest
     Colours {
         #[arg(value_enum)]
         action: ColoursAction,

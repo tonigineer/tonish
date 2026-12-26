@@ -36,6 +36,7 @@ use crate::config::{Config, PowerSettings};
 use crate::fonts::Fonts;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::motion::Spring;
+use crate::panel::Orientation;
 use crate::sync::lock;
 pub use entries::{Entry, Group};
 
@@ -113,6 +114,8 @@ pub struct Power {
     k: f32,
     /// The icons' box, which its symbol on the bar fills.
     side: f32,
+    /// Of its bar, along which a stack of badges fans out.
+    orientation: Orientation,
     settings: PowerSettings,
     /// The least height of the menu, as [`least_height`] has it.
     least: f32,
@@ -726,6 +729,7 @@ impl Power {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            orientation: fit.orientation,
             settings: settings.clone(),
             least,
         }
@@ -787,7 +791,7 @@ impl Widget for Power {
         if awake::on() {
             let color = icon_badge::color(pen, icon_badge::Kind::Awake);
             let badges = vec![(Inside::Symbol(Symbol::Cup), color)];
-            icon_badge::stack(scene, pen, center, side, badges);
+            icon_badge::stack(scene, pen, center, side, self.orientation, badges);
         }
     }
 

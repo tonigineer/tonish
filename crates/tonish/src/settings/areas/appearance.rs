@@ -1,12 +1,9 @@
-//! The Appearance area: the colours and the text, the icons with their
-//! badges, and how this window's own controls look.
+//! The Appearance area: how large tonish draws, its text, the border and
+//! the shadow of what it draws, the icons, and the badges on them.
 
 use super::*;
-use crate::config::SettingsWindow;
 use crate::icons::symbols::Symbol;
 use crate::widgets::icon_badge;
-
-const MODES: &[(&str, &str)] = &[("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
 /// The icons' colours offered here: the text's at two strengths, and two
 /// of the scheme's. The file takes any role or hex, as `os.color` does.
@@ -30,152 +27,26 @@ const BADGE_STYLES: &[(&str, &str)] = &[
     ("Symbol", "symbol"),
 ];
 
-const WINDOW: &[(&str, &str)] = &[
-    ("Maximized", "maximized"),
-    ("Fullscreen", "fullscreen"),
-    ("Normal", "normal"),
-];
-
-/// Side `$s`'s override of each of the scheme's colours, as rows, the light
-/// side's where `$light`, and the line under them that adds one.
-macro_rules! overrides {
-    ($s:ident, $light:expr) => {
-        overrides!(@rows $s, $light,
-            accent Accent "Accent" "",
-            second Second "Second" "",
-            alert Alert "Alert" "",
-            good Good "Good" "",
-            bad Bad "Bad" "",
-            text Text "Text" "",
-            surface Surface "Surface" "The background of the bar, the frame and every panel.",
-            raised Raised "Raised" "",
-            shadow Shadow "Shadow" "",
-            outline Outline "Outline" ""
-        )
-    };
-    (@rows $s:ident, $light:expr, $($field:ident $role:ident $label:literal $about:literal),*) => {
-        &[$(Row {
-            path: concat!("theme.overrides.", stringify!($s), ".", stringify!($field)),
-            about: $about,
-            when: None,
-            set: |c, v| {
-                let side = &mut c.theme.overrides.$s;
-                side.$field = config::parse_paint(v.text()).unwrap_or(side.$field);
-            },
-            label: $label,
-            control: Control::Override {
-                light: $light,
-                role: config::Role::$role,
-            },
-            get: |c| Value::Text(config::paint_text(c.theme.overrides.$s.$field)),
-        }),*, Row {
-            path: concat!("theme.overrides.", stringify!($s), ".~add"),
-            about: "",
-            when: None,
-            set: |_, _| {},
-            label: "",
-            control: Control::AddOverride { light: $light },
-            get: |_| Value::Text(String::new()),
-        }]
-    };
-}
-
-/// Whether the layout leaves out `row`, one of the overrides' rows, with
-/// `config`: the other side's while the mode shows one; an override that
-/// follows the scheme, unless its sheet of colours is open, `painting`,
-/// since Add override has just added it; and Add override once its side
-/// overrides every colour. Auto shows both sides, since the side the
-/// desktop prefers isn't in the settings the rows are laid out by.
-pub(in crate::settings) fn override_left_out(
-    row: &Row,
-    config: &Config,
-    painting: Option<&str>,
-) -> bool {
-    let set = |light: bool, role: config::Role| {
-        config.theme.overrides.side(light).get(role) != config::Paint::Scheme
-    };
-    let (light, shows) = match row.control {
-        Control::Override { light, role } => {
-            (light, set(light, role) || painting == Some(row.path))
-        }
-        Control::AddOverride { light } => {
-            (light, config::Role::ALL.iter().any(|&r| !set(light, r)))
-        }
-        _ => return false,
-    };
-    let other_side = match config.theme.mode {
-        config::Mode::Auto => false,
-        config::Mode::Light => !light,
-        config::Mode::Dark => light,
-    };
-    other_side || !shows
-}
-
 pub(in crate::settings) const AREA: Area = Area {
     name: "Appearance",
+    section: Section::Look,
     symbol: Symbol::Palette,
     parts: &[
         Part {
-            name: "Colours & Text",
+            name: "General",
             widget: None,
             groups: &[
                 Group {
-                    title: "Colours",
-                    rows: &[
-                        Row {
-                            path: "theme.mode",
-                            about: "",
-                            when: None,
-                            set: |c, v| {
-                                c.theme.mode = match v.text() {
-                                    "light" => config::Mode::Light,
-                                    "dark" => config::Mode::Dark,
-                                    _ => config::Mode::Auto,
-                                }
-                            },
-                            label: "Mode",
-                            control: Control::Choice(MODES),
-                            get: |c| {
-                                Value::Text(
-                                    match c.theme.mode {
-                                        config::Mode::Auto => "auto",
-                                        config::Mode::Light => "light",
-                                        config::Mode::Dark => "dark",
-                                    }
-                                    .into(),
-                                )
-                            },
-                        },
-                        Row {
-                            path: "theme.scheme",
-                            about: "",
-                            when: None,
-                            set: |c, v| c.theme.scheme = v.text().into(),
-                            label: "Scheme",
-                            control: Control::Scheme,
-                            get: |c| Value::Text(c.theme.scheme.clone()),
-                        },
-                        Row {
-                            path: "theme.wallpaper",
-                            about: "In the pictures of the desktop here, a JPEG or a PNG. Blank for your wallpaper program's.",
-                            when: None,
-                            set: |c, v| c.theme.wallpaper = v.text().into(),
-                            label: "Wallpaper",
-                            control: Control::Path(
-                                crate::wallpaper::shows,
-                                crate::chooser::Choose::Picture,
-                            ),
-                            get: |c| Value::Text(c.theme.wallpaper.clone()),
-                        },
-                    ],
-                },
-                Group {
-                    title: "Dark Overrides",
-                    rows: overrides!(dark, false),
-                },
-                Group {
-                    title: "Light Overrides",
-                    rows: overrides!(light, true),
+                    title: "Scale",
+                    rows: &[Row {
+                        path: "scale",
+                        about: "On top of the monitor's own scale.",
+                        when: None,
+                        set: |c, v| c.scale = v.number(),
+                        label: "Scale",
+                        control: slider(0.5, 2.0, 0.05, "×"),
+                        get: |c| Value::Number(c.scale),
+                    }],
                 },
                 Group {
                     title: "Text",
@@ -212,14 +83,14 @@ pub(in crate::settings) const AREA: Area = Area {
                     ],
                 },
                 Group {
-                    title: "Lines",
+                    title: "Border",
                     rows: &[
                         Row {
                             path: "border",
                             about: "Round the bar, the frame and every panel.",
                             when: None,
                             set: |c, v| c.border = v.number(),
-                            label: "Border",
+                            label: "Width",
                             control: slider(0.0, 4.0, 0.5, "px"),
                             get: |c| Value::Number(c.border),
                         },
@@ -283,59 +154,63 @@ pub(in crate::settings) const AREA: Area = Area {
         Part {
             name: "Icons",
             widget: None,
+            groups: &[Group {
+                title: "Look",
+                rows: &[
+                    Row {
+                        path: ICON_SET,
+                        about: "",
+                        when: None,
+                        set: |c, v| Kind::IconSet(ICON_SET).set(c, v),
+                        label: "Set",
+                        control: Control::Picker(Kind::IconSet(ICON_SET)),
+                        get: |c| Kind::IconSet(ICON_SET).value(c),
+                    },
+                    Row {
+                        path: ICON_STYLE,
+                        about: "",
+                        when: None,
+                        set: |c, v| Kind::Icons(ICON_STYLE).set(c, v),
+                        label: "Style",
+                        control: Control::Picker(Kind::Icons(ICON_STYLE)),
+                        get: |c| Kind::Icons(ICON_STYLE).value(c),
+                    },
+                    Row {
+                        path: "icons.size",
+                        about: "",
+                        when: None,
+                        set: |c, v| c.icons.size = v.number(),
+                        label: "Size",
+                        control: Control::Slider(Slider {
+                            min: 0.0,
+                            max: 24.0,
+                            step: 0.5,
+                            unit: "px",
+                            zero: Some("Text"),
+                            fills: false,
+                            corners: None,
+                            clock: false,
+                        }),
+                        get: |c| Value::Number(c.icons.size),
+                    },
+                    Row {
+                        path: "icons.color",
+                        about: "",
+                        when: None,
+                        set: |c, v| c.icons.color = v.text().into(),
+                        label: "Colour",
+                        control: Control::Choice(ICON_COLORS),
+                        get: |c| Value::Text(c.icons.color.clone()),
+                    },
+                ],
+            }],
+        },
+        Part {
+            name: "Badges",
+            widget: None,
             groups: &[
                 Group {
-                    title: "Icons",
-                    rows: &[
-                        Row {
-                            path: ICON_SET,
-                            about: "",
-                            when: None,
-                            set: |c, v| Kind::IconSet(ICON_SET).set(c, v),
-                            label: "Set",
-                            control: Control::Picker(Kind::IconSet(ICON_SET)),
-                            get: |c| Kind::IconSet(ICON_SET).value(c),
-                        },
-                        Row {
-                            path: ICON_STYLE,
-                            about: "",
-                            when: None,
-                            set: |c, v| Kind::Icons(ICON_STYLE).set(c, v),
-                            label: "Style",
-                            control: Control::Picker(Kind::Icons(ICON_STYLE)),
-                            get: |c| Kind::Icons(ICON_STYLE).value(c),
-                        },
-                        Row {
-                            path: "icons.size",
-                            about: "",
-                            when: None,
-                            set: |c, v| c.icons.size = v.number(),
-                            label: "Size",
-                            control: Control::Slider(Slider {
-                                min: 0.0,
-                                max: 24.0,
-                                step: 0.5,
-                                unit: "px",
-                                zero: Some("Text"),
-                                fills: false,
-                                corners: None,
-                                clock: false,
-                            }),
-                            get: |c| Value::Number(c.icons.size),
-                        },
-                        Row {
-                            path: "icons.color",
-                            about: "",
-                            when: None,
-                            set: |c, v| c.icons.color = v.text().into(),
-                            label: "Colour",
-                            control: Control::Choice(ICON_COLORS),
-                            get: |c| Value::Text(c.icons.color.clone()),
-                        },
-                    ],
-                },
-                Group {
-                    title: "Badges",
+                    title: "Look",
                     rows: &[
                         Row {
                             path: "icons.badge_corner",
@@ -410,7 +285,7 @@ pub(in crate::settings) const AREA: Area = Area {
                             about: "",
                             when: None,
                             set: |c, v| c.icons.badge_size = v.number(),
-                            label: "Badge Scale",
+                            label: "Scale",
                             control: slider(0.3, 0.7, 0.05, "×"),
                             get: |c| Value::Number(c.icons.badge_size),
                         },
@@ -432,6 +307,11 @@ pub(in crate::settings) const AREA: Area = Area {
                             control: slider(-3.0, 6.0, 0.5, "px"),
                             get: |c| Value::Number(c.icons.badge_offset),
                         },
+                    ],
+                },
+                Group {
+                    title: "Colours",
+                    rows: &[
                         Row {
                             path: "icons.badge_colors.vpn",
                             about: "On the network, while a VPN or Tailscale's exit node carries your traffic.",
@@ -538,79 +418,67 @@ pub(in crate::settings) const AREA: Area = Area {
                             control: Control::Badge(icon_badge::Kind::Awake),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.awake)),
                         },
-                    ],
-                },
-            ],
-        },
-        Part {
-            name: "Controls",
-            widget: None,
-            groups: &[
-                Group {
-                    title: "This window",
-                    rows: &[Row {
-                        path: "settings.window",
-                        about: "Maximized keeps the bar, gaps and border in sight. Fullscreen covers them; Escape closes it.",
-                        when: None,
-                        set: |c, v| {
-                            c.settings.window = match v.text() {
-                                "fullscreen" => SettingsWindow::Fullscreen,
-                                "normal" => SettingsWindow::Normal,
-                                _ => SettingsWindow::Maximized,
-                            }
-                        },
-                        label: "Opens As",
-                        control: Control::Choice(WINDOW),
-                        get: |c| {
-                            Value::Text(
-                                match c.settings.window {
-                                    SettingsWindow::Maximized => "maximized",
-                                    SettingsWindow::Fullscreen => "fullscreen",
-                                    SettingsWindow::Normal => "normal",
-                                }
-                                .into(),
-                            )
-                        },
-                    }],
-                },
-                Group {
-                    title: "This window's controls",
-                    rows: &[
                         Row {
-                            path: "controls",
-                            about: "",
+                            path: "icons.badge_colors.battery_charging",
+                            about: "On the battery, while it charges.",
                             when: None,
-                            set: |c, v| Kind::Family.set(c, v),
-                            label: "Family",
-                            control: Control::Picker(Kind::Family),
-                            get: |c| Kind::Family.value(c),
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_charging = config::parse_paint(v.text())
+                                    .unwrap_or(colors.battery_charging);
+                            },
+                            label: "Charging",
+                            control: Control::Badge(icon_badge::Kind::BatteryCharging),
+                            get: |c| {
+                                Value::Text(config::paint_text(
+                                    c.icons.badge_colors.battery_charging,
+                                ))
+                            },
                         },
                         Row {
-                            path: "controls.slider",
-                            about: "",
+                            path: "icons.badge_colors.battery_low",
+                            about: "On the battery, while it is below its alert level and off the mains.",
                             when: None,
-                            set: |c, v| Kind::Slider.set(c, v),
-                            label: "Slider",
-                            control: Control::Picker(Kind::Slider),
-                            get: |c| Kind::Slider.value(c),
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_low =
+                                    config::parse_paint(v.text()).unwrap_or(colors.battery_low);
+                            },
+                            label: "Battery Low",
+                            control: Control::Badge(icon_badge::Kind::BatteryLow),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.battery_low))
+                            },
                         },
                         Row {
-                            path: "controls.toggle",
-                            about: "",
+                            path: "icons.badge_colors.battery_full",
+                            about: "On the battery, when it is full on the mains.",
                             when: None,
-                            set: |c, v| Kind::Toggle.set(c, v),
-                            label: "Toggle",
-                            control: Control::Picker(Kind::Toggle),
-                            get: |c| Kind::Toggle.value(c),
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_full =
+                                    config::parse_paint(v.text()).unwrap_or(colors.battery_full);
+                            },
+                            label: "Battery Full",
+                            control: Control::Badge(icon_badge::Kind::BatteryFull),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.battery_full))
+                            },
                         },
                         Row {
-                            path: "controls.choice",
-                            about: "",
+                            path: "icons.badge_colors.battery_held",
+                            about: "On the battery, while the charge limit holds it.",
                             when: None,
-                            set: |c, v| Kind::Choice.set(c, v),
-                            label: "Choice",
-                            control: Control::Picker(Kind::Choice),
-                            get: |c| Kind::Choice.value(c),
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.battery_held =
+                                    config::parse_paint(v.text()).unwrap_or(colors.battery_held);
+                            },
+                            label: "Charge Held",
+                            control: Control::Badge(icon_badge::Kind::BatteryHeld),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.battery_held))
+                            },
                         },
                     ],
                 },

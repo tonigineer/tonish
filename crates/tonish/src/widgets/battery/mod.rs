@@ -1,12 +1,14 @@
 //! The battery, as UPower has it: on the bar, a battery filled to its
-//! level, with a bolt over it while it charges, and the level, the time
-//! left or to full, or both beside it, as `battery.level` and
-//! `battery.time` say, or the battery alone; the battery, its fill and
-//! the text in the scheme's bad colour below `battery.alert` on battery, and a battery
-//! struck through without UPower or a battery. On its panel,
-//! the level with the charge limit marked, the last day as a graph, the
-//! state, the power drawn, the battery's health and its limit, the power
-//! mode's three stops, and the other devices' batteries.
+//! level, with its state's badge on its corner, a bolt while it charges,
+//! an exclamation mark while it is low, a tick when it is full and a shield
+//! while the charge limit holds it, and the level, the time left or to
+//! full, or both beside it, as `battery.level` and `battery.time` say,
+//! or the battery alone; the battery, its fill and the text in the
+//! scheme's bad colour below `battery.alert` on battery, and a battery
+//! struck through without UPower or a battery. On its panel, the level
+//! with the charge limit marked, the last day as a graph, the state, the
+//! power drawn, the battery's health and its limit, the power mode's three
+//! stops, and the other devices' batteries.
 //!
 //! The bar's battery and the panel are the user's picks from sketches of
 //! each, the battery tonish's own whatever the icon set, since a set's
@@ -25,6 +27,7 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, RoundedRect, Scene};
 
+use super::icon_badge::{self, Inside, Kind};
 use super::sheet;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
@@ -43,11 +46,10 @@ pub const NAME: &str = "battery";
 /// and at either end.
 const GAP: f32 = 4.0;
 const ROOM: f32 = 6.0;
-/// The charging bolt over the battery, and the bolt in the bar's colour
-/// under it, which edges it so that it reads over the fill, as shares of
-/// the icons' box.
-const BOLT: f32 = 0.54;
-const BOLT_EDGE: f32 = 0.64;
+/// The level from which the battery reads 100%, in percent: on the mains
+/// and not charging from there on, it is full, whatever UPower calls it.
+const FULL: f32 = 99.5;
+
 /// The texts the bar can show with the switches as they are, at their
 /// widest, whose room it keeps whatever it shows, so that the bar's parts
 /// don't move as the text changes. The time alone has the level stand in
@@ -70,6 +72,14 @@ pub struct Battery {
     orientation: Orientation,
     /// The text's room along the bar, before the zoom: the widest it shows.
     text_w: f32,
+    /// How far the state's badge reaches past the battery along the bar,
+    /// before it and after it, before the zoom: room the widget keeps
+    /// whatever the state, as it keeps the widest text's, so that the
+    /// bar's parts don't move as the state changes.
+    badge: (f32, f32),
+    /// How far the badge reaches past the battery to the side it is on,
+    /// before the zoom, which is across a bar down a side.
+    badge_side: f32,
     /// In percent, as `battery.alert` has it.
     alert: f32,
     level: bool,
@@ -145,26 +155,54 @@ impl Battery {
             .fold(0.0, f32::max)
             .ceil();
         let side = symbols.side;
-        let across = match fit.orientation {
-            Orientation::Horizontal => side.max(size * super::LINE),
-            Orientation::Vertical => side.max(text_w),
-        };
-        Self {
+        let (left, right) = icon_badge::reach(symbols, side, Orientation::Horizontal, 1);
+        let mut made = Self {
             size,
-            k: fit.scale(across),
+            k: 1.0,
             side,
             orientation: fit.orientation,
             text_w,
+            badge: icon_badge::reach(symbols, side, fit.orientation, 1),
+            badge_side: left.max(right),
             alert: settings.alert,
             level: settings.level,
             time: settings.time,
+        };
+        made.k = fit.scale(made.room_across());
+        made
+    }
+
+    /// What it takes across the bar, before the zoom. Down a side the
+    /// badge reaches across the bar too, past a battery that stays in the
+    /// bar's middle, so its reach counts on both sides.
+    fn room_across(&self) -> f32 {
+        match self.orientation {
+            Orientation::Horizontal => self.side.max(self.size * super::LINE),
+            Orientation::Vertical => (self.side + 2.0 * self.badge_side).max(self.text_w),
         }
     }
 
     pub(crate) fn across(&self) -> f32 {
-        match self.orientation {
-            Orientation::Horizontal => self.side.max(self.size * super::LINE) * self.k,
-            Orientation::Vertical => self.side.max(self.text_w) * self.k,
+        self.room_across() * self.k
+    }
+
+    /// The badge that says what the battery is doing, and what it holds:
+    /// the first that fits of charging, low, held at the limit and full.
+    /// Charging comes before low, as a low battery on the charger is no
+    /// longer a warning.
+    fn state_badge(&self, b: &Read) -> Option<(Kind, Inside)> {
+        let held = b.limit.is_some_and(|l| l.on);
+        match b.state {
+            State::Charging => Some((Kind::BatteryCharging, Inside::Symbol(Symbol::Bolt))),
+            _ if self.low(b) => Some((Kind::BatteryLow, Inside::Bang)),
+            State::PendingCharge if held => {
+                Some((Kind::BatteryHeld, Inside::Symbol(Symbol::Shield)))
+            }
+            State::Full => Some((Kind::BatteryFull, Inside::Symbol(Symbol::Check))),
+            State::PendingCharge if b.percentage >= FULL => {
+                Some((Kind::BatteryFull, Inside::Symbol(Symbol::Check)))
+            }
+            _ => None,
         }
     }
 
@@ -195,19 +233,20 @@ impl Battery {
     /// the bar, its middle at `center` where there is no text.
     fn places(&self, center: Point) -> (Point, Point) {
         let (k, side) = (self.k, self.side * self.k);
+        let (before, after) = self.badge;
         let start = -self.length() / 2.0 + ROOM * k;
         match self.orientation {
             Orientation::Horizontal => {
-                let x = center.x + start;
-                let text = x + side + (GAP + self.text_w / 2.0) * k;
+                let x = center.x + start + before * k;
+                let text = x + side + (after + GAP + self.text_w / 2.0) * k;
                 (
                     Point::new(x + side / 2.0, center.y),
                     Point::new(text, center.y),
                 )
             }
             Orientation::Vertical => {
-                let y = center.y + start;
-                let text = y + side + (GAP + self.size * super::LINE / 2.0) * k;
+                let y = center.y + start + before * k;
+                let text = y + side + (after + GAP + self.size * super::LINE / 2.0) * k;
                 (
                     Point::new(center.x, y + side / 2.0),
                     Point::new(center.x, text),
@@ -222,16 +261,18 @@ impl Widget for Battery {
         NAME
     }
 
-    /// The same with a battery or without, and whatever the text, so that
-    /// the bar keeps its layout; only the battery's where the switches leave
-    /// no text, which would otherwise leave a hole in the bar.
+    /// The same with a battery or without, and whatever the text and the
+    /// badge, so that the bar keeps its layout; only the battery's where
+    /// the switches leave no text, which would otherwise leave a hole in
+    /// the bar.
     fn length(&self) -> f32 {
         let text = match self.orientation {
             _ if !self.writes() => 0.0,
             Orientation::Horizontal => GAP + self.text_w,
             Orientation::Vertical => GAP + self.size * super::LINE,
         };
-        (2.0 * ROOM + self.side + text) * self.k
+        let (before, after) = self.badge;
+        (2.0 * ROOM + before + self.side + after + text) * self.k
     }
 
     /// Nothing until UPower is first read, which a struck-through battery a
@@ -266,10 +307,10 @@ impl Widget for Battery {
         let side = self.side * k;
         pen.own_icon(scene, Symbol::Battery, icon_at, side, icon);
         fill_inside(scene, icon_at, side, b.percentage / 100.0, fill);
-        if b.state == State::Charging {
-            let edge = theme.surface;
-            pen.icon(scene, Symbol::Bolt, icon_at, side * BOLT_EDGE, edge);
-            pen.icon(scene, Symbol::Bolt, icon_at, side * BOLT, icon);
+        if let Some((kind, inside)) = self.state_badge(&b) {
+            let color = icon_badge::color(pen, kind);
+            let badges = vec![(inside, color)];
+            icon_badge::stack(scene, pen, icon_at, side, self.orientation, badges);
         }
         let Some(text) = bar_text(&b, self.level, self.time) else {
             return;
@@ -335,7 +376,7 @@ impl Widget for Battery {
                 )
             }
             (None, State::PendingCharge, Some(l)) if l.on => h.fact(
-                Mark::Symbol(Symbol::Lock),
+                Mark::Symbol(Symbol::Shield),
                 Tone::Second,
                 "Held",
                 format!("at {}% to save the battery", l.end),

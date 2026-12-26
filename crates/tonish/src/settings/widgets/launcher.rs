@@ -1,4 +1,4 @@
-//! The launcher's part of the Apps area: its icon on the bar, where it
+//! The launcher's part of the Desktop area: its icon on the bar, where it
 //! opens, its field and its list, then each of its modes.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};

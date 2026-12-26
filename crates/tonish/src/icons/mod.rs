@@ -15,9 +15,11 @@
 //! a theme changed while tonish runs shows after a restart.
 //!
 //! The icons tonish draws itself are in [`symbols`], the apps' logos among
-//! them in [`logos`], and the sets others drew of them in [`sets`]. They share the SVG drawing here with the apps'
-//! icons, so that resvg is set up in one place.
+//! them in [`logos`], the sets others drew of them in [`sets`], and what a
+//! badge on an icon's corner holds in `badge`. They share the SVG drawing
+//! here with the apps' icons, so that resvg is set up in one place.
 
+pub(crate) mod badge;
 pub mod logos;
 pub mod pixels;
 pub mod sets;

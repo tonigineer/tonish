@@ -4,66 +4,200 @@
 
 use std::collections::HashMap;
 
+use super::super::areas::Section;
 use super::search::search;
 use super::*;
 use crate::icons::symbols::Symbol;
+use crate::settings::search;
 use crate::widgets::{KINDS, SPACERS, is_spacer};
 
-const APPS: &str = "Apps";
+/// An area of several parts, whose page runs past any window.
+const DESKTOP: &str = "Desktop";
 
 #[test]
-fn the_sidebar_holds_the_fourteen_areas_and_each_its_parts() {
-    let have: Vec<(&str, Vec<&str>)> = (AREAS.iter())
-        .map(|a| (a.name, a.parts.iter().map(|p| p.name).collect()))
+fn the_sidebar_holds_the_fifteen_areas_in_four_sections_and_each_its_parts() {
+    use Section::*;
+    let have: Vec<(Section, &str, Vec<&str>)> = (AREAS.iter())
+        .map(|a| (a.section, a.name, a.parts.iter().map(|p| p.name).collect()))
         .collect();
     let want = [
-        ("Appearance", vec!["Colours & Text", "Icons", "Controls"]),
-        ("App Colours", vec!["App Colours"]),
-        ("Bar", vec!["Bar"]),
+        (Look, "Appearance", vec!["General", "Icons", "Badges"]),
+        (Look, "Colours", vec!["Scheme", "App Colours"]),
+        (Look, "Motion", vec!["Springs", "Liquid"]),
         (
-            "Screens",
-            vec!["Scale & Brightness", "Frame & Corners", "Windows"],
+            Shell,
+            "Bar",
+            vec!["Size & Position", "Corners", "Widgets", "Capsules & Meters"],
+        ),
+        (Shell, "Screen", vec!["Frame & Corners", "Windows"]),
+        (Shell, "Panels & Hovers", vec!["Panels", "Hovers"]),
+        (
+            Shell,
+            "Level Indicator",
+            vec!["Indicator", "Fullscreen Line"],
         ),
         (
-            "Panels & Motion",
-            vec!["Panels", "Hovers", "Motion", "Liquid"],
+            Shell,
+            "Notifications",
+            vec!["Notifications", "As They Show", "Do Not Disturb"],
         ),
         (
-            "Sound",
-            vec!["Sound", "Indicator", "Fullscreen Line", "Video"],
+            Widgets,
+            DESKTOP,
+            vec![
+                "Workspaces",
+                "Layout",
+                "Launcher",
+                "Tray",
+                "Clock",
+                "OS Logo",
+            ],
         ),
-        ("Network", vec!["Connection", "Bluetooth", "Traffic"]),
+        (Widgets, "Media", vec!["Sound", "Brightness", "Video"]),
         (
+            Widgets,
+            "Network",
+            vec!["Connection", "Bluetooth", "Traffic"],
+        ),
+        (
+            Widgets,
             "System",
-            vec!["CPU & Memory", "GPU", "Disks", "NZXT", "Updates", "OS Logo"],
+            vec!["CPU & Memory", "GPU", "Disks", "NZXT", "Updates"],
         ),
-        ("Workspaces", vec!["Workspaces", "Layout"]),
-        (APPS, vec!["Launcher", "Tray"]),
-        ("Notifications", vec!["Notifications", "Do Not Disturb"]),
-        ("Clock", vec!["Clock"]),
         (
+            Widgets,
             "Power",
             vec!["Power Menu", "Battery", "Power Mode", "Game Mode"],
         ),
-        ("About", vec!["About"]),
+        (Tonish, "Settings & Drawing", vec!["This Window", "Drawing"]),
+        (Tonish, "About", vec!["About"]),
     ];
     assert_eq!(have, want);
     assert_eq!(AREAS[ABOUT].name, "About");
+    // Each section's areas stand together, in the sections' order.
+    let sections: Vec<Section> = AREAS.iter().map(|a| a.section).collect();
+    let mut once = sections.clone();
+    once.dedup();
+    assert_eq!(once, Section::ALL);
 }
 
-/// Second, after Appearance, whose colours it takes to the other apps:
-/// in three groups, a switch for each app tonish colours, each on its own
-/// one of `theme.apps` alone.
+/// In the sidebar, in every window that shows it: each section's name,
+/// smaller than an area's, in the room over the first of its areas, and
+/// that room over no other area.
 #[test]
-fn the_app_colours_area_has_a_switch_per_app() {
-    let colours = &AREAS[1];
+fn every_section_s_heading_stands_before_its_first_area() {
+    let config = Config::default();
+    let mut s = Settings::default();
+    let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
+    let mut firsts = Vec::new();
+    for section in Section::ALL {
+        let first = (AREAS.iter().position(|a| a.section == section)).unwrap();
+        firsts.push(first);
+        let heading @ [h0, h1] = s.section_rect(section, FLOATING).unwrap();
+        let [a0, a1] = s.area_rect(first, FLOATING);
+        assert_eq!((h0.x, h1.x, h1.y), (a0.x, a1.x, a0.y), "{section:?}");
+        assert_eq!(h1.y - h0.y, m().side_heading(), "{section:?}");
+        if let Some(at) = written(&scene, section.name(), m().small()) {
+            assert!(
+                at.iter().any(|&w| inside(w, heading)),
+                "{section:?} is not written over its areas: {at:?}"
+            );
+        }
+    }
+    assert_eq!(firsts, [0, 3, 8, 13]);
+    // An area follows the one before it at once, but a section's first,
+    // which leaves its heading's room; the first of all starts under one.
+    let [view, _] = s.areas_view(FLOATING);
+    assert_eq!(s.area_rect(0, FLOATING)[0].y, view.y + m().side_heading());
+    for (i, area) in AREAS.iter().enumerate().skip(1) {
+        let step = s.area_rect(i, FLOATING)[0].y - s.area_rect(i - 1, FLOATING)[0].y;
+        let heading = if firsts.contains(&i) {
+            m().side_heading()
+        } else {
+            0.0
+        };
+        assert_eq!(step, m().item() + heading, "{}", area.name);
+    }
+    assert_eq!(s.areas_most(FLOATING), 0.0, "the sidebar fits");
+    // Of the headings, only the widgets' takes a press.
+    for section in Section::ALL {
+        let at = amid(s.section_rect(section, FLOATING).unwrap());
+        let hit = s.hit(at, FLOATING, &none());
+        let want = (section == Section::Widgets).then_some(Hit::Index);
+        assert_eq!(hit, want, "{section:?}");
+    }
+}
+
+/// The scale is of every surface, so it leads the first area rather than
+/// standing with one surface's settings.
+#[test]
+fn the_scale_is_the_first_row_of_appearance() {
+    let first = &AREAS[0].parts[0].groups[0].rows[0];
     assert_eq!(
-        (colours.name, colours.symbol),
-        ("App Colours", Symbol::Droplet)
+        (AREAS[0].name, first.path, first.label),
+        ("Appearance", "scale", "Scale")
     );
-    let [part] = colours.parts else {
+}
+
+/// Its boards show the build and what tonish takes; the session's
+/// switches, which set how tonish draws, are the drawing's.
+#[test]
+fn about_holds_no_setting() {
+    let rows: Vec<&Row> = (AREAS[ABOUT].parts.iter())
+        .flat_map(|p| p.groups)
+        .flat_map(|g| g.rows)
+        .collect();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(matches!(row.control, Control::Board(_)), "{}", row.path);
+        assert!(row.path.starts_with("about."), "{}", row.path);
+    }
+    assert_eq!(place("session.cpu_only").0, area("Settings & Drawing"));
+    assert_eq!(place("session.draw_always").0, area("Settings & Drawing"));
+}
+
+/// Each a part that is the widget's whole, the brightness too.
+#[test]
+fn every_widget_has_one_part_in_the_widgets_section() {
+    for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
+        let w = kind.name;
+        let parts: Vec<(usize, usize)> = (AREAS.iter().enumerate())
+            .flat_map(|(a, area)| {
+                let of =
+                    move |(p, part): (usize, &Part)| (part.widget == Some(w)).then_some((a, p));
+                area.parts.iter().enumerate().filter_map(of)
+            })
+            .collect();
+        assert_eq!(parts, [part_of(w).unwrap()], "{w}");
+        let (a, p) = parts[0];
+        assert_eq!(whole_widget(&AREAS[a].parts[p]), Some(w), "{w}");
+        // The bell alone is elsewhere, with the notifications it rings
+        // for, which are the shell's.
+        let section = if w == "notifications" {
+            Section::Shell
+        } else {
+            Section::Widgets
+        };
+        assert_eq!(AREAS[a].section, section, "{w}");
+    }
+    for area in AREAS.iter().filter(|a| a.section == Section::Widgets) {
+        for part in area.parts {
+            assert!(part.widget.is_some(), "{} is no widget's", part.name);
+        }
+    }
+}
+
+/// The second part of Colours, after the scheme, whose colours it takes to
+/// the other apps: in three groups, a switch for each app tonish colours,
+/// each on its own one of `theme.apps` alone.
+#[test]
+fn the_app_colours_part_has_a_switch_per_app() {
+    let colours = &AREAS[1];
+    assert_eq!((colours.name, colours.symbol), ("Colours", Symbol::Droplet));
+    let [_, part] = colours.parts else {
         panic!("{} parts", colours.parts.len());
     };
+    assert_eq!(part.name, "App Colours");
     assert!(part.widget.is_none());
     let groups: Vec<(&str, Vec<&str>)> = (part.groups.iter())
         .map(|g| (g.title, g.rows.iter().map(|r| r.label).collect()))
@@ -109,24 +243,27 @@ fn the_app_colours_area_has_a_switch_per_app() {
     }
 }
 
-/// After Apps, with the bell: the bell's part, which a click on its name
-/// among the bar's widgets opens, and Do not disturb's. A search for what
-/// the history keeps finds it there.
+/// The last of the shell's, with the bell: the bell's part, which a click
+/// on its name among the bar's widgets opens, how they look as they show,
+/// and Do not disturb's. A search for what the history keeps finds it
+/// there.
 #[test]
 fn the_notifications_have_an_area_of_their_own_with_the_bell() {
     let notifications = area("Notifications");
-    assert_eq!(notifications, area(APPS) + 1);
+    assert_eq!(notifications, area(DESKTOP) - 1);
+    assert_eq!(AREAS[notifications].section, Section::Shell);
     assert_eq!(AREAS[notifications].symbol, Symbol::Bell);
     assert_eq!(part_of("notifications"), Some((notifications, 0)));
     assert_eq!(place("notifications.history"), (notifications, 0));
-    assert_eq!(place("notifications.dnd.morning"), (notifications, 1));
+    assert_eq!(place("notifications.width"), (notifications, 1));
+    assert_eq!(place("notifications.dnd.morning"), (notifications, 2));
     let mut s = showing(0, 0, &Config::default());
     search(&mut s, "kept");
     let titles: Vec<String> = (s.shown().into_iter())
         .flat_map(|s| s.groups)
         .map(|g| g.title)
         .collect();
-    let kept = "Notifications › Notifications › Notifications".to_owned();
+    let kept = "Notifications › Notifications › Behaviour".to_owned();
     assert!(titles.contains(&kept), "{titles:?}");
 }
 
@@ -183,9 +320,8 @@ fn every_widget_s_groups_come_in_one_order() {
             "{widget} has a group twice: {shared:?}"
         );
     }
-    // All but the spacers, which have no part, and the brightness, which
-    // shares the scale's.
-    assert_eq!(widgets, KINDS.len() - SPACERS.len() - 1);
+    // All but the spacers, which have no part.
+    assert_eq!(widgets, KINDS.len() - SPACERS.len());
 }
 
 /// Its colour, its scale, its font, its icons and its hover's form, alike
@@ -200,18 +336,9 @@ fn every_widget_s_part_has_the_look_group_second() {
         let (a, p) = part_of(w).unwrap();
         let groups = AREAS[a].parts[p].groups;
         let groups = &groups[groups.iter().take_while(|g| g.previews()).count()..];
-        // The brightness shares the scale's part, which names its groups
-        // after it.
-        let look = if w == "brightness" {
-            let title = format!("Brightness: {}", group::LOOK);
-            let at = groups.iter().position(|g| g.title == title).unwrap();
-            assert_eq!(groups[at - 1].title, "Brightness on the bar");
-            &groups[at]
-        } else {
-            let titles: Vec<_> = groups.iter().take(2).map(|g| g.title).collect();
-            assert_eq!(titles, [group::ON_THE_BAR, group::LOOK], "{w}");
-            &groups[1]
-        };
+        let titles: Vec<_> = groups.iter().take(2).map(|g| g.title).collect();
+        assert_eq!(titles, [group::ON_THE_BAR, group::LOOK], "{w}");
+        let look = &groups[1];
         let hover = !WITHOUT_HOVER.contains(&w);
         let paths: Vec<_> = look.rows.iter().map(|r| r.path).collect();
         let mut want = vec![
@@ -337,16 +464,16 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
             one.push(area.name);
         }
     }
-    assert_eq!(one, ["App Colours", "Bar", "Clock", "About"]);
-    let mut s = showing(area("Clock"), 0, &config);
+    assert_eq!(one, ["About"]);
+    let mut s = showing(area(DESKTOP), 0, &config);
     search(&mut s, "format");
     assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());
     assert_eq!(s.top(), m().top());
 }
 
-/// Bar, Clock, Power and About, though their title names their one
-/// part already: the page from its top, under its part's heading, right
-/// under the strip, with the part's name written in it.
+/// About, though its title names its one part already: the page from its
+/// top, under its part's heading, right under the strip, with the part's
+/// name written in it.
 #[test]
 fn every_part_has_its_heading_a_one_part_area_s_too() {
     let config = Config::default();
@@ -447,8 +574,7 @@ fn a_part_s_heading_is_its_name_where_the_bar_holds_its_widget_and_a_faint_line(
 }
 
 /// In the words the bar's parts and Part of the Bar name them by, and only
-/// on a part that is a widget's whole: not on Scale & Brightness, the
-/// brightness's, which starts with the scale of every surface.
+/// on a part that is a widget's whole, as every widget's is.
 #[test]
 fn a_widget_s_heading_says_where_the_bar_holds_it() {
     let mut config = Config::default();
@@ -474,20 +600,11 @@ fn a_widget_s_heading_says_where_the_bar_holds_it() {
                 assert_eq!(part.widget, Some(widget));
                 wholes += 1;
             }
-            None => assert!(
-                part.widget.is_none() || part.name == "Scale & Brightness",
-                "{} is a widget's whole",
-                part.name
-            ),
+            None => assert!(part.widget.is_none(), "{} is a widget's", part.name),
         }
     }
-    // All but the spacers, which have no part, and the brightness.
-    assert_eq!(wholes, KINDS.len() - SPACERS.len() - 1);
-    let screens = &AREAS[area("Screens")].parts[0];
-    assert_eq!(
-        (screens.widget, whole_widget(screens)),
-        (Some("brightness"), None)
-    );
+    // All but the spacers, which have no part.
+    assert_eq!(wholes, KINDS.len() - SPACERS.len());
 }
 
 /// Each tab as wide as its name and the room either side of it, a widget's
@@ -515,46 +632,35 @@ fn the_tabs_hold_no_room_but_for_their_names() {
 }
 
 /// Every tab of System in turn, back to the first and on again: the page
-/// glides to its part's heading, right under the strip, or as near as the
-/// page's end lets it, and the tab stays marked. Another area and back,
-/// the area is where it was.
+/// glides to its part's heading, right under the strip, the last part's
+/// too, and the tab stays marked. Another area and back, the area is where
+/// it was.
 #[test]
 fn a_click_on_a_tab_brings_its_part_s_heading_under_the_strip_and_marks_it() {
     let mut s = Settings::default();
     let config = Config::default();
-    assert_eq!(
-        (s.area().name, s.part().name),
-        ("Appearance", "Colours & Text")
-    );
+    assert_eq!((s.area().name, s.part().name), ("Appearance", "General"));
     let system = middle(s.area_rect(area("System"), size()));
     assert_eq!(press(&mut s, system, &config), Response::Redraw);
     assert_eq!((s.area().name, s.part().name), ("System", "CPU & Memory"));
     let tabs = s.tab_rects(size());
-    assert_eq!(tabs.len(), 6);
+    assert_eq!(tabs.len(), 5);
     let [v0, _] = s.view(size());
-    let mut short = 0;
-    for i in [1, 2, 3, 4, 5, 0, 3] {
+    for i in [1, 2, 3, 4, 0, 3] {
         assert_eq!(press(&mut s, middle(tabs[i].1), &config), Response::Redraw);
         let laid = s.lay(size());
         assert_eq!((s.part_index(), s.scrolled().to), (i, laid.start(i)));
         glided(&mut s, size());
         let laid = s.lay(size());
         let [h0, _] = laid.headings[i].1;
-        let at = s.scrolled().at;
         let name = s.part().name;
-        if at < laid.run.most() {
-            assert_eq!(h0.y, v0.y, "{name}'s heading under the strip");
-        } else {
-            assert!(h0.y >= v0.y, "{name}'s heading in sight");
-            short += 1;
-        }
+        assert_eq!(h0.y, v0.y, "{name}'s heading under the strip");
         assert_eq!(s.part_index(), i, "{name} marked");
     }
-    assert!(short > 0, "a part near the end, whose heading stays below");
     let (part, scrolled) = (s.part_index(), s.scrolled());
-    let clock = middle(s.area_rect(area("Clock"), size()));
-    press(&mut s, clock, &config);
-    assert_eq!(s.part().name, "Clock");
+    let about = middle(s.area_rect(ABOUT, size()));
+    press(&mut s, about, &config);
+    assert_eq!(s.part().name, "About");
     assert_eq!(s.tab_rects(size()).len(), 1, "an area of one part, its tab");
     press(&mut s, system, &config);
     assert_eq!(s.area().name, "System");
@@ -592,22 +698,23 @@ fn a_tab_s_glide_eases_to_its_part_and_keeps_its_tab_marked_on_the_way() {
 #[test]
 fn a_click_on_the_tab_marked_brings_its_heading_back_and_else_does_nothing() {
     let config = Config::default();
-    let mut s = showing(area(APPS), 0, &config);
+    let mut s = showing(area(DESKTOP), 0, &config);
     let win = window(FLOATING);
     let over = amid(s.view(FLOATING));
     let tabs = s.tab_rects(FLOATING);
-    let [launcher, tray] = [0, 1].map(|i| amid(tabs[i].1));
+    let [workspaces, layout] = [0, 1].map(|i| amid(tabs[i].1));
     let click = |s: &mut Settings, at| s.press(at, win, &config, SCREEN, &none());
-    assert_eq!(click(&mut s, launcher), Response::Nothing);
-    assert_eq!(click(&mut s, tray), Response::Redraw);
+    assert_eq!(click(&mut s, workspaces), Response::Nothing);
+    assert_eq!(click(&mut s, layout), Response::Redraw);
     glided(&mut s, FLOATING);
     let start = s.lay(FLOATING).start(1);
     assert_eq!(s.scrolled().at, start);
-    assert_eq!(click(&mut s, tray), Response::Nothing);
-    // A little on, the tray's part still at the top, its tab glides back.
+    assert_eq!(click(&mut s, layout), Response::Nothing);
+    // A little on, the layout's part still at the top, its tab glides
+    // back.
     assert!(s.scroll(over, win, Wheel::Pixels(30.0), &none()));
-    assert_eq!(s.part().name, "Tray");
-    assert_eq!(click(&mut s, tray), Response::Redraw);
+    assert_eq!(s.part().name, "Layout");
+    assert_eq!(click(&mut s, layout), Response::Redraw);
     assert_eq!(s.scrolled().to, start);
     glided(&mut s, FLOATING);
     assert_eq!(s.scrolled().at, start);
@@ -618,25 +725,25 @@ fn a_click_on_the_tab_marked_brings_its_heading_back_and_else_does_nothing() {
 #[test]
 fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts() {
     let config = Config::default();
-    let panels = showing(area("Panels & Motion"), 0, &config);
-    let hovers = &panels.area().parts[1];
+    let network = showing(area("Network"), 0, &config);
+    let bluetooth = &network.area().parts[1];
     let mut s = Settings {
-        left_out: (hovers.groups.iter().flat_map(|g| g.rows))
+        left_out: (bluetooth.groups.iter().flat_map(|g| g.rows))
             .map(|r| r.path)
             .collect(),
-        area: panels.area,
+        area: network.area,
         ..Settings::default()
     };
     let laid = s.lay(FLOATING);
     let parts: Vec<_> = laid.headings.iter().map(|&(part, _)| part).collect();
-    assert_eq!(parts, [0, 2, 3]);
+    assert_eq!(parts, [0, 2]);
     let tabs = s.tab_rects(FLOATING);
-    assert_eq!(tabs.len(), 4);
+    assert_eq!(tabs.len(), 3);
     let win = window(FLOATING);
     let at = amid(tabs[1].1);
     assert_eq!(s.press(at, win, &config, SCREEN, &none()), Response::Redraw);
-    let next = laid.starts[1].1.min(laid.run.most());
-    assert_eq!((s.part().name, s.scrolled().to), ("Hovers", next));
+    let next = laid.starts[1].1;
+    assert_eq!((s.part().name, s.scrolled().to), ("Bluetooth", next));
 }
 
 /// The tab marked as the page shows in a window `size` large, checked to
@@ -665,8 +772,7 @@ fn note(seen: &mut Vec<usize>, part: usize) {
     }
 }
 
-/// By a touchpad and the scrollbar down the page, and by the wheel back
-/// up.
+/// By a touchpad and the gauge down the page, and by the wheel back up.
 #[test]
 fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     let config = Config::default();
@@ -677,8 +783,8 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     while s.scroll(over, win, Wheel::Pixels(37.0), &none()) {
         note(&mut seen, marked_at_the_top(&s, FLOATING));
     }
-    assert_eq!(seen, [0, 1, 2, 3, 4, 5], "by a touchpad");
-    let mut seen = vec![5];
+    assert_eq!(seen, [0, 1, 2, 3, 4], "by a touchpad");
+    let mut seen = vec![4];
     while s.scrolled().at > 0.0 {
         s.scroll(over, win, Wheel::Steps(-1.0), &none());
         // A frame or two on between two notches, as a hand turns it.
@@ -692,110 +798,43 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     glide_on(&mut s, FLOATING, |s| {
         note(&mut seen, marked_at_the_top(s, FLOATING));
     });
-    assert_eq!(seen, [5, 4, 3, 2, 1, 0], "by the wheel");
+    assert_eq!(seen, [4, 3, 2, 1, 0], "by the wheel");
     let mut seen = vec![0];
-    let (a, b) = s.rows_thumb(FLOATING).unwrap();
-    let [r0, r1] = s.rows_bar(FLOATING);
-    let x = (r0.x + r1.x) / 2.0;
-    assert_eq!(
-        s.press((x, (a + b) / 2.0), win, &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    for y in (r0.y as usize..r1.y as usize + 20).step_by(3) {
+    let x = s.gauge_x(FLOATING);
+    let [v0, v1] = s.view(FLOATING);
+    s.press((x, v0.y + 1.0), win, &config, SCREEN, &none());
+    for y in (v0.y as usize..v1.y as usize + 20).step_by(3) {
         s.drag((x, y as f32), win);
         note(&mut seen, marked_at_the_top(&s, FLOATING));
     }
     s.release(&config);
-    assert_eq!(seen, [0, 1, 2, 3, 4, 5], "by the scrollbar");
-}
-
-/// Though the last part's heading never comes up to the strip, where the
-/// page's end shows more than the last part.
-#[test]
-fn scrolled_to_the_end_the_last_tab_is_marked() {
-    let config = Config::default();
-    let mut s = showing(area("System"), 0, &config);
-    let win = window(SCREEN);
-    let over = amid(s.view(SCREEN));
-    let laid = s.lay(SCREEN);
-    let most = laid.run.most();
-    let last = laid.headings.len() - 1;
-    assert!(laid.start(last) == most && laid.starts[last].1 > most);
-    s.scroll(over, win, Wheel::Pixels(most - 1.0), &none());
-    assert_ne!(s.part_index(), last);
-    s.scroll(over, win, Wheel::Pixels(1.0), &none());
-    assert_eq!(s.part().name, "OS Logo");
-    let [v0, _] = s.view(SCREEN);
-    assert!(s.lay(SCREEN).headings[last].1[0].y > v0.y);
-}
-
-/// On Network, in a window as high as Bluetooth's heading can't come up to
-/// the strip in, Bluetooth keeps its tab marked at the page's end, where a
-/// hand would mark Traffic, until a hand scrolls the page.
-#[test]
-fn a_part_near_the_end_stays_marked_after_its_tab_s_click_until_the_page_is_scrolled() {
-    let config = Config::default();
-    const TALL: (f32, f32) = (1920.0, 1600.0);
-    let mut s = showing(area("Network"), 0, &config);
-    let win = window(TALL);
-    let over = amid(s.view(TALL));
-    let tabs = s.tab_rects(TALL);
-    let bluetooth = amid(tabs[1].1);
-    assert_eq!(
-        s.press(bluetooth, win, &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    glided(&mut s, TALL);
-    let laid = s.lay(TALL);
-    assert!(laid.starts[1].1 > laid.run.most());
-    assert_eq!(s.scrolled().at, laid.run.most());
-    assert_eq!(s.part().name, "Bluetooth");
-    // A notch on at the end moves nothing, and leaves it.
-    assert!(!s.scroll(over, win, Wheel::Steps(1.0), &none()));
-    assert_eq!(s.part().name, "Bluetooth");
-    // A notch back, and the part at the top is marked.
-    assert!(s.scroll(over, win, Wheel::Steps(-1.0), &none()));
-    glided(&mut s, TALL);
-    assert_eq!(s.part().name, "Connection");
-    // And Traffic, at the same end, is marked by its own tab.
-    let traffic = amid(tabs[2].1);
-    assert_eq!(
-        s.press(traffic, win, &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    glided(&mut s, TALL);
-    assert_eq!(s.part().name, "Traffic");
-    assert_eq!(
-        s.press(bluetooth, win, &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    assert_eq!(s.part().name, "Bluetooth");
+    assert_eq!(seen, [0, 1, 2, 3, 4], "by the gauge");
 }
 
 #[test]
 fn each_area_keeps_its_own_scroll() {
     let config = Config::default();
-    let apps = area(APPS);
-    let mut s = showing(apps, 0, &config);
+    let desktop = area(DESKTOP);
+    let mut s = showing(desktop, 0, &config);
     let win = window(FLOATING);
     let over = amid(s.view(FLOATING));
     assert!(s.scroll(over, win, Wheel::Pixels(120.0), &none()));
     assert_eq!(s.scrolled(), still(120.0));
     let click = |s: &mut Settings, at| s.press(at, win, &config, SCREEN, &none());
-    let clock = amid(s.area_rect(area("Clock"), FLOATING));
-    click(&mut s, clock);
+    let about = amid(s.area_rect(ABOUT, FLOATING));
+    click(&mut s, about);
     assert_eq!(s.scrolled(), Scroll::default());
-    let back = amid(s.area_rect(apps, FLOATING));
+    let back = amid(s.area_rect(desktop, FLOATING));
     click(&mut s, back);
-    assert_eq!((s.part().name, s.scrolled()), ("Launcher", still(120.0)));
+    assert_eq!((s.part().name, s.scrolled()), ("Workspaces", still(120.0)));
     // A tab's part, through another area with tabs.
-    let tray = amid(s.tab_rects(FLOATING)[1].1);
-    click(&mut s, tray);
+    let layout = amid(s.tab_rects(FLOATING)[1].1);
+    click(&mut s, layout);
     glided(&mut s, FLOATING);
     let (part, scrolled) = (s.part_index(), s.scrolled());
     assert_eq!(
         (s.part().name, scrolled.at),
-        ("Tray", s.lay(FLOATING).start(1))
+        ("Layout", s.lay(FLOATING).start(1))
     );
     let system = amid(s.area_rect(area("System"), FLOATING));
     click(&mut s, system);
@@ -844,14 +883,19 @@ fn narrow_the_sidebar_folds_behind_its_button() {
     let win = window(NARROW);
     assert!(s.folded(NARROW) && !s.folded(FLOATING));
     assert!(!s.sidebar(NARROW) && s.sidebar(FLOATING));
-    // The part takes the room the sidebar left, in its middle.
+    // The part takes the room the sidebar left, in its middle: a page of
+    // one part, which keeps no room for a gauge's tag.
+    let about = showing(ABOUT, 0, &config);
     let room = FLOATING.0 - m().margin() - m().content();
     let side = (room - m().content_max()) / 2.0;
     assert_eq!(
-        s.column(FLOATING),
+        about.column(FLOATING),
         (m().content() + side, FLOATING.0 - m().margin() - side)
     );
-    assert_eq!(s.column(NARROW), (m().margin(), NARROW.0 - m().margin()));
+    assert_eq!(
+        about.column(NARROW),
+        (m().margin(), NARROW.0 - m().margin())
+    );
     let system = area("System");
     let at = amid(s.area_rect(system, NARROW));
     assert!(!matches!(s.hit(at, NARROW, &none()), Some(Hit::Area(_))));
@@ -897,8 +941,8 @@ fn narrow_the_sidebar_folds_behind_its_button() {
 }
 
 /// On every area, in every window: each group across the column, under
-/// the one before it, in the order the area lists them, as the bar's are,
-/// what every widget shares under its widgets and over the bar's own.
+/// the one before it, in the order the area lists them, as the bar's are:
+/// its size, its corners, its widgets, and what every widget shares.
 #[test]
 fn the_groups_stack_in_one_column_at_any_width() {
     let config = Config::default();
@@ -923,11 +967,11 @@ fn the_groups_stack_in_one_column_at_any_width() {
     let s = showing(area("Bar"), 0, &config);
     let top = |path| s.placed(SCREEN, path).unwrap().group[0].y;
     let order = [
+        "bar.orientation",
+        "bar.radius",
         "widgets",
         "widgets.capsule.show",
         "widgets.meter_style",
-        "bar.orientation",
-        "bar.radius",
     ]
     .map(top);
     assert!(order.is_sorted(), "{order:?}");
@@ -935,12 +979,13 @@ fn the_groups_stack_in_one_column_at_any_width() {
 
 /// In the room past the sidebar, or past the window's margin where the
 /// sidebar is folded, as far from either side, and as wide as the room up
-/// to [`Metrics::content_max`]: at the monitor's size and the shipped
-/// font, the card beside it has its room without moving it.
+/// to [`Metrics::content_max`]: on a page of one part, which keeps no room
+/// for a gauge's tag, in a window with the room for the parts' names and
+/// the card after the column, or with none for either.
 #[test]
 fn the_column_is_centred_in_the_room_past_the_sidebar() {
-    let s = Settings::default();
-    for size in [(3840.0, 2160.0), SCREEN, FLOATING, NARROW] {
+    let s = showing(ABOUT, 0, &Config::default());
+    for size in [(3840.0, 2160.0), FLOATING, NARROW] {
         let start = if s.folded(size) {
             m().margin()
         } else {
@@ -1006,7 +1051,7 @@ fn every_row_that_applies_scrolls_into_sight() {
 #[test]
 fn the_wheel_scrolls_the_page_and_the_rows_out_of_sight_take_no_press() {
     let config = Config::default();
-    let mut s = showing(area(APPS), 0, &config);
+    let mut s = showing(area(DESKTOP), 0, &config);
     let win = window(FLOATING);
     let over = amid(s.view(FLOATING));
     let most = s.lay(FLOATING).run.most();
@@ -1027,13 +1072,14 @@ fn the_wheel_scrolls_the_page_and_the_rows_out_of_sight_take_no_press() {
     assert_eq!(s.scrolled(), Scroll::default());
     s.scroll(over, win, Wheel::Steps(1000.0), &none());
     assert_eq!(s.scrolled().to, most);
-    // The width's slider scrolled up past the room's top takes no press
-    // there, where the tabs are.
+    // A slider scrolled up past the room's top takes no press there,
+    // where the tabs are.
+    const SLIDER: &str = "workspaces.look.scale";
     *s.scrolled_mut() = Scroll::default();
     let [v0, _] = s.view(FLOATING);
-    let up = s.placed(FLOATING, "launcher.width").unwrap().middle - v0.y + 4.0;
+    let up = s.placed(FLOATING, SLIDER).unwrap().middle - v0.y + 4.0;
     *s.scrolled_mut() = still(up);
-    let p = s.placed(FLOATING, "launcher.width").unwrap();
+    let p = s.placed(FLOATING, SLIDER).unwrap();
     assert!(p.middle < v0.y);
     let gone = ((p.track.0 + p.track.1) / 2.0, p.middle);
     assert_eq!(
@@ -1047,7 +1093,7 @@ fn the_wheel_scrolls_the_page_and_the_rows_out_of_sight_take_no_press() {
 fn in_a_window_too_short_for_them_the_areas_scroll_under_the_pointer() {
     let short = (980.0, 360.0);
     let win = window(short);
-    let mut s = showing(area(APPS), 0, &Config::default());
+    let mut s = showing(area(DESKTOP), 0, &Config::default());
     let most = s.areas_most(short);
     assert!(most > 0.0 && s.areas_most(FLOATING) == 0.0);
     let last = AREAS.len() - 1;
@@ -1071,7 +1117,7 @@ fn in_a_window_too_short_for_them_the_areas_scroll_under_the_pointer() {
         Some(Hit::Area(_))
     ));
     // Where every area fits, the wheel over them scrolls nothing.
-    let mut s = showing(area(APPS), 0, &Config::default());
+    let mut s = showing(area(DESKTOP), 0, &Config::default());
     let page = s.scrolled();
     assert!(!s.scroll(over, window(FLOATING), Wheel::Steps(2.0), &none()));
     assert_eq!(s.scrolled(), page);
@@ -1115,13 +1161,19 @@ fn the_tab_marked_is_whole_in_the_strip_whatever_the_window() {
 
 #[test]
 fn the_page_s_scrollbar_shows_while_it_scrolls_and_a_drag_on_it_scrolls_the_page() {
+    // About, of one part, which has the scrollbar where a page of several
+    // has its gauge, in a window too short for its boards.
+    const FLOATING: (f32, f32) = (980.0, 360.0);
     let config = Config::default();
-    let clock = showing(area("Clock"), 0, &config);
-    assert_eq!(clock.rows_thumb(size()), None, "the clock's page fits");
-    let mut s = showing(area(APPS), 0, &config);
+    let mut s = showing(ABOUT, 0, &config);
+    assert_eq!(s.rows_thumb((3840.0, 2160.0)), None, "the page fits");
     let win = window(FLOATING);
     let (a, b) = s.rows_thumb(FLOATING).unwrap();
     let [r0, r1] = s.rows_bar(FLOATING);
+    assert_eq!(
+        s.hit(amid(rect(r0.x, a, r1.x, b)), FLOATING, &none()),
+        Some(Hit::Bar(Bar::Rows))
+    );
     let thumb = amid(rect(r0.x, a, r1.x, b));
     assert_eq!(
         s.press(thumb, win, &config, SCREEN, &none()),
@@ -1138,7 +1190,7 @@ fn the_page_s_scrollbar_shows_while_it_scrolls_and_a_drag_on_it_scrolls_the_page
 #[test]
 fn the_rows_show_only_in_their_room_and_fade_where_more_lie_beyond() {
     let config = Config::default();
-    let mut s = showing(area(APPS), 0, &config);
+    let mut s = showing(area(DESKTOP), 0, &config);
     *s.scrolled_mut() = still(100.0);
     let p0 = Point::new(100.0, 50.0);
     let card = [p0, Point::new(p0.x + FLOATING.0, p0.y + FLOATING.1)];
@@ -1238,4 +1290,62 @@ fn the_about_area_s_blocks_draw_inside_their_groups() {
             }
         }
     }
+}
+
+// ── The groups ───────────────────────────────────────────────────────────────
+
+/// With the shipped settings under Hyprland, outside which the part of its
+/// windows has no row. A group of previews aside, a list is as long as
+/// what it lists: a colour for each badge.
+#[test]
+fn no_group_holds_more_than_ten_rows_that_apply_at_once() {
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+    let s = showing(0, 0, &Config::default());
+    let mut long = Vec::new();
+    for area in &AREAS {
+        for part in area.parts {
+            for group in part.groups.iter().filter(|g| !g.previews()) {
+                let rows = s.applying(group.rows).len();
+                if rows > 10 {
+                    long.push((search::place(area, part), group.title, rows));
+                }
+            }
+        }
+    }
+    assert_eq!(long, [("Appearance › Badges".to_owned(), "Colours", 12)]);
+}
+
+/// A group under its part says more than the part's name again, and so
+/// does a part under its area, but a widget's, which has the widget's
+/// name, and the one part of an area.
+#[test]
+fn no_part_or_group_is_named_as_its_parent() {
+    for area in &AREAS {
+        for part in area.parts {
+            let own = area.parts.len() == 1 || part.widget.is_some();
+            assert!(part.name != area.name || own, "{}", area.name);
+            for group in part.groups {
+                let of = search::place(area, part);
+                assert_ne!(group.title, part.name, "{of}");
+                assert!(!group.title.is_empty(), "{of}");
+            }
+        }
+    }
+}
+
+/// The indicator's own switch comes first, since every other row of the
+/// part hangs on it, and then what it shows the level of, before how.
+/// The fullscreen line starts with what it shows.
+#[test]
+fn the_indicator_s_switch_comes_before_what_it_shows() {
+    let [indicator, line] = AREAS[area("Level Indicator")].parts else {
+        panic!("the indicator and its line");
+    };
+    let first = (indicator.groups.iter().find(|g| !g.previews())).unwrap();
+    assert_eq!(first.rows[0].path, "sound.indicator");
+    assert!(indicator.groups[0].previews());
+    let titles: Vec<_> = indicator.groups.iter().map(|g| g.title).collect();
+    assert_eq!(titles, ["Preview", "Behaviour", "Shows", "Look", "Colours"]);
+    let titles: Vec<_> = line.groups.iter().map(|g| g.title).collect();
+    assert_eq!(titles, ["Shows", "Look", "Colours", "Preview"]);
 }

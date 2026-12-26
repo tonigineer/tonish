@@ -203,6 +203,20 @@ impl Pen<'_> {
             .draw_own(scene, self, symbol, center, side, color);
     }
 
+    /// As [`Pen::icon`], filled whatever the style, as
+    /// [`Symbols::draw_filled`] draws it.
+    pub fn filled_icon(
+        &self,
+        scene: &mut Scene,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
+        self.icons
+            .draw_filled(scene, self, symbol, center, side, color);
+    }
+
     /// `text` in the sans-serif font, `size` to the em, its middle at
     /// `center`. Nothing without the font.
     pub fn text(&mut self, scene: &mut Scene, text: &str, center: Point, size: f32, color: Rgba) {
@@ -834,7 +848,8 @@ mod tests {
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
         let now = Zoned::now();
         let em = config.font.size * config.hover.size;
-        let height = |h: Hover| with_pen(|pen| hover::size(&h, pen.fonts, em).1);
+        let height =
+            |h: Hover| with_pen(|pen| hover::size(&h, pen.fonts, em, Orientation::Horizontal).1);
         let row = |c: Card, k| c.row(Mark::Dot, Tone::Second, format!("Row {k}"), "1");
         let meter = |c: Card, k| c.meter(Mark::Dot, Tone::Second, format!("Meter {k}"), "1", 0.5);
         let line = height(Hover::Line(Line::new().figure(

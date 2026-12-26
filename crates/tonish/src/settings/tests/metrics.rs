@@ -399,7 +399,9 @@ fn beside_the_card_every_arrow_stands_in_its_group_s_margin() {
             let undo: Vec<_> = (icons.iter())
                 .filter(|i| i.symbol == Symbol::Undo)
                 .collect();
-            assert!(!undo.is_empty(), "{page} at {size}");
+            // But on About, whose boards set nothing.
+            let set = rows.iter().any(|p| p.row.set_here(&changes));
+            assert_eq!(undo.is_empty(), !set, "{page} at {size}");
             for icon in undo {
                 let of = format!("{:?} on {page} at {size}", icon.center);
                 assert_eq!(

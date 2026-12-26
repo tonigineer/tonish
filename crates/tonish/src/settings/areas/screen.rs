@@ -1,10 +1,8 @@
-//! The Screens area: how large tonish draws on a monitor and how bright
-//! the monitor is, the frame and the corners round it, and Hyprland's
-//! windows inside it.
+//! The Screen area: the frame and the corners round a monitor, and
+//! Hyprland's windows inside it.
 
 use super::*;
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::brightness;
 
 /// What may show outside the monitor's round corners: the black of the
 /// screen's edge, the bar's colour, which the frame has too, and a few more.
@@ -72,36 +70,10 @@ macro_rules! window_border {
 }
 
 pub(in crate::settings) const AREA: Area = Area {
-    name: "Screens",
+    name: "Screen",
+    section: Section::Shell,
     symbol: Symbol::Display,
     parts: &[
-        Part {
-            name: "Scale & Brightness",
-            widget: Some("brightness"),
-            groups: &[
-                Group {
-                    title: "Scale",
-                    rows: &[Row {
-                        path: "scale",
-                        about: "On top of the monitor's own scale.",
-                        when: None,
-                        set: |c, v| c.scale = v.number(),
-                        label: "Scale",
-                        control: slider(0.5, 2.0, 0.05, "×"),
-                        get: |c| Value::Number(c.scale),
-                    }],
-                },
-                Group {
-                    title: "Brightness on the bar",
-                    rows: brightness::ON_THE_BAR,
-                },
-                brightness::LOOK,
-                Group {
-                    title: "Brightness: Wheel and clicks",
-                    rows: brightness::WHEEL_AND_CLICKS,
-                },
-            ],
-        },
         Part {
             name: "Frame & Corners",
             widget: None,

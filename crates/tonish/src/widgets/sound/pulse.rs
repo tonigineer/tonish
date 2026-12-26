@@ -746,6 +746,34 @@ pub(crate) fn hearing(apps: &[&str]) {
     tell();
 }
 
+/// The sample's sound with `apps` playing, each heard a moment ago and
+/// without an icon, as though the reader had read it and the meters had
+/// heard them, for the tests, which record no stream.
+#[cfg(test)]
+pub(crate) fn playing(apps: &[&str]) {
+    let mut a = sample();
+    a.streams = (0..)
+        .zip(apps)
+        .map(|(index, app)| Stream {
+            index,
+            app: (*app).into(),
+            title: String::new(),
+            icon: String::new(),
+            volume: 1.0,
+            muted: false,
+            corked: false,
+        })
+        .collect();
+    {
+        let mut heard = lock(&HEARD);
+        for s in &a.streams {
+            heard.insert(s.index, Instant::now());
+        }
+    }
+    *lock(&AUDIO) = Some(Ok(a));
+    tell();
+}
+
 /// The read failed for `why`, as pactl or the sound server said, for the
 /// tests.
 #[cfg(test)]

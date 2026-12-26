@@ -241,6 +241,7 @@ export type Settings = {
         inverse_radius: number?,
         close_after: number?,
         opens: Opens?,
+        unheld: Opens?,
         along: Along?,
     }?,
     animation: {
@@ -731,6 +732,10 @@ export type Settings = {
             power_under: string?,
             power_over: string?,
             awake: string?,
+            battery_charging: string?,
+            battery_low: string?,
+            battery_full: string?,
+            battery_held: string?,
         }?,
     }?,
 }

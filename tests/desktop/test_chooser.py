@@ -19,9 +19,10 @@ pytestmark = pytest.mark.skipif(
 
 STAND_IN = Path(__file__).resolve().parent / "portal.py"
 # The middle of the + cell, the third after the liquid's and black's with no
-# pictures yet: 64 square, 8 apart, from 684 across in the centred column,
-# under the two lines of the row's words.
-PLUS = (860, 132)
+# pictures yet: 64 square, 8 apart, from 591 across in the column, which
+# starts 578 across in a window this wide, under the two lines of the row's
+# words.
+PLUS = (767, 132)
 # What the stand-in answers, in the order chosen, a GIF before a still.
 CHOSEN = ("kraken pictures/b.gif", "kraken pictures/a.png")
 

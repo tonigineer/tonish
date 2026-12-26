@@ -1,5 +1,6 @@
 //! The clock: the time on the bar, in the settings' format, its first line
-//! large and the others small under it; in its panel the panel's lines, the
+//! large and the others small under it, or, on a bar down a side, every
+//! line one size, the first in the accent; in its panel the panel's lines, the
 //! first two as the band's first figure, above a month with its holidays,
 //! which arrows go through; and in a small card under it while the pointer
 //! rests on it, the hover's. Each is text with times in braces, `{:%H:%M}`,
@@ -22,6 +23,7 @@ use super::{Card, Line, Pen, Pressed, Widget};
 use crate::config;
 use crate::fonts::{Family, Fonts};
 use crate::icons::symbols::Symbol;
+use crate::panel::Orientation;
 use holidays::Holidays;
 
 /// The room on either side of its text on the bar.
@@ -38,6 +40,11 @@ const CAPS: f32 = 0.72;
 const APART: f32 = 0.45;
 const DESCENT: f32 = 0.22;
 const REST_INK: f32 = 0.62;
+/// Every line's size on a bar down a side, where it has more than one, as
+/// a share of the bar's text size: lines of two digits, such as the hours
+/// over the minutes, are too short to rank by size, and at this share two
+/// digits stay inside a bar 40 across.
+const EVEN: f32 = 10.0 / 12.0;
 /// What marks a time in braces as one in the accent, before its colon.
 const ACCENT: &str = "accent";
 
@@ -73,6 +80,8 @@ pub struct Clock {
     format: String,
     panel: String,
     hover: String,
+    /// Of its bar, which decides how several lines show.
+    orientation: Orientation,
     length: f32,
     /// Its text on the bar, to the em, before it is scaled by `k` to fit
     /// the bar.
@@ -130,13 +139,13 @@ impl Clock {
         let lines = lines(&settings.format, &wide);
         let width = (lines.iter().enumerate())
             .map(|(i, line)| {
-                let size = size * share(i, lines.len());
+                let size = size * share(i, lines.len(), fit.orientation);
                 (line.iter())
                     .map(|(t, _)| fonts.measure(Family::Sans, t, size))
                     .sum::<f32>()
             })
             .fold(0.0, f32::max);
-        let high = high(lines.len());
+        let high = high(lines.len(), fit.orientation);
         let (k, length) = fit.block(width, size * high, PAD);
         let later = wide
             .checked_add(SignedDuration::from_secs(1))
@@ -146,6 +155,7 @@ impl Clock {
             format: settings.format.clone(),
             panel: settings.panel.clone(),
             hover: settings.hover.clone(),
+            orientation: fit.orientation,
             length,
             size,
             k,
@@ -307,22 +317,27 @@ fn lines(template: &str, now: &Zoned) -> Vec<Vec<(String, bool)>> {
     lines
 }
 
-/// The size of line `i` of `n` on the bar, as a share of its text size: the
-/// whole of it for a single line, as the clock has always had.
-fn share(i: usize, n: usize) -> f32 {
-    match (i, n) {
-        (_, 0 | 1) => 1.0,
-        (0, _) => FIRST,
-        _ => REST,
+/// The size of line `i` of `n` on a bar of `orientation`, as a share of its
+/// text size: the whole of it for a single line, and for several, the
+/// first large and the others small along the top or the bottom, and all
+/// alike down a side.
+fn share(i: usize, n: usize, orientation: Orientation) -> f32 {
+    match (i, n, orientation) {
+        (_, 0 | 1, _) => 1.0,
+        (_, _, Orientation::Vertical) => EVEN,
+        (0, _, Orientation::Horizontal) => FIRST,
+        (_, _, Orientation::Horizontal) => REST,
     }
 }
 
-/// How high `n` lines are on the bar together, to the em of its text size.
-fn high(n: usize) -> f32 {
+/// How high `n` lines are together on a bar of `orientation`, to the em of
+/// its text size.
+fn high(n: usize, orientation: Orientation) -> f32 {
     if n < 2 {
         return super::LINE;
     }
-    CAPS * FIRST + (n - 1) as f32 * (APART + CAPS) * REST + DESCENT * REST
+    let (first, rest) = (share(0, n, orientation), share(1, n, orientation));
+    CAPS * first + (n - 1) as f32 * (APART + CAPS) * rest + DESCENT * rest
 }
 
 /// What is wrong with `template` as the clock's text on the bar or in its
@@ -460,13 +475,18 @@ impl Widget for Clock {
 
     /// A single line about `center`; more lines stacked round it, each at
     /// its end, so that they end where the bar's other widgets end, the
-    /// first large and the others small and faint under it. A time in the
-    /// accent is in the scheme's accent on any line.
+    /// first large and the others small and faint under it. On a bar down
+    /// a side, where nothing ends beside them, they are centred across the
+    /// bar instead, and the first is told from the others by the accent
+    /// rather than by its size. A time in the accent is in the scheme's
+    /// accent on any line.
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let lines = lines(&self.format, pen.now);
         let n = lines.len();
         let (on, accent) = (pen.theme.on_surface, pen.theme.primary);
-        let sizes: Vec<f32> = (0..n).map(|i| self.size * self.k * share(i, n)).collect();
+        let sizes: Vec<f32> = (0..n)
+            .map(|i| self.size * self.k * share(i, n, self.orientation))
+            .collect();
         let widths: Vec<f32> = (lines.iter().zip(&sizes))
             .map(|(line, &size)| line.iter().map(|(t, _)| pen.width(t, size)).sum())
             .collect();
@@ -485,15 +505,13 @@ impl Widget for Clock {
             y += gap(i);
             let middle = y + CAPS * size / 2.0;
             let at = middle - (pen.capitals(middle, size) - middle);
-            let ink = if i == 0 { on } else { on.faded(REST_INK) };
-            draw_line(
-                scene,
-                pen,
-                line,
-                (right - widths[i], at),
-                size,
-                (ink, accent),
-            );
+            let (x, ink) = match (self.orientation, i) {
+                (Orientation::Horizontal, 0) => (right - widths[i], on),
+                (Orientation::Horizontal, _) => (right - widths[i], on.faded(REST_INK)),
+                (Orientation::Vertical, 0) => (center.x - widths[i] / 2.0, accent),
+                (Orientation::Vertical, _) => (center.x - widths[i] / 2.0, on),
+            };
+            draw_line(scene, pen, line, (x, at), size, (ink, accent));
             y += CAPS * size;
         }
     }
@@ -752,17 +770,53 @@ impl Widget for Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{with_pen, written_in};
 
-    fn clock(format: &str) -> Clock {
-        let settings = config::Clock {
+    fn settings(format: &str) -> config::Clock {
+        config::Clock {
             format: format.into(),
             panel: "{:%H:%M}\n{:%A}".into(),
             hover: String::new(),
             holidays: String::new(),
             ..config::Config::default().clock
+        }
+    }
+
+    fn clock(format: &str) -> Clock {
+        let fit = super::super::Fit::new(Orientation::Horizontal, 100.0);
+        let fonts = &mut Fonts::default();
+        Clock::new(&settings(format), crate::fonts::SHIPPED, fonts, fit)
+    }
+
+    /// The clock showing `format` on a bar of `orientation` 100 across,
+    /// which scales nothing the tests write, measured in the fonts the
+    /// tests' pen draws in.
+    fn clock_on(format: &str, orientation: Orientation) -> Clock {
+        let fit = super::super::Fit::new(orientation, 100.0);
+        let settings = settings(format);
+        with_pen(|pen| Clock::new(&settings, crate::fonts::SHIPPED, pen.fonts, fit))
+    }
+
+    /// Where the tests draw the clock on its bar.
+    const CENTER: Point = Point { x: 50.0, y: 200.0 };
+
+    fn on_bar(c: &Clock) -> Scene {
+        with_pen(|pen| {
+            let mut scene = Scene::new();
+            c.draw(&mut scene, CENTER, pen);
+            scene
+        })
+    }
+
+    /// The one place `text` is written in `scene` at `size`, and its
+    /// colour there.
+    fn line(scene: &Scene, text: &str, size: f32) -> ([Point; 2], renderer::Rgba) {
+        let places = written_in(scene, Family::Sans, text, size).expect("a font");
+        let [at] = places[..] else {
+            panic!("{text} at {size}: {places:?}");
         };
-        let fit = super::super::Fit::new(crate::panel::Orientation::Horizontal, 100.0);
-        Clock::new(&settings, crate::fonts::SHIPPED, &mut Fonts::default(), fit)
+        let shape = scene.shapes.iter().find(|s| s.bounds() == at);
+        (at, shape.expect("its shape").color())
     }
 
     fn at(h: i8, m: i8, s: i8, ns: i32) -> Zoned {
@@ -1185,5 +1239,95 @@ mod tests {
         let short = clock("{:%H:%M}").length();
         let long = clock("{:%A %H:%M}").length();
         assert!(short > 2.0 * PAD && long > short, "{short} {long}");
+    }
+
+    // ── Several lines ────────────────────────────────────────────────────────
+
+    /// Each about the bar's middle across, however long, and under the one
+    /// before.
+    #[test]
+    fn down_a_side_the_clock_s_lines_are_one_size_and_centred() {
+        let c = clock_on("09\n41\nMonday", Orientation::Vertical);
+        let scene = on_bar(&c);
+        let size = c.size * c.k * EVEN;
+        let mut above = f32::MIN;
+        for text in ["09", "41", "Monday"] {
+            let ([a, b], _) = line(&scene, text, size);
+            let middle = (a.x + b.x) / 2.0;
+            assert!((middle - CENTER.x).abs() < 1.5, "{text}: {middle}");
+            assert!(a.y > above, "{text}: {} under {above}", a.y);
+            above = a.y;
+        }
+    }
+
+    /// The others unfaded, as they are as large as the first; and a time in
+    /// the accent keeps it on a later line.
+    #[test]
+    fn down_a_side_the_first_line_is_in_the_accent_and_the_others_in_the_text_s_colour() {
+        let (on, accent) = with_pen(|pen| (pen.theme.on_surface, pen.theme.primary));
+        assert_ne!(on, accent);
+        let c = clock_on("09\n41\nMonday", Orientation::Vertical);
+        let scene = on_bar(&c);
+        let size = c.size * c.k * EVEN;
+        assert_eq!(line(&scene, "09", size).1, accent);
+        for text in ["41", "Monday"] {
+            assert_eq!(line(&scene, text, size).1, on, "{text}");
+        }
+        // strftime copies what is no conversion as it stands.
+        let lit = clock_on("09\n{accent:pm}", Orientation::Vertical);
+        assert_eq!(line(&on_bar(&lit), "pm", size).1, accent);
+    }
+
+    /// The capitals of each line, the gaps between them and the last's
+    /// descent, all at the one share, and a line and its gap more for a
+    /// third.
+    #[test]
+    fn down_a_side_the_clock_is_as_long_as_its_even_lines() {
+        let two = clock_on("09\n41", Orientation::Vertical);
+        let high = EVEN * (CAPS + APART + CAPS + DESCENT);
+        let want = (two.size * high + 2.0 * PAD) * two.k;
+        assert!((two.length() - want).abs() < 1e-3, "{}", two.length());
+        let scene = on_bar(&two);
+        let half = two.length() / 2.0;
+        for text in ["09", "41"] {
+            let ([a, b], _) = line(&scene, text, two.size * two.k * EVEN);
+            assert!(a.y >= CENTER.y - half && b.y <= CENTER.y + half, "{text}");
+        }
+        let three = clock_on("09\n41\n07", Orientation::Vertical);
+        let more = three.size * EVEN * (APART + CAPS) * three.k;
+        let grown = three.length() - two.length();
+        assert!((grown - more).abs() < 1e-3, "{grown} for {more}");
+    }
+
+    /// The first large in the text's colour, the other small and faint, both
+    /// ending at one place rather than centred.
+    #[test]
+    fn along_the_top_several_lines_keep_their_sizes_and_end_together() {
+        let on = with_pen(|pen| pen.theme.on_surface);
+        let c = clock_on("09:41\nMo", Orientation::Horizontal);
+        let scene = on_bar(&c);
+        let ([_, first], ink) = line(&scene, "09:41", c.size * c.k * FIRST);
+        assert_eq!(ink, on);
+        let ([_, rest], faint) = line(&scene, "Mo", c.size * c.k * REST);
+        assert_eq!(faint, on.faded(REST_INK));
+        assert!((first.x - rest.x).abs() < 1.5, "{} and {}", first.x, rest.x);
+    }
+
+    /// At the whole of the text's size, in its colour, about the bar's
+    /// middle.
+    #[test]
+    fn down_a_side_a_single_line_is_as_along_the_top() {
+        let shapes = |orientation| {
+            let c = clock_on("09:41", orientation);
+            let scene = on_bar(&c);
+            let shapes = scene.shapes.iter().map(|s| (s.bounds(), s.color()));
+            (c.size * c.k, shapes.collect::<Vec<_>>())
+        };
+        let (size, along) = shapes(Orientation::Horizontal);
+        assert!(!along.is_empty());
+        assert_eq!(shapes(Orientation::Vertical), (size, along));
+        let c = clock_on("09:41", Orientation::Vertical);
+        let on = with_pen(|pen| pen.theme.on_surface);
+        assert_eq!(line(&on_bar(&c), "09:41", c.size).1, on);
     }
 }

@@ -2,7 +2,8 @@
 //! but in tests, and from the environment tonish runs in.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use engine::Output;
 use renderer::Rgba;
@@ -71,6 +72,19 @@ pub(super) type Fact = (&'static str, String, String);
 pub(super) struct Info {
     pub name: String,
     pub user_host: String,
+    /// The user's name as `passwd` has it in full, or the login name where
+    /// it has none.
+    pub user: String,
+    /// The login name, `$USER`; its number, as `passwd` has it; its home,
+    /// `$HOME` or else the one `passwd` names; and the groups `group`
+    /// names it a member of, which leaves out its own.
+    pub login: String,
+    pub uid: String,
+    pub home: String,
+    pub groups: Vec<String>,
+    /// The user's picture, `~/.face` or the one AccountsService keeps, with
+    /// when it was last written, so that a new picture is a new one.
+    pub face: Option<(PathBuf, SystemTime)>,
     kernel: String,
     pub uptime: u64,
     packages: Option<usize>,
@@ -97,15 +111,24 @@ impl Info {
         let line = |p: &str| read(p).trim().to_owned();
         let cpuinfo = read("proc/cpuinfo");
         let user = env("USER").unwrap_or_default();
+        let passwd = read("etc/passwd");
         let host = line("proc/sys/kernel/hostname");
         // A compositor started without a login shell has no $SHELL to pass
         // on, so the user's entry says.
         let shell = (env("SHELL"))
-            .or_else(|| login_shell(&read("etc/passwd"), &user))
+            .or_else(|| login_shell(&passwd, &user))
             .unwrap_or_default();
         let shell = shell.rsplit('/').next().unwrap_or_default().to_owned();
         let (packages, managers) = packages(root);
+        let (uid, gid, passwd_home) = account(&passwd, &user);
+        let home = env("HOME").filter(|h| !h.is_empty()).unwrap_or(passwd_home);
         Self {
+            groups: groups(&read("etc/group"), &user, &gid),
+            uid,
+            user: full_name(&passwd, &user).unwrap_or_else(|| user.clone()),
+            face: face(root, &home, &user),
+            login: user.clone(),
+            home,
             name: os_release(root).name,
             user_host: match (user.is_empty(), host.is_empty()) {
                 (false, false) => format!("{user}@{host}"),
@@ -258,6 +281,59 @@ fn display_manager(root: &Path) -> String {
     (unit.ok())
         .and_then(|u| Some(u.file_stem()?.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "none".into())
+}
+
+/// `user`'s name in full, the first of the comma-separated fields `passwd`
+/// keeps for it, where it has one.
+fn full_name(passwd: &str, user: &str) -> Option<String> {
+    (passwd.lines())
+        .find(|l| l.split(':').next() == Some(user))
+        .and_then(|l| l.split(':').nth(4))
+        .and_then(|gecos| gecos.split(',').next())
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+/// `user`'s number, its own group's number and its home, as its line in
+/// `passwd` has them, each empty where it has none.
+fn account(passwd: &str, user: &str) -> (String, String, String) {
+    let line = (passwd.lines()).find(|l| l.split(':').next() == Some(user));
+    let field = |k: usize| {
+        (line.and_then(|l| l.split(':').nth(k)))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    (field(2), field(3), field(5))
+}
+
+/// The groups `group` names `user` a member of, in its order, without the
+/// user's own, whose number is `gid`: every account has one, and it says
+/// nothing of what the user may do.
+fn groups(group: &str, user: &str, gid: &str) -> Vec<String> {
+    if user.is_empty() {
+        return Vec::new();
+    }
+    (group.lines())
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            let (name, _, number, members) =
+                (fields.next()?, fields.next(), fields.next(), fields.next()?);
+            let member = members.split(',').any(|m| m == user);
+            (member && number != Some(gid)).then(|| name.to_owned())
+        })
+        .collect()
+}
+
+/// `user`'s picture under `root`: `.face` in `home`, where display
+/// managers and desktops look for it, or else the one AccountsService
+/// keeps; none where neither is a file.
+fn face(root: &Path, home: &str, user: &str) -> Option<(PathBuf, SystemTime)> {
+    let own = (!home.is_empty()).then(|| root.join(home.trim_start_matches('/')).join(".face"));
+    let kept = (!user.is_empty()).then(|| root.join("var/lib/AccountsService/icons").join(user));
+    own.into_iter().chain(kept).find_map(|path| {
+        let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
+        Some((path, meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
+    })
 }
 
 /// `user`'s shell, as its line in `passwd` names it.
@@ -420,6 +496,11 @@ mod tests {
         let info = Info::read(folder.path(), &env);
         assert_eq!(info.name, "Arch Linux");
         assert_eq!(info.user_host, "toni@forge");
+        assert_eq!((info.user.as_str(), &info.face), ("toni", &None));
+        assert_eq!(
+            (info.uid.as_str(), info.home.as_str()),
+            ("1000", "/home/toni")
+        );
         let facts = info.facts();
         let fact = |name| facts.iter().find(|(n, ..)| *n == name).unwrap().clone();
         assert_eq!(fact("Kernel").1, "6.17.7-arch1-1");
@@ -477,6 +558,35 @@ mod tests {
         assert_eq!(compositor(&sway), "sway");
         let gnome = |k: &str| (k == "XDG_CURRENT_DESKTOP").then(|| "GNOME".to_owned());
         assert_eq!(compositor(&gnome), "GNOME");
+    }
+
+    /// The name in full, the number and the home from `passwd`, and the
+    /// groups `group` names the user in, without the user's own, even
+    /// where that names it too; `$HOME` goes before the home `passwd`
+    /// names.
+    #[test]
+    fn the_user_is_as_passwd_and_group_have_it() {
+        let folder = arch("os-user");
+        let root = folder.path();
+        let passwd = "root:x:0:0::/root:/bin/bash\ntoni:x:1000:984:Toni L,,,:/home/toni:/bin/zsh\n";
+        write(root, "etc/passwd", passwd);
+        let group = "wheel:x:998:toni,ada\nusers:x:984:toni\nvideo:x:985:ada\ndocker:x:970:toni\n";
+        write(root, "etc/group", group);
+        let info = Info::read(root, &env);
+        assert_eq!(
+            (info.user.as_str(), info.login.as_str()),
+            ("Toni L", "toni")
+        );
+        assert_eq!(
+            (info.uid.as_str(), info.home.as_str()),
+            ("1000", "/home/toni")
+        );
+        assert_eq!(info.groups, ["wheel", "docker"]);
+        let at_home = |key: &str| match key {
+            "HOME" => Some("/srv/toni".to_owned()),
+            key => env(key),
+        };
+        assert_eq!(Info::read(root, &at_home).home, "/srv/toni");
     }
 
     #[test]

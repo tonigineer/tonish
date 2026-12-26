@@ -56,6 +56,27 @@ fn a_message_opens_the_panel_without_the_widget_on_the_bar() {
     assert!(!shell.shows(Content::Widget(NAME)));
 }
 
+/// Docked to the left edge, in its corner under the bar along the top, whose
+/// edge is at 44, rather than from the bar's middle; a panel whose widget is
+/// on the bar opens at it all the same.
+#[test]
+fn without_its_widget_the_panel_opens_where_panel_unheld_says() {
+    let unheld = "panel = { unheld = Opens.Left, along = Along.Start }";
+    let mut shell = side_by_side(&format!("return {{ {unheld} }}"));
+    hyprland("DP-3", &[]);
+    assert_eq!(shell.message("brightness open").text, "ok");
+    play(&mut shell, 1.5);
+    let (x0, y0, x1, _) = card_rect(&shell);
+    assert_eq!((x0, y0, x1 - x0), (0.0, 44.0, PAIR_WIDTH));
+    let held = r#"widgets = { left = {}, center = { "brightness" }, right = {} }"#;
+    let mut shell = side_by_side(&format!("return {{ {held}, {unheld} }}"));
+    hyprland("DP-3", &[]);
+    assert_eq!(shell.message("brightness open").text, "ok");
+    play(&mut shell, 1.5);
+    let (x0, y0, x1, _) = card_rect(&shell);
+    assert_eq!(((x0 + x1) / 2.0, y0), (960.0, 44.0));
+}
+
 /// The bar on each monitor turns its own monitor: the one it is on.
 #[test]
 fn the_wheel_over_the_widget_turns_its_own_monitor() {

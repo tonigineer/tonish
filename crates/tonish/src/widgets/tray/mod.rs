@@ -383,7 +383,7 @@ impl Tray {
     ) {
         self.draw_look(scene, pen, &item.look, &item.title, c, side, fade);
         if item.status == "NeedsAttention" {
-            attention(scene, pen, c, side);
+            attention(scene, pen, c, side, self.orientation);
         }
     }
 
@@ -407,10 +407,10 @@ const LETTER: f32 = 11.0 / 24.0;
 /// The dot on the corner of the icon `side` across round `c` of an app
 /// that asks for attention, as a chat with a new message does: in the
 /// colour of the bell's unseen notifications, which say the same.
-fn attention(scene: &mut Scene, pen: &mut Pen, c: Point, side: f32) {
+fn attention(scene: &mut Scene, pen: &mut Pen, c: Point, side: f32, orientation: Orientation) {
     let color = icon_badge::color(pen, Kind::Unseen);
     let badges = vec![(Inside::Nothing, color)];
-    icon_badge::stack(scene, pen, c, side, badges);
+    icon_badge::stack(scene, pen, c, side, orientation, badges);
 }
 
 /// Shows `item`'s app: where it has a window, the workspace it is on
@@ -481,7 +481,7 @@ impl Widget for Tray {
             // its own badge.
             let out = self.overflow.opens == Overflow::Bar && view.out();
             if !out && a.hidden.iter().any(|i| i.status == "NeedsAttention") {
-                attention(scene, pen, c, side);
+                attention(scene, pen, c, side, self.orientation);
             }
         }
         // On the bar, the icon dragged follows the pointer, as far as the

@@ -5,6 +5,7 @@ use renderer::{Point, Rgba, Shape};
 
 use super::*;
 use crate::config::{Config, MeterStyle};
+use crate::icons::badge;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, INK, drawn};
 use crate::testing::with_pen;
@@ -954,12 +955,15 @@ fn the_gpu_s_badge_takes_the_colour_of_its_shift() {
     let on = with_pen(|pen| pen.icons.badge_corner);
     assert_ne!(under, over);
     for (device, limit, want, not) in [(101, 350.0, under, over), (102, 550.0, over, under)] {
-        let (scene, icons) = bar_of(&gpu_at_limit(device, limit), None);
+        let gpu = gpu_at_limit(device, limit);
+        let ((scene, icons), glyphs) = badge::drawn(|| bar_of(&gpu, None));
         let chip = icons[0];
-        let bolt = icons.iter().find(|d| d.symbol == Symbol::Bolt);
-        let bolt = bolt.unwrap_or_else(|| panic!("{limit} W"));
-        let at = corner(chip.center, chip.side, on);
-        assert_eq!(bolt.center, at, "on the badges' corner of the chip");
+        let [bolt] = glyphs[..] else {
+            panic!("{limit} W: {glyphs:?}");
+        };
+        assert_eq!(Some(bolt.glyph), badge::glyph(Symbol::Bolt), "{limit} W");
+        let at = badge::seat(corner(chip.center, chip.side, on), bolt.side, 1.0);
+        assert_eq!(bolt.center, at, "seated on the badges' corner of the chip");
         let colors: Vec<Rgba> = scene.shapes.iter().map(|s| s.color()).collect();
         assert!(
             colors.contains(&want) && !colors.contains(&not),
@@ -970,9 +974,10 @@ fn the_gpu_s_badge_takes_the_colour_of_its_shift() {
 
 #[test]
 fn at_its_default_the_gpu_shows_no_badge() {
-    let (_, icons) = bar_of(&gpu_at_limit(103, 500.0), None);
+    let gpu = gpu_at_limit(103, 500.0);
+    let ((_, icons), glyphs) = badge::drawn(|| bar_of(&gpu, None));
     assert!(!icons.is_empty());
-    assert!(!icons.iter().any(|d| d.symbol == Symbol::Bolt));
+    assert_eq!(glyphs, [], "no bolt");
 }
 
 /// The disks, a reading of them as `r`, which the thread would give them.

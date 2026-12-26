@@ -61,7 +61,12 @@ fn the_profile_s_sheet_opens_from_the_sidebar() {
     profiles.switch("Work").unwrap();
     let mut s = Settings::default();
     assert_eq!(s.profile_rect(), None);
-    assert_eq!(s.area_rect(0, size())[0].y, m().margin());
+    let top = |s: &Settings| {
+        s.section_rect(crate::settings::areas::Section::Look, size())
+            .unwrap()[0]
+            .y
+    };
+    assert_eq!(top(&s), m().margin());
     s.take_profiles(Some(profiles.clone()));
     let button @ [b0, b1] = s.profile_rect().unwrap();
     assert_eq!(b0.y, m().margin());
@@ -85,7 +90,7 @@ fn the_profile_s_sheet_opens_from_the_sidebar() {
         let written = (scene.shapes.iter()).any(|s| s.bounds() == name.bounds());
         assert!(written, "the button names Work");
     }
-    turn_to(&mut s, area("Clock"), 0, &Config::default());
+    turn_to(&mut s, area("Bar"), 0, &Config::default());
     let sheet = opened(&mut s, profiles);
     assert_eq!(names(&s), ["Work", "Default", "Home"]);
     assert_eq!(sheet.lines.len(), 3);

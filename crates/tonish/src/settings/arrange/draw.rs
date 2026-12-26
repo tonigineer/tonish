@@ -428,14 +428,25 @@ impl Settings {
             ink,
         );
         if let Some(k) = part {
-            let (w, h) = BADGE;
-            let end = b.x - 10.0;
-            let badge = rect(end - w, middle - h / 2.0, end, middle + h / 2.0);
-            card.fill(badge, 4.0, card.accent(0.14));
-            let letter = &NAMES[k][..1];
-            let at = card.at(end - w / 2.0, middle);
-            card.write(letter, at, Align::Middle, small - 1.0, card.accent(1.0));
+            self.draw_part_badge(card, k, (b.x - 10.0, middle));
         }
+    }
+
+    /// The badge of part `k` of the bar, by its first letter, which marks
+    /// a widget the bar holds there: ending at `end` across, on `middle`.
+    pub(in crate::settings) fn draw_part_badge(
+        &self,
+        card: &mut Card,
+        k: usize,
+        (end, middle): (f32, f32),
+    ) {
+        let (w, h) = BADGE;
+        let badge = rect(end - w, middle - h / 2.0, end, middle + h / 2.0);
+        card.fill(badge, 4.0, card.accent(0.14));
+        let letter = &NAMES[k][..1];
+        let at = card.at(end - w / 2.0, middle);
+        let size = self.m.small() - 1.0;
+        card.write(letter, at, Align::Middle, size, card.accent(1.0));
     }
 
     /// The chip of spacer `kind` in `r`, a source a new spacer of that kind

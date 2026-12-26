@@ -30,6 +30,7 @@ use crate::icons::symbols::Symbol;
 use crate::liquid::Edge;
 use crate::liquid::badge::{self, Badge, into_edge, underline};
 use crate::motion::smoothstep;
+use crate::panel::Orientation;
 use crate::theme::Theme;
 
 /// A hover, in the form it takes.
@@ -43,7 +44,9 @@ pub enum Hover {
 
 /// What the line form shows: a few figures on one line, most important
 /// first, each an optional mark, a faint label and a value, either of
-/// which may be empty.
+/// which may be empty. Beside a bar down a side, where one line would
+/// stick out far past a bar that is narrow that way, each figure takes a
+/// row of its own.
 #[derive(Clone, Debug, Default)]
 pub struct Line {
     figures: Vec<Figure>,
@@ -544,6 +547,13 @@ impl Facts {
             .map(|f| (f.label.as_str(), f.value.as_str()))
             .collect()
     }
+
+    /// Every figure's mark, the lead's first.
+    pub(crate) fn marks(&self) -> Vec<Option<Mark>> {
+        (std::iter::once(&self.lead).chain(&self.facts))
+            .map(|f| f.mark)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -688,10 +698,14 @@ const UNDERLINE: f32 = 2.0;
 /// a sliver.
 pub(crate) const DROP_TEXT: (f32, f32) = (0.55, 0.95);
 
-/// The hover's size in logical pixels, with its text `em` to the em.
-pub(crate) fn size(h: &Hover, fonts: &mut Fonts, em: f32) -> (f32, f32) {
+/// The hover's size in logical pixels, with its text `em` to the em, on a
+/// bar that runs by `orientation`.
+pub(crate) fn size(h: &Hover, fonts: &mut Fonts, em: f32, orientation: Orientation) -> (f32, f32) {
     let (width, height) = match h {
-        Hover::Line(l) => (line_width(l, fonts, em), LINE.0 * em),
+        Hover::Line(l) => match orientation {
+            Orientation::Horizontal => (line_width(l, fonts, em), LINE.0 * em),
+            Orientation::Vertical => stack_size(l, fonts, em),
+        },
         Hover::Card(c) => card_size(c, &Caps::CARD, fonts, em),
         Hover::Pictures(c) => card_size(c, &Caps::PICTURES, fonts, em),
     };
@@ -703,25 +717,48 @@ pub(crate) fn size(h: &Hover, fonts: &mut Fonts, em: f32) -> (f32, f32) {
 
 /// How long `l` is on its line, `em` to the em.
 fn line_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
-    let mut measure = |text: &str| fonts.measure(Family::Sans, text, em);
-    let mark = (MARK.0 + MARK.1) * em;
-    let before = (l.before.as_ref()).map_or(0.0, |b| {
-        mark + measure(&b.value) + measure(ARROW) + 2.0 * MARK.1 * em
-    });
-    let between = 2.0 * MARK.1 * em + measure(DOT);
-    let figures: f32 = (l.shown().iter())
-        .map(|f| {
-            let marked = if f.mark.is_some() { mark } else { 0.0 };
-            let space = if f.label.is_empty() || f.value.is_empty() {
-                0.0
-            } else {
-                measure(" ")
-            };
-            marked + measure(&f.label) + space + measure(&f.value)
-        })
-        .sum();
+    let before = before_width(l, fonts, em);
+    let between = 2.0 * MARK.1 * em + fonts.measure(Family::Sans, DOT, em);
+    let figures: f32 = (l.shown().iter()).map(|f| figure_width(f, fonts, em)).sum();
     let gaps = l.shown().len().saturating_sub(1) as f32 * between;
     before + figures + gaps
+}
+
+/// How large `l` is with each figure on a row of its own, `em` to the em:
+/// as wide as its widest row, the first of which says what it was before.
+fn stack_size(l: &Line, fonts: &mut Fonts, em: f32) -> (f32, f32) {
+    let before = before_width(l, fonts, em);
+    let width = (l.shown().iter().enumerate())
+        .map(|(k, f)| figure_width(f, fonts, em) + if k == 0 { before } else { 0.0 })
+        .fold(before, f32::max);
+    // A line without a figure is as tall as one row, as it is on one line.
+    let rows = l.shown().len().max(1) as f32;
+    (width, (rows * LINE.0 + (rows - 1.0) * LINE.1) * em)
+}
+
+/// How long what `l` was before is, with its arrow and the room after it,
+/// `em` to the em.
+fn before_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
+    let mut measure = |text: &str| fonts.measure(Family::Sans, text, em);
+    (l.before.as_ref()).map_or(0.0, |b| {
+        (MARK.0 + MARK.1) * em + measure(&b.value) + measure(ARROW) + 2.0 * MARK.1 * em
+    })
+}
+
+/// How long `f` is as a line's figure, `em` to the em.
+fn figure_width(f: &Figure, fonts: &mut Fonts, em: f32) -> f32 {
+    let mut measure = |text: &str| fonts.measure(Family::Sans, text, em);
+    let marked = if f.mark.is_some() {
+        (MARK.0 + MARK.1) * em
+    } else {
+        0.0
+    };
+    let space = if f.label.is_empty() || f.value.is_empty() {
+        0.0
+    } else {
+        measure(" ")
+    };
+    marked + measure(&f.label) + space + measure(&f.value)
 }
 
 /// How large `c` is, without the room round it, in a form with `caps`.
@@ -807,6 +844,13 @@ pub(crate) fn beside(look: &HoverLook, bar: Edges, depth: f32, side: Side) -> f3
     badge::beside(&edges(look, bar).fit(depth, side).outside())
 }
 
+/// How wide the line round a badge is, outside what it holds, under a bar
+/// with the edges `bar`. In a corner, the shell hangs the badge this far
+/// from the edge across, which its line then lies on.
+pub(crate) fn line(look: &HoverLook, bar: Edges) -> f32 {
+    edges(look, bar).border
+}
+
 /// The hover `h` on its badge, which hangs from `edge` and holds `rest` at
 /// rest, its near side on the edge, with its line outside that. `grow` is
 /// how far it has come out of the bar, from 0 to 1 and past 1 while it
@@ -818,7 +862,14 @@ pub(crate) fn beside(look: &HoverLook, bar: Edges, depth: f32, side: Side) -> f3
 /// Its fill covers the bar's line where they join, by the edge's overlap,
 /// and nothing it draws reaches further into the bar, where the bar's own
 /// surface shows the widgets. Its concave corners shrink to the room the
-/// bar's straight edge leaves beside its line.
+/// bar's straight edge leaves beside its line. The bar runs by
+/// `orientation`.
+///
+/// `flush` is the end of `edge`, 0 for its start, at which it lies in a
+/// corner, with the edge across there, which its side lies on: it is
+/// joined to that edge as to the bar's, as a panel's card in a corner is,
+/// with no corner of its own on that side but the concave one its far side
+/// curves out into that edge with.
 pub(crate) fn draw_badge(
     h: &Hover,
     scene: &mut Scene,
@@ -829,6 +880,8 @@ pub(crate) fn draw_badge(
     em: f32,
     look: &HoverLook,
     bar: Edges,
+    orientation: Orientation,
+    flush: Option<(usize, Edge)>,
 ) {
     let t = pen.theme.clone();
     let [a, b] = rest.map(|p| edge.local((p.x, p.y)));
@@ -839,7 +892,12 @@ pub(crate) fn draw_badge(
     let (radius, line) = (e.radii[0], e.border);
     let outline = e.line_color(&t);
     let (start, end) = (holds.0 - line, holds.1 + line);
-    let room = (start - edge.straight.0).min(edge.straight.1 - end);
+    // Toward the edge across, the box runs on into it, with no concave
+    // corner there to need room.
+    let room = [start - edge.straight.0, edge.straight.1 - end];
+    let room = (0..2)
+        .filter(|&at| flush.is_none_or(|(end, _)| end != at))
+        .fold(f32::INFINITY, |least, at| least.min(room[at]));
     let curves = e.inverse_radius.min(room).max(0.0);
     let into = into_edge(radius, line);
     let (cover, fill) = (-edge.overlap, t.surface);
@@ -847,6 +905,20 @@ pub(crate) fn draw_badge(
     // Faded in as it comes out, so that a drop's first sliver casts no
     // line of shadow at full strength.
     let shadow = pen.shadow.faded(look.shadow * out);
+    // On its edge alone, or in a corner on both.
+    let joined = |b: &Badge| flush.map(|(end, c)| badge::joined(b, edge, end, &c, line));
+    let cast = |scene: &mut Scene, b: &Badge| match joined(b) {
+        Some(j) => badge::joined_shadow(scene, &j, &shadow),
+        None => b.shadow(scene, edge, &shadow),
+    };
+    let lined = |scene: &mut Scene, b: &Badge, reach: f32| match joined(b) {
+        Some(j) => badge::joined_line(scene, &j, reach, outline),
+        None => scene.push(b.liquid(edge, 0.0, -reach, outline)),
+    };
+    let filled = |scene: &mut Scene, b: &Badge| match joined(b) {
+        Some(j) => badge::joined_fill(scene, &j, line, fill),
+        None => scene.push(b.liquid(edge, line, cover, fill)),
+    };
     // What it says, laid out at its full size, so that it never reflows,
     // and cut to where the badge shows.
     let (shows, card, fade) = match look.style {
@@ -857,8 +929,11 @@ pub(crate) fn draw_badge(
                 ..e
             };
             let badge = Badge::lined(&e, holds, near, deep);
-            badge.shadow(scene, edge, &shadow);
-            badge.draw(scene, edge, line, cover, fill, outline);
+            cast(scene, &badge);
+            if line > 0.0 {
+                lined(scene, &badge, line);
+            }
+            filled(scene, &badge);
             let shows = edge.rect((start + line, near), (end - line, near + deep));
             (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))
         }
@@ -876,12 +951,12 @@ pub(crate) fn draw_badge(
                 radius,
                 blend: curves,
             };
-            badge.shadow(scene, edge, &shadow);
+            cast(scene, &badge);
             if look.style == HoverStyle::Underlined {
                 // Inside the line, where there is one: the stripe along the
                 // far side, then the fill short of it.
                 if line > 0.0 {
-                    scene.push(badge.liquid(edge, 0.0, -line, outline));
+                    lined(scene, &badge, line);
                 }
                 let ink = opaque(figure_color(h.tone(), &t, look), fill);
                 let inside = Badge {
@@ -890,20 +965,21 @@ pub(crate) fn draw_badge(
                     radius: (radius - line).max(0.0),
                     ..badge
                 };
-                underline(scene, edge, &inside, ink);
-                let filled = Badge {
+                let against = flush.map(|(end, c)| (end, c.edge));
+                underline(scene, edge, &inside, ink, against);
+                let short = Badge {
                     across: (near - into, far + line - UNDERLINE),
                     ..badge
                 };
-                scene.push(filled.liquid(edge, line, cover, fill));
+                filled(scene, &short);
             } else {
                 // Its own line may be thicker than the bar's, but reaches
                 // into the bar no deeper than the fill does, or it would
                 // cover the bar's widgets where the bar has a thinner line
                 // or none, as the shipped bar has.
                 let reach = edge.overlap.min(line);
-                scene.push(badge.liquid(edge, 0.0, -reach, outline));
-                scene.push(badge.liquid(edge, line, cover, fill));
+                lined(scene, &badge, reach);
+                filled(scene, &badge);
             }
             // Cut at the edge, so that it comes out from behind the bar.
             (
@@ -914,7 +990,7 @@ pub(crate) fn draw_badge(
         }
     };
     let before = scene.set_window(Some(Window::new(shows)));
-    draw(h, scene, pen, card, em, fade, look);
+    draw(h, scene, pen, card, em, fade, look, orientation);
     scene.set_window(before);
 }
 
@@ -953,7 +1029,8 @@ impl Inks<'_> {
     }
 }
 
-/// The hover on its card `[p0, p1]`, faded in by `fade`.
+/// The hover on its card `[p0, p1]`, faded in by `fade`, on a bar that
+/// runs by `orientation`.
 pub(crate) fn draw(
     h: &Hover,
     scene: &mut Scene,
@@ -962,6 +1039,7 @@ pub(crate) fn draw(
     em: f32,
     fade: f32,
     look: &HoverLook,
+    orientation: Orientation,
 ) {
     let theme = pen.theme.clone();
     let inks = Inks {
@@ -972,7 +1050,12 @@ pub(crate) fn draw(
     let ends = [p0.x + PAD.0 * em, p1.x - PAD.0 * em];
     let top = p0.y + PAD.1 * em;
     match h {
-        Hover::Line(l) => draw_line(l, scene, pen, ends[0], top + LINE.0 * em / 2.0, em, &inks),
+        Hover::Line(l) => match orientation {
+            Orientation::Horizontal => {
+                draw_line(l, scene, pen, ends[0], top + LINE.0 * em / 2.0, em, &inks);
+            }
+            Orientation::Vertical => draw_stack(l, scene, pen, ends[0], top, em, &inks),
+        },
         Hover::Card(c) => draw_card(c, &Caps::CARD, scene, pen, ends, top, em, &inks),
         Hover::Pictures(c) => draw_card(c, &Caps::PICTURES, scene, pen, ends, top, em, &inks),
     }
@@ -980,39 +1063,85 @@ pub(crate) fn draw(
 
 /// `l` from `x`, its middle at `y`.
 fn draw_line(l: &Line, scene: &mut Scene, pen: &mut Pen, x: f32, y: f32, em: f32, inks: &Inks) {
-    let mut x = x;
+    let mut x = draw_before(l, scene, pen, x, y, em, inks);
     let faint = inks.text(FAINT);
-    if let Some(b) = &l.before {
-        if let Some(mark) = b.mark {
-            draw_mark(scene, pen, mark, Point::new(x, y), em, inks.paint(b.tone));
-            x += (MARK.0 + MARK.1) * em;
-        }
-        pen.write(scene, &b.value, Point::new(x, y), Align::Start, em, faint);
-        x += pen.width(&b.value, em) + MARK.1 * em;
-        pen.write(scene, ARROW, Point::new(x, y), Align::Start, em, faint);
-        x += pen.width(ARROW, em) + MARK.1 * em;
-    }
     for (k, f) in l.shown().iter().enumerate() {
         if k > 0 {
             x += MARK.1 * em;
             pen.write(scene, DOT, Point::new(x, y), Align::Start, em, faint);
             x += pen.width(DOT, em) + MARK.1 * em;
         }
-        if let Some(mark) = f.mark {
-            draw_mark(scene, pen, mark, Point::new(x, y), em, inks.paint(f.tone));
-            x += (MARK.0 + MARK.1) * em;
-        }
-        if !f.label.is_empty() {
-            pen.write(scene, &f.label, Point::new(x, y), Align::Start, em, faint);
-            x += pen.width(&f.label, em);
-            if !f.value.is_empty() {
-                x += pen.width(" ", em);
-            }
-        }
-        let value = inks.text(0.92);
-        pen.write(scene, &f.value, Point::new(x, y), Align::Start, em, value);
-        x += pen.width(&f.value, em);
+        x = draw_figure(f, scene, pen, x, y, em, inks);
     }
+}
+
+/// `l` from `x` and from `top` down, each figure on a row of its own, as
+/// far apart as a card's rows. The rows are the line's figures as
+/// [`draw_line`] draws them, with no dot between, as each row's start
+/// already parts them.
+fn draw_stack(l: &Line, scene: &mut Scene, pen: &mut Pen, x: f32, top: f32, em: f32, inks: &Inks) {
+    let mut y = top + LINE.0 * em / 2.0;
+    let first = draw_before(l, scene, pen, x, y, em, inks);
+    for (k, f) in l.shown().iter().enumerate() {
+        draw_figure(f, scene, pen, if k == 0 { first } else { x }, y, em, inks);
+        y += (LINE.0 + LINE.1) * em;
+    }
+}
+
+/// What `l` was before, if it says so, from `x`, its middle at `y`: its
+/// mark and its value faint, and an arrow. Returns where the figure it
+/// changed to starts.
+fn draw_before(
+    l: &Line,
+    scene: &mut Scene,
+    pen: &mut Pen,
+    x: f32,
+    y: f32,
+    em: f32,
+    inks: &Inks,
+) -> f32 {
+    let Some(b) = &l.before else {
+        return x;
+    };
+    let mut x = x;
+    let faint = inks.text(FAINT);
+    if let Some(mark) = b.mark {
+        draw_mark(scene, pen, mark, Point::new(x, y), em, inks.paint(b.tone));
+        x += (MARK.0 + MARK.1) * em;
+    }
+    pen.write(scene, &b.value, Point::new(x, y), Align::Start, em, faint);
+    x += pen.width(&b.value, em) + MARK.1 * em;
+    pen.write(scene, ARROW, Point::new(x, y), Align::Start, em, faint);
+    x + pen.width(ARROW, em) + MARK.1 * em
+}
+
+/// `f` as a line's figure from `x`, its middle at `y`: its mark, its
+/// label faint and its value. Returns where it ends.
+fn draw_figure(
+    f: &Figure,
+    scene: &mut Scene,
+    pen: &mut Pen,
+    x: f32,
+    y: f32,
+    em: f32,
+    inks: &Inks,
+) -> f32 {
+    let mut x = x;
+    if let Some(mark) = f.mark {
+        draw_mark(scene, pen, mark, Point::new(x, y), em, inks.paint(f.tone));
+        x += (MARK.0 + MARK.1) * em;
+    }
+    if !f.label.is_empty() {
+        let faint = inks.text(FAINT);
+        pen.write(scene, &f.label, Point::new(x, y), Align::Start, em, faint);
+        x += pen.width(&f.label, em);
+        if !f.value.is_empty() {
+            x += pen.width(" ", em);
+        }
+    }
+    let value = inks.text(0.92);
+    pen.write(scene, &f.value, Point::new(x, y), Align::Start, em, value);
+    x + pen.width(&f.value, em)
 }
 
 /// `c` across `[x0, x1]` from `top` down, in a form with `caps`.
@@ -1358,15 +1487,33 @@ mod tests {
     }
 
     fn sized(h: &Hover) -> (f32, f32) {
-        with_pen(|pen| size(h, pen.fonts, EM))
+        sized_by(h, Orientation::Horizontal)
+    }
+
+    /// [`sized`], beside a bar down a side.
+    fn sized_beside(h: &Hover) -> (f32, f32) {
+        sized_by(h, Orientation::Vertical)
+    }
+
+    fn sized_by(h: &Hover, orientation: Orientation) -> (f32, f32) {
+        with_pen(|pen| size(h, pen.fonts, EM, orientation))
     }
 
     /// `h` on a card of its own size, from the corner.
     fn drawn_on(h: &Hover, look: &HoverLook) -> Scene {
-        let (w, tall) = sized(h);
+        drawn_by(h, look, Orientation::Horizontal)
+    }
+
+    /// [`drawn_on`], beside a bar down a side.
+    fn drawn_beside(h: &Hover, look: &HoverLook) -> Scene {
+        drawn_by(h, look, Orientation::Vertical)
+    }
+
+    fn drawn_by(h: &Hover, look: &HoverLook, orientation: Orientation) -> Scene {
+        let (w, tall) = sized_by(h, orientation);
         let card = [Point::new(0.0, 0.0), Point::new(w, tall)];
         let mut scene = Scene::new();
-        with_pen(|pen| draw(h, &mut scene, pen, card, EM, 1.0, look));
+        with_pen(|pen| draw(h, &mut scene, pen, card, EM, 1.0, look, orientation));
         scene
     }
 
@@ -1512,6 +1659,148 @@ mod tests {
             )
             .from(Mark::Symbol(Symbol::LayoutScrolling), "scrolling");
         assert_eq!(sized(&Hover::Line(alone)).0, width);
+    }
+
+    // ── A line beside a bar down a side ──────────────────────────────────────
+
+    /// Which row of a stacked line something with its middle at `y` is on,
+    /// on a card from the corner, counted from 0.
+    fn row_at(y: f32) -> usize {
+        let first = (PAD.1 + LINE.0 / 2.0) * EM;
+        ((y - first) / ((LINE.0 + LINE.1) * EM)).round() as usize
+    }
+
+    /// The row each line of text is on, in the order they were written.
+    fn text_rows(scene: &Scene) -> Vec<usize> {
+        (text_boxes(scene).iter())
+            .map(|[a, b]| row_at((a.y + b.y) / 2.0))
+            .collect()
+    }
+
+    /// A label and a value to each row, a line and a card's row spacing
+    /// apart, with no dot between two, on a card as tall as its rows and as
+    /// wide as the widest.
+    #[test]
+    fn beside_a_side_bar_a_line_puts_each_figure_on_a_row_of_its_own() {
+        let (faint, value) = inks();
+        let h = Hover::Line(system_line());
+        let (scene, icons) = drawn(|| drawn_beside(&h, &look(true)));
+        assert_eq!(texts(&scene), [faint, value, faint, value, faint, value]);
+        assert_eq!(text_rows(&scene), [0, 0, 1, 1, 2, 2]);
+        let marks: Vec<_> = icons.iter().map(|i| row_at(i.center.y)).collect();
+        assert_eq!(marks, [0, 1]);
+        let (width, height) = sized_beside(&h);
+        let rows = 3.0 * LINE.0 + 2.0 * LINE.1;
+        assert_eq!(height, ((rows + 2.0 * PAD.1) * EM).ceil());
+        let end = (text_boxes(&scene).iter()).fold(0.0, |end: f32, b| end.max(b[1].x));
+        assert!(end <= width - PAD.0 * EM + 1.0, "{end} on {width}");
+        assert!(end >= width - PAD.0 * EM - 2.0, "{end} on {width}");
+    }
+
+    /// The marks one under another, the labels after them too, and a row
+    /// without a mark from where the marks start.
+    #[test]
+    fn beside_a_side_bar_every_row_starts_at_the_same_place() {
+        let h = Hover::Line(system_line());
+        let (scene, icons) = drawn(|| drawn_beside(&h, &look(true)));
+        assert_eq!(icons[0].center.x, icons[1].center.x);
+        let boxes = text_boxes(&scene);
+        let (cpu, memory, load) = (boxes[0][0].x, boxes[2][0].x, boxes[4][0].x);
+        assert!((cpu - memory).abs() < 2.0, "{cpu} {memory}");
+        assert!((load - PAD.0 * EM).abs() < 2.0, "{load}");
+        assert!(load < icons[0].center.x && icons[0].center.x < cpu);
+    }
+
+    /// As on one line: each mark in its figure's tone, each label faint and
+    /// each value in the text's colour.
+    #[test]
+    fn beside_a_side_bar_a_figure_keeps_its_mark_and_its_colours() {
+        let t = Theme::builtin();
+        let h = Hover::Line(system_line());
+        let (stacked, icons) = drawn(|| drawn_beside(&h, &look(true)));
+        let marks: Vec<_> = icons.iter().map(|i| (i.symbol, i.color)).collect();
+        assert_eq!(
+            marks,
+            [(Symbol::Cpu, t.primary), (Symbol::Memory, t.secondary)]
+        );
+        let (line, on_line) = drawn(|| drawn_on(&h, &look(true)));
+        let on_line: Vec<_> = on_line.iter().map(|i| (i.symbol, i.color)).collect();
+        assert_eq!(marks, on_line);
+        // The line's, without its two dots.
+        let mut written = texts(&line);
+        written.remove(5);
+        written.remove(2);
+        assert_eq!(texts(&stacked), written);
+    }
+
+    #[test]
+    fn beside_a_side_bar_without_colours_the_marks_take_the_text_s() {
+        let t = Theme::builtin();
+        let h = Hover::Line(system_line());
+        let ((), icons) = drawn(|| drop(drawn_beside(&h, &look(false))));
+        let colors: Vec<_> = icons.iter().map(|i| i.color).collect();
+        assert_eq!(colors, [t.on_surface.alpha(0.6); 2]);
+    }
+
+    /// Three figures take under half the room across that their line does,
+    /// and a line of one figure is the same either way.
+    #[test]
+    fn beside_a_side_bar_a_line_is_narrower_and_taller_than_along_the_top() {
+        let h = Hover::Line(system_line());
+        let (line, stacked) = (sized(&h), sized_beside(&h));
+        assert!(stacked.0 < line.0 / 2.0, "{stacked:?} {line:?}");
+        assert!(stacked.1 > 2.0 * line.1, "{stacked:?} {line:?}");
+        let one = Hover::Line(date());
+        assert_eq!(sized_beside(&one), sized(&one));
+    }
+
+    /// On its first row, as on one line, and no row after it.
+    #[test]
+    fn beside_a_side_bar_a_line_from_another_writes_it_faint_before_an_arrow_on_the_first_row() {
+        let (faint, value) = inks();
+        let h = Hover::Line(changed());
+        let (scene, icons) = drawn(|| drawn_beside(&h, &look(true)));
+        assert_eq!(texts(&scene), [faint, faint, value]);
+        assert_eq!(text_rows(&scene), [0, 0, 0]);
+        let marks: Vec<_> = icons.iter().map(|i| i.symbol).collect();
+        assert_eq!(marks, [Symbol::LayoutScrolling, Symbol::LayoutMaster]);
+        let [was, arrow, now] = text_boxes(&scene)[..] else {
+            panic!("three lines of text");
+        };
+        let (from, to) = (icons[0].center.x, icons[1].center.x);
+        assert!(from < was[0].x && was[1].x < arrow[0].x);
+        assert!(arrow[1].x < to && to < now[0].x);
+        assert_eq!(sized_beside(&h), sized(&h));
+    }
+
+    #[test]
+    fn beside_a_side_bar_a_line_holds_three_rows_at_most() {
+        let figure =
+            |line: Line, k: usize| line.figure(Mark::Dot, Tone::Second, "More", format!("{k}"));
+        let five = Hover::Line(figure(figure(system_line(), 4), 5));
+        let three = Hover::Line(system_line());
+        assert_eq!(sized_beside(&five), sized_beside(&three));
+        let written = |h: &Hover| texts(&drawn_beside(h, &look(true))).len();
+        assert_eq!(written(&five), written(&three));
+    }
+
+    #[test]
+    fn along_the_top_a_line_is_one_line() {
+        let h = Hover::Line(system_line());
+        assert_eq!(text_rows(&drawn_on(&h, &look(true))), [0; 8]);
+        assert_eq!(sized(&h).1, ((LINE.0 + 2.0 * PAD.1) * EM).ceil());
+    }
+
+    /// The card and the pictures are blocks already.
+    #[test]
+    fn a_card_is_the_same_beside_a_side_bar() {
+        let pictures = rows(3).minute(minute(), 5, percent, Tone::Accent);
+        for h in [Hover::Card(rows(3)), Hover::Pictures(pictures)] {
+            assert_eq!(sized_beside(&h), sized(&h));
+            let (beside, along) = (drawn_beside(&h, &look(true)), drawn_on(&h, &look(true)));
+            assert_eq!(text_boxes(&beside), text_boxes(&along));
+            assert_eq!(beside.shapes.len(), along.shapes.len());
+        }
     }
 
     /// The heading from the card's start, larger than the rows, and the
@@ -1938,7 +2227,19 @@ mod tests {
         let rect = [Point::new(0.0, 0.0), Point::new(400.0, 120.0)];
         let ((), icons) = with_pen(|pen| {
             pen.icons.set = IconSet::Solar;
-            drawn(|| draw(&h, &mut Scene::new(), pen, rect, EM, 1.0, &look(true)))
+            drawn(|| {
+                let (scene, look) = (&mut Scene::new(), look(true));
+                draw(
+                    &h,
+                    scene,
+                    pen,
+                    rect,
+                    EM,
+                    1.0,
+                    &look,
+                    Orientation::Horizontal,
+                );
+            })
         });
         assert_eq!(icons.len(), 1, "the clock's mark alone");
         let mark = icons[0];
@@ -2018,7 +2319,19 @@ mod tests {
             pen.scale = scale;
             pen.shadow = shadow.unwrap_or(pen.shadow);
             let bar = crate::panel::bar_edges(&Config::default());
-            draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look, bar);
+            draw_badge(
+                h,
+                &mut scene,
+                pen,
+                edge,
+                rest,
+                grow,
+                EM,
+                look,
+                bar,
+                Orientation::Horizontal,
+                None,
+            );
         });
         scene
     }
@@ -2260,6 +2573,8 @@ mod tests {
                 EM,
                 &look,
                 bar,
+                Orientation::Horizontal,
+                None,
             );
         });
         let p = picture(&scene, 1.0);
@@ -2464,6 +2779,116 @@ mod tests {
             for y in (EDGE * scale) as usize..((EDGE + 4.0) * scale) as usize {
                 let px = pixel(&p, side, y);
                 assert!(shows(px, fill), "{style:?} at ({side}, {y}): {px:?}");
+            }
+        }
+    }
+
+    // ── A badge in a corner ──────────────────────────────────────────────────
+
+    /// Where the edge across the bar's start lies along the bar's.
+    const ACROSS: f32 = 100.0;
+
+    /// The inner edge of a frame's left side at `at`, across the start of
+    /// the bar's edge and below it.
+    fn side_edge(at: f32) -> Edge {
+        Edge {
+            side: Side::Right,
+            edge: at,
+            straight: (EDGE, SURFACE.1),
+            ..bar_edge(0.0)
+        }
+    }
+
+    /// A hover that says nothing on its badge, 160 long and 40 deep, at rest
+    /// in the corner of the bar's edge and `across`, its line on that edge,
+    /// drawn over `scene` at `scale`. With how wide its line is.
+    fn cornered(mut scene: Scene, across: &Edge, look: &HoverLook, scale: f32) -> (Scene, f32) {
+        let bar = crate::panel::bar_edges(&Config::default());
+        let line = line(look, bar);
+        let start = across.edge + line;
+        let rest = [
+            Point::new(start, EDGE),
+            Point::new(start + 160.0, EDGE + 40.0),
+        ];
+        with_pen(|pen| {
+            pen.scale = scale;
+            draw_badge(
+                &quiet(),
+                &mut scene,
+                pen,
+                &bar_edge(0.0),
+                rest,
+                1.0,
+                EM,
+                look,
+                bar,
+                Orientation::Horizontal,
+                Some((0, *across)),
+            );
+        });
+        (scene, line)
+    }
+
+    /// Down the edge across to its far side, where a badge clear of the
+    /// corner is round and an outlined one has its line, 2 wide, and past
+    /// its far side in a concave corner onto that edge, 8 round.
+    #[test]
+    fn a_flush_badge_fills_to_the_edge_across_and_curves_onto_it() {
+        let fill = Theme::builtin().surface;
+        for style in STYLES {
+            let look = HoverLook {
+                radius: 10.0,
+                inverse_radius: 8.0,
+                border: 2.0,
+                ..unshaded(style)
+            };
+            let (scene, line) = cornered(Scene::new(), &side_edge(ACROSS), &look, 1.0);
+            let p = picture(&scene, 1.0);
+            let (x, far) = (ACROSS as usize, (EDGE + 40.0 + line) as usize);
+            for y in EDGE as usize..far - line as usize - 3 {
+                let px = pixel(&p, x, y);
+                assert!(shows(px, fill), "{style:?} at ({x}, {y}): {px:?}");
+            }
+            let onto = pixel(&p, x, far);
+            assert!(onto[3] > 127, "{style:?} onto the edge: {onto:?}");
+            let past = pixel(&p, x + 6, far + 6);
+            assert!(past[3] < 128, "{style:?} past the curve: {past:?}");
+            // Its underline square to the edge across, from where the
+            // concave corner's fill over it ends, with no round end short
+            // of that.
+            if style == HoverStyle::Underlined {
+                let px = pixel(&p, x + 5, far - 1);
+                assert!(shows(px, Theme::builtin().primary), "{px:?}");
+            }
+        }
+    }
+
+    /// At a scale of 1.25, with the edge across between two physical pixels
+    /// for the badge and on one for the frame that draws it: down that
+    /// edge, from the frame into the badge, no pixel shows what is under
+    /// them.
+    #[test]
+    fn a_flush_badge_shows_no_seam_against_the_edge_across() {
+        let scale = 1.25;
+        let fill = Theme::builtin().surface;
+        for style in STYLES {
+            let mut frame = Scene::new();
+            frame.push(RoundedRect {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(ACROSS, SURFACE.1),
+                radii: [0.0; 4],
+                color: fill,
+            });
+            let across = side_edge(ACROSS + 0.3);
+            let (scene, line) = cornered(frame, &across, &styled(style), scale);
+            let p = picture(&scene, scale).over(Rgba::from_hex(0xffffff, 1.0));
+            let rows = ((EDGE + 4.0) * scale) as usize..((EDGE + 36.0 - line) * scale) as usize;
+            let side = (ACROSS * scale) as usize;
+            for y in rows {
+                for x in side - 2..side + 4 {
+                    let px = pixel(&p, x, y);
+                    assert!(shows(px, fill), "{style:?} at ({x}, {y}): {px:?}");
+                }
             }
         }
     }

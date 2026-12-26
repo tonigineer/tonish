@@ -86,7 +86,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     },
     look_group!(updates),
     Group {
-        title: group::PANEL,
+        title: "Colours",
         rows: &[
             Row {
                 path: "updates.colors.custom",
@@ -340,7 +340,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
         ],
     },
     Group {
-        title: group::READINGS,
+        title: "Sources",
         rows: &[
             Row {
                 path: "updates.news",
@@ -352,15 +352,6 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 get: |c| Value::Bool(c.updates.news),
             },
             Row {
-                path: "updates.every",
-                about: "",
-                when: None,
-                set: |c, v| c.updates.every = v.number(),
-                label: "Read Every",
-                control: slider(5.0, 720.0, 5.0, "min"),
-                get: |c| Value::Number(c.updates.every),
-            },
-            Row {
                 path: "updates.aur",
                 about: "With paru or yay.",
                 when: None,
@@ -370,5 +361,17 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 get: |c| Value::Bool(c.updates.aur),
             },
         ],
+    },
+    Group {
+        title: group::READINGS,
+        rows: &[Row {
+            path: "updates.every",
+            about: "",
+            when: None,
+            set: |c, v| c.updates.every = v.number(),
+            label: "Read Every",
+            control: slider(5.0, 720.0, 5.0, "min"),
+            get: |c| Value::Number(c.updates.every),
+        }],
     },
 ];

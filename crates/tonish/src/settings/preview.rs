@@ -1,12 +1,12 @@
 //! The previews of what the settings make, each a row drawn whole across
-//! its group, as the About area's boards are. The Sound area's draw with
-//! the indicator's own drawing, from made-up levels rather than the user's
-//! sound, and the Notifications area's with the column's own, from the test
-//! notification, so that they look the same on every machine. Each plays
-//! what it shows coming out, and the output's level moving or the
-//! notification's time draining, the first time it shows after its area
-//! opened, at each change of what it draws from, and at a press; then it
-//! rests out and still, and asks for no frames.
+//! its group, as the About area's boards are. The Level Indicator area's
+//! draw with the indicator's own drawing, from made-up levels rather than
+//! the user's sound, and the Notifications area's with the column's own,
+//! from the test notification, so that they look the same on every
+//! machine. Each plays what it shows coming out, and the output's level
+//! moving or the notification's time draining, the first time it shows
+//! after its area opened, at each change of what it draws from, and at a
+//! press; then it rests out and still, and asks for no frames.
 
 use std::time::Instant;
 

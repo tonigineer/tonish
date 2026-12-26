@@ -338,7 +338,16 @@ impl Settings {
         };
         if self.editing.is_none() {
             let rows = self.rows(size);
-            let text = |p: &&Placed| matches!(p.row.control, Control::Text(_));
+            // Of the codes' own part: the page holds every part of its
+            // area, and the fields of the others take no such codes.
+            let codes = |r: &Row| matches!(r.control, Control::Codes(_));
+            let part = (self.area().parts.iter())
+                .find(|part| part.groups.iter().flat_map(|g| g.rows).any(codes));
+            let own = |p: &&Placed| {
+                let same = |r: &Row| r.path == p.row.path;
+                part.is_some_and(|part| part.groups.iter().flat_map(|g| g.rows).any(same))
+            };
+            let text = |p: &&Placed| matches!(p.row.control, Control::Text(_)) && own(p);
             let Some(p) = (rows.iter())
                 .filter(text)
                 .find(|p| Some(p.row.path) == self.last)
@@ -482,8 +491,8 @@ impl Settings {
 
     /// Closes what is open over the part, the nearest first: a sheet or a
     /// list, then the sidebar folded out over it, then the lit kind of
-    /// spacer goes out, then what the search found. Returns whether
-    /// anything was.
+    /// spacer goes out, then what the search found, then the widgets'
+    /// index. Returns whether anything was.
     fn close_one(&mut self) -> bool {
         if self.close_over() {
             return true;
@@ -495,7 +504,7 @@ impl Settings {
             self.clear_search();
             return true;
         }
-        false
+        std::mem::take(&mut self.index)
     }
 
     /// Closes the nearest of what lies over the part: a sheet or a list,

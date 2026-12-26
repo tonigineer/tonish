@@ -737,3 +737,91 @@ fn at_a_scale_of_1_25_the_frame_s_inside_edges_land_on_whole_physical_pixels() {
         assert_eq!(seen, [true; 2], "{side}: the edge lies elsewhere");
     }
 }
+
+// ── A hover in the frame's corner ────────────────────────────────────────────
+
+/// A bar down the left, 40 across, merged into a frame 8 wide whose inside
+/// curves 15 round, with the widgets `start`, `middle` and `end` name on
+/// it and the hovers in `form`.
+fn cornered(start: &str, middle: &str, end: &str, form: &str) -> String {
+    format!(
+        "return {{ bar = {{ orientation = Orientation.Vertical, thickness = 40 }},
+        frame = {{ width = 8, inverse_radius = 15 }}, hover = {{ form = HoverForm.{form} }},
+        widgets = {{ left = {{ {start} }}, center = {{ {middle} }}, right = {{ {end} }} }} }}"
+    )
+}
+
+/// The pointer on widget `name` of DP-1's bar, rested there as long as the
+/// hover waits, and its hover at rest: where the widget's middle is on the
+/// monitor.
+fn hover_of(shell: &mut Shell, name: &'static str) -> (f32, f32) {
+    let on = panel_on(shell);
+    let at = widget_on_bar(shell, name);
+    shell.moved(on, at);
+    shell.resting.as_mut().unwrap().since = Instant::now() - crate::shell::hover::HOVER;
+    shell.to_redraw();
+    assert_eq!(shell.content, Content::Hover(name));
+    play(shell, 1.0);
+    on_popup(shell, at)
+}
+
+/// Along the bar, the sides of DP-1's hover with its line, and the end at
+/// which it lies flush in a corner, with where the edge across is.
+fn hover_sides(shell: &Shell) -> ([f32; 2], Option<(usize, f32)>) {
+    let line = hover_line(shell);
+    let p = shell.popup.as_ref().unwrap();
+    let [a, b] = p.rect();
+    let flush = place::hover_flush(p, line).map(|(end, c)| (end, c.edge));
+    ([a.y - line, b.y + line], flush)
+}
+
+/// The OS's logo at the bar's start and the clock at its end: each one's
+/// hover beside it, its side on the frame's inside, at 8 and at 1072, and
+/// filling the frame's curve there, rather than held some 25 along the bar
+/// by a concave corner clear of the curve.
+#[test]
+fn in_the_frame_s_corner_a_hover_hangs_against_the_frame_beside_its_widget() {
+    for (name, end, frame) in [("os", 0, 8.0), ("clock", 1, 1072.0)] {
+        let mut shell = shell_on_dp1(&cornered(r#""os""#, "", r#""clock""#, "Line"));
+        let at = hover_of(&mut shell, name);
+        let (sides, flush) = hover_sides(&shell);
+        assert_eq!(flush, Some((end, frame)), "{name}: {sides:?}");
+        assert!((sides[end] - frame).abs() < 0.01, "{name}: {sides:?}");
+        assert!(sides[0] < at.1 && at.1 < sides[1], "{name}: {sides:?}");
+        let bar = shell.popup.as_ref().unwrap().edge.edge as usize;
+        let curve = [(bar + 10, 18), (bar + 10, 1061)][end];
+        let px = popup_pixels(&mut shell, &[curve])[0];
+        assert!(is(px, shell.theme.surface), "{name} at {curve:?}: {px:?}");
+    }
+}
+
+#[test]
+fn away_from_the_corner_a_hover_is_centred_on_its_widget() {
+    let mut shell = shell_on_dp1(&cornered("", r#""clock""#, "", "Line"));
+    let at = hover_of(&mut shell, "clock");
+    let (sides, flush) = hover_sides(&shell);
+    assert_eq!(flush, None);
+    let middle = (sides[0] + sides[1]) / 2.0;
+    assert!((middle - at.1).abs() < 0.5, "{middle} beside {at:?}");
+}
+
+/// The NZXT widget's card at the bar's end, as its devices are read:
+/// longer by their rows, back along the bar from the frame, rather than
+/// about its middle and over the frame.
+#[test]
+fn a_flush_hover_that_grows_keeps_its_side_on_the_frame() {
+    use crate::widgets::{nzxt, powermode};
+    powermode::stand_in();
+    nzxt::stand_in(None);
+    let mut shell = shell_on_dp1(&cornered("", "", r#""nzxt""#, "Card"));
+    hover_of(&mut shell, nzxt::NAME);
+    let (before, flush) = hover_sides(&shell);
+    assert_eq!(flush, Some((1, 1072.0)), "{before:?}");
+    nzxt::stand_in(Some(super::nzxt::read_at(31.5)));
+    shell.to_redraw();
+    play(&mut shell, 1.0);
+    let (now, flush) = hover_sides(&shell);
+    assert_eq!(flush, Some((1, 1072.0)), "{now:?}");
+    assert!((now[1] - 1072.0).abs() < 0.01, "{now:?}");
+    assert!(now[0] < before[0] - 20.0, "{before:?} to {now:?}");
+}

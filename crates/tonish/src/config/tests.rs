@@ -86,6 +86,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             inverse_radius: 14.0,
             close_after: 1.0,
             opens: Opens::Auto,
+            unheld: Opens::Auto,
             along: Along::End,
         },
         animation: Animation {
@@ -602,7 +603,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             badge_style: BadgeStyle::Filled,
             badge_roundness: 1.0,
             badge_outline: 1.2,
-            badge_size: 0.5,
+            badge_size: 0.62,
             badge_border: 1.3,
             badge_offset: 0.0,
             badge_colors: BadgeColors {
@@ -614,6 +615,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 power_under: Paint::Own(Rgba::from_hex(0xe6c150, 1.0)),
                 power_over: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
                 awake: Paint::Own(Rgba::from_hex(0xc99a6e, 1.0)),
+                battery_charging: Paint::Own(Rgba::from_hex(0xe8c268, 1.0)),
+                battery_low: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
+                battery_full: Paint::Own(Rgba::from_hex(0x8fbf7f, 1.0)),
+                battery_held: Paint::Own(Rgba::from_hex(0x9aa7b8, 1.0)),
             },
         },
         frame: Frame {
@@ -1022,6 +1027,10 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&icons), looks);
     let badges = [
         "awake",
+        "battery_charging",
+        "battery_full",
+        "battery_held",
+        "battery_low",
         "device",
         "news",
         "power_over",
@@ -1077,7 +1086,14 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("bar").unwrap()), bar);
     assert_eq!(
         keys(&shipped.get("panel").unwrap()),
-        ["along", "close_after", "inverse_radius", "opens", "radius"]
+        [
+            "along",
+            "close_after",
+            "inverse_radius",
+            "opens",
+            "radius",
+            "unheld"
+        ]
     );
 }
 
@@ -2858,6 +2874,48 @@ fn a_colour_takes_scheme_a_role_or_hex_and_nothing_else() {
         let words = r#"none of "scheme", "accent", "second", "alert", "good", "bad", "text", "surface", "raised", "shadow" and "outline", nor #rrggbb"#;
         assert!(err.contains(words), "{err}");
     }
+}
+
+/// A file from before the battery's badges, which sets the colours there
+/// were, leaves the battery's four as shipped, and one that sets them
+/// reads them as it reads the others.
+#[test]
+fn a_settings_file_without_the_battery_s_badge_colours_reads() {
+    let old = r##"return { icons = { badge_colors = {
+        vpn = "scheme", tailnet = "second", device = "#112233", news = "alert",
+        unseen = "bad", power_under = "alert", power_over = "bad", awake = "text",
+    } } }"##;
+    let (badges, shipped) = (
+        settings(old).unwrap().icons.badge_colors,
+        Config::default().icons.badge_colors,
+    );
+    assert_eq!(badges.device, Paint::Own(Rgba::from_hex(0x112233, 1.0)));
+    assert_eq!(badges.battery_charging, shipped.battery_charging);
+    assert_eq!(badges.battery_low, shipped.battery_low);
+    assert_eq!(badges.battery_full, shipped.battery_full);
+    assert_eq!(badges.battery_held, shipped.battery_held);
+    assert_eq!(
+        shipped.battery_held,
+        Paint::Own(Rgba::from_hex(0x9aa7b8, 1.0))
+    );
+    let new = r##"return { icons = { badge_colors = {
+        battery_charging = "scheme", battery_low = "alert", battery_full = "#445566",
+    } } }"##;
+    let badges = settings(new).unwrap().icons.badge_colors;
+    assert_eq!(badges.battery_charging, Paint::Scheme);
+    assert_eq!(badges.battery_low, Paint::Role(Role::Alert));
+    assert_eq!(
+        badges.battery_full,
+        Paint::Own(Rgba::from_hex(0x445566, 1.0))
+    );
+    assert_eq!(badges.battery_held, shipped.battery_held);
+    assert_eq!(badges.vpn, shipped.vpn);
+    let err =
+        settings(r#"return { icons = { badge_colors = { battery_held = "hot" } } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: icons.badge_colors.battery_held: "),
+        "{err}"
+    );
 }
 
 /// The scheme's backgrounds by their words, as a tile or a track takes

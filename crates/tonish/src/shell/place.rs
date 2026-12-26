@@ -58,12 +58,14 @@ impl Shell {
     /// A hover's badge of `size`, its near side on the bar's inner edge,
     /// under `at`, but no nearer the bar's ends than its straight edge
     /// leaves room for the badge's line and concave corners: past that,
-    /// they would curve out of nothing. On a bar too short for that, the
-    /// bar grows into it as its island, as [`Shell::hover_island`] has it,
-    /// or where the bar can't, as one merged into the frame, it hangs from
-    /// the bar's middle, and its corners shrink to the room left beside it
-    /// as it is drawn. Its card is free and passive, so that it never
-    /// docks, moves another card or takes the pointer as a panel does.
+    /// they would curve out of nothing. Nearer an end with an edge across
+    /// it, it lies in the corner, its side on that edge, as a panel that
+    /// opens there does. On a bar too short for its corners, the bar grows
+    /// into it as its island, as [`Shell::hover_island`] has it, or where
+    /// the bar can't, as one merged into the frame, it hangs from the bar's
+    /// middle, and its corners shrink to the room left beside it as it is
+    /// drawn. Its card is free and passive, so that it never docks, moves
+    /// another card or takes the pointer as a panel does.
     pub(super) fn hang_hover(
         &self,
         at: Spot,
@@ -80,16 +82,29 @@ impl Shell {
         }
         let place = self.place(at.output, at.surface, size)?;
         let (x, y) = place.spec.parent_at;
-        let bar = place.docks[0].edge;
+        let liquid::Dock {
+            edge: bar, corners, ..
+        } = place.docks[0];
         let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
         let (first, last) = self.hover_room(at.output, &bar, size, look)?;
-        let along = if first <= last {
-            along.clamp(first, last)
-        } else {
-            (bar.straight.0 + bar.straight.1) / 2.0
+        let (length, depth) = liquid::along_across(bar.side, size);
+        // Kept clear of the frame's curve by its concave corner, it would
+        // hang that far along the bar from a widget at the bar's end. Only
+        // on a bar whose own surface draws it into the corner: the popup
+        // draws the others, and stretches them to a panel there, but to no
+        // badge.
+        let half = length / 2.0 + hover::line(look, bar_edges(&m.config));
+        let flush = match bar.bar {
+            None => liquid::flush_at(&corners, half),
+            Some(_) => [None, None],
+        };
+        let along = match flush {
+            _ if first > last => (bar.straight.0 + bar.straight.1) / 2.0,
+            [Some(flush), _] if along < first => flush,
+            [_, Some(flush)] if along > last => flush,
+            _ => along.clamp(first, last),
         };
         let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim, border);
-        let depth = liquid::along_across(bar.side, size).1;
         let middle = bar.at(along, depth / 2.0);
         // Passive first: floating that near the bar, a card that takes the
         // pointer is pulled onto it, as one let go there is.
@@ -610,13 +625,15 @@ impl Shell {
     }
 
     /// Hangs the panel, `size` large, of the widget named `name` from where
-    /// the widget is on the bar, or from the edge `panel.opens` names, in
-    /// place of any card open now. Where it cannot hang, or the widget has
-    /// no panel, the card open now stays.
+    /// the widget is on the bar, or from the edge [`Shell::opens_at`] gives
+    /// it, in place of any card open now. Where it cannot hang, or the
+    /// widget has no panel, the card open now stays.
     pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
         if self.without_panel(at.output, at.surface, name) || self.wait_for_bar(name, size, at) {
             return;
         }
+        self.by_line = self.from_line;
+        self.unheld = self.widget_on(at.output, name).is_none();
         if name == power::NAME {
             power::reset();
             self.power_idle = Some(std::time::Instant::now());
@@ -765,12 +782,22 @@ impl Shell {
 
     /// The edge a widget's panel opens at from a bar whose cards hang on
     /// its `bar` side, on monitor `output`, by the side a card hangs on it,
-    /// and where along it, as `panel.opens` and `panel.along` have it. None
+    /// and where along it, as `panel.opens` and `panel.along` have it, or
+    /// `panel.unheld` for a widget the monitor's bar doesn't hold. None
     /// where it opens at its widget, as on the side the bar lies along,
-    /// which is the bar's.
+    /// which is the bar's. A panel opened from the command line opens in
+    /// the monitor's top left corner instead, whatever the settings say:
+    /// on the top edge, or on the left one under a bar along the top.
     fn opens_at(&self, output: OutputId, bar: Side) -> Option<(Side, Along)> {
         let panel = self.monitors.get(&output)?.config.panel;
-        let (side, along) = match panel.opens {
+        let opens = match panel.unheld {
+            Opens::Auto => panel.opens,
+            unheld if self.unheld => unheld,
+            _ => panel.opens,
+        };
+        let (side, along) = match opens {
+            _ if self.by_line && bar == Side::Below => (Side::Right, Along::Start),
+            _ if self.by_line => (Side::Below, Along::Start),
             Opens::Widget => return None,
             Opens::Auto => match bar {
                 Side::Below | Side::Above => return None,
@@ -785,8 +812,8 @@ impl Shell {
         (side != bar).then_some((side, along))
     }
 
-    /// As [`Shell::place`], with the edge `panel.opens` has a widget's panel
-    /// open at first, for a card that grows out of it rather than out of
+    /// As [`Shell::place`], with the edge [`Shell::opens_at`] has a widget's
+    /// panel open at first, for a card that grows out of it rather than out of
     /// the bar, and where along it the card's middle hangs: at the edge's
     /// start or end in the corner, against the edge across, as a card let go
     /// there settles, and short of the corner where no edge meets it. None
@@ -958,14 +985,18 @@ impl Shell {
                 };
                 // Enter opened it, not a press.
                 self.from_key = true;
+                self.from_line = true;
                 self.open(brightness::NAME, size, at);
+                self.from_line = false;
             }
             launcher::Act::Profile(act) => self.profile_act(act),
             launcher::Act::Message(text) => {
                 // Enter runs it, not a press, so that a panel it opens
                 // takes the keyboard without the grab, as from a key.
                 self.from_key = true;
+                self.from_line = true;
                 let reply = engine::App::message(self, &text);
+                self.from_line = false;
                 self.quit |= reply.quit;
                 if let Some(answer) = reply.text.strip_prefix("error:") {
                     // Not `message`, which is tracing's own field for the
@@ -1161,6 +1192,28 @@ impl Shell {
             }
         }
     }
+}
+
+/// How far the side of a hover's badge may be from the edge across and
+/// still lie on it, in tonish's pixels: the sums that put it there round.
+const FLUSH: f32 = 0.01;
+
+/// The end of its bar's edge, 0 for its start, at which the hover's badge
+/// on `card` comes to rest in the corner, with the edge across there, as
+/// [`Shell::hang_hover`] hangs it: where its side, its line `line` wide
+/// past what it holds, lies on that edge. Read from where the card is
+/// rather than kept beside it, so that the two can't come apart.
+pub(super) fn hover_flush(card: &liquid::Card, line: f32) -> Option<(usize, liquid::Edge)> {
+    if card.edge.bar.is_some() {
+        return None;
+    }
+    let [a, b] = card.rest_rect().map(|p| card.edge.local((p.x, p.y)));
+    let sides = [a.0.min(b.0) - line, a.0.max(b.0) + line];
+    let corners = card.pose().corners;
+    (0..2).find_map(|end| {
+        let c = corners[end].filter(|c| (sides[end] - c.edge).abs() <= FLUSH)?;
+        Some((end, c))
+    })
 }
 
 /// Whether the panel of the widget named `name` opens where `panel.opens`

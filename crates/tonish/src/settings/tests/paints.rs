@@ -10,6 +10,7 @@ use super::*;
 use crate::config::{
     BadgeCorner, BadgeStyle, PALETTE, Paint, Role, color_text, paint_text, parse_paint,
 };
+use crate::icons::badge;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::theme::Theme;
 use crate::widgets::icon_badge::{self, Kind};
@@ -406,7 +407,7 @@ fn escape_drops_the_hex_typed() {
 // ── The badges ───────────────────────────────────────────────────────────────
 
 /// Each badge's row, by its path's last word, and its badge.
-const BADGES: [(&str, Kind); 8] = [
+const BADGES: [(&str, Kind); 12] = [
     ("vpn", Kind::Vpn),
     ("tailnet", Kind::Tailnet),
     ("device", Kind::Device),
@@ -415,23 +416,27 @@ const BADGES: [(&str, Kind); 8] = [
     ("power_under", Kind::PowerUnder),
     ("power_over", Kind::PowerOver),
     ("awake", Kind::Awake),
+    ("battery_charging", Kind::BatteryCharging),
+    ("battery_low", Kind::BatteryLow),
+    ("battery_full", Kind::BatteryFull),
+    ("battery_held", Kind::BatteryHeld),
 ];
 
 fn badge_row(name: &str) -> &'static Row {
     row(&format!("icons.badge_colors.{name}"))
 }
 
-/// On the Icons tab, each badge's colour, each row its own badge's, which
+/// On the Badges tab, each badge's colour, each row its own badge's, which
 /// the button opens the sheet of colours for.
 #[test]
 fn the_badge_colour_rows_set_their_colours() {
     let shipped = Config::default();
     let mut config = shipped.clone();
-    let own = |i: u8| Rgba::from_rgb(i * 30, 40, 50, 1.0);
+    let own = |i: u8| Rgba::from_rgb(i * 20, 40, 50, 1.0);
     let mut s = Settings::default();
     for (i, (name, kind)) in (1..).zip(BADGES) {
         let r = badge_row(name);
-        assert_eq!(place(r.path), place("icons.color"), "{name}");
+        assert_eq!(place(r.path), place("icons.badge_corner"), "{name}");
         assert!(
             matches!(r.control, Control::Badge(k) if k == kind),
             "{name}"
@@ -459,8 +464,13 @@ fn the_badge_colour_rows_set_their_colours() {
         c.power_under,
         c.power_over,
         c.awake,
+        c.battery_charging,
+        c.battery_low,
+        c.battery_full,
+        c.battery_held,
     ];
-    assert_eq!(set, [1, 2, 3, 4, 5, 6, 7, 8].map(|i| Paint::Own(own(i))));
+    let want: Vec<Paint> = (1..=12).map(|i| Paint::Own(own(i))).collect();
+    assert_eq!(set.to_vec(), want);
 }
 
 /// The settings drawn as large as the monitor over `config`, with the
@@ -505,6 +515,10 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
         Symbol::Gpu,
         Symbol::Gpu,
         Symbol::Power,
+        Symbol::Battery,
+        Symbol::Battery,
+        Symbol::Battery,
+        Symbol::Battery,
     ];
     let surface = Theme::builtin().surface;
     for (style, corner) in [
@@ -517,8 +531,10 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
             (r.set)(&mut config, &Value::Text(color_text(lilac())));
             let mut s = Settings::default();
             let p = show_with(&mut s, size(), r.path, &config);
-            let (scene, drawn) = drawn_with_icons(&mut s, &config, |icons| {
-                (icons.badge_style, icons.badge_corner) = (style, corner);
+            let ((scene, drawn), glyphs) = badge::drawn(|| {
+                drawn_with_icons(&mut s, &config, |icons| {
+                    (icons.badge_style, icons.badge_corner) = (style, corner);
+                })
             });
             let of = format!("{name} {style:?}");
             let [t0, t1] = tile_rect(&p);
@@ -526,13 +542,25 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
             let on = (drawn.iter()).find(|d| d.symbol == icon && d.center == middle);
             let on = on.unwrap_or_else(|| panic!("{of}: no {icon:?} in {drawn:?}"));
             let at = icon_badge::corner(on.center, on.side, corner);
+            // A device's kind is the set's symbol, on the corner itself, and
+            // every other mark tonish's glyph, seated on it with its disc.
+            let symbol = (drawn.iter()).find(|d| d.symbol != icon && d.center == at);
+            let glyph = (glyphs.iter()).find(|g| g.center == badge::seat(at, g.side, 1.0));
+            assert_eq!(symbol.is_some(), name == "device", "{of}");
+            let held = match name {
+                "battery_held" | "vpn" => badge::glyph(Symbol::Shield),
+                "battery_low" => Some(badge::BANG),
+                _ => glyph.map(|g| g.glyph),
+            };
+            assert_eq!(glyph.map(|g| g.glyph), held, "{of}: as its widget wears it");
+            let at = glyph.map_or(at, |g| g.center);
             let centred = |[a, b]: [Point; 2]| {
                 ((a.x + b.x) / 2.0 - at.x).abs() < 1e-3 && ((a.y + b.y) / 2.0 - at.y).abs() < 1e-3
             };
-            let mark = (drawn.iter()).find(|d| d.symbol != icon && d.center == at);
+            let mark = symbol.map(|d| d.color).or(glyph.map(|g| g.color));
             match (style, mark) {
-                (BadgeStyle::Filled, Some(mark)) => assert_eq!(mark.color, surface, "{of}"),
-                (BadgeStyle::Symbol, Some(mark)) => assert_eq!(mark.color, lilac(), "{of}"),
+                (BadgeStyle::Filled, Some(mark)) => assert_eq!(mark, surface, "{of}"),
+                (BadgeStyle::Symbol, Some(mark)) => assert_eq!(mark, lilac(), "{of}"),
                 // A dot or the count: a disc, or the count's digits, in the
                 // colour.
                 (_, None) => {

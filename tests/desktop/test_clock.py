@@ -8,10 +8,11 @@ from harness import OUTLINE, SURFACE, near
 # below it, 440 wide, which docks no nearer the bar's end than 1766.
 ON_CLOCK = (1880, 22)
 IN_PANEL = (1750, 300)
-# The clock's hover, a badge ending at 1912 and as wide as what it says,
-# today's date among it, hanging from the bar's edge at 44 down to 110, its
-# concave corners curving out of the edge 8 either side of it: just under
-# the edge, above its text.
+# The clock's hover, a badge as wide as what it says, today's date among it,
+# hanging from the bar's edge at 44 down to 110. The clock is too near the
+# bar's end for it to centre on, so its far side lies against the monitor's
+# edge at 1920, and its concave corner curves out of the bar's edge 8 before
+# its near side: just under the edge, above its text.
 IN_HOVER = (1850, 47)
 
 

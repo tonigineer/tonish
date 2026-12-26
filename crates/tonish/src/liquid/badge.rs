@@ -120,6 +120,107 @@ impl Badge {
     }
 }
 
+/// A badge in a corner, as a badge on each of the two edges it lies
+/// against, its own first, as [`joined`] has them.
+pub(crate) type Joined = [(Badge, Edge); 2];
+
+/// `badge` on `own`, lying against the edge `c` across `own`'s `end`, 0 for
+/// its start, with a line `line` wide, as a badge on each of the two edges:
+/// one box, which reaches into both edges, so that the two badges together
+/// are it melted into both, curving out into its own edge at its side away
+/// from `c` and into `c` at its far side. Each edge runs on straight past
+/// the corner, where a frame's turns in a curve the box takes the place of.
+pub(crate) fn joined(badge: &Badge, own: &Edge, end: usize, c: &Edge, line: f32) -> Joined {
+    // Into the edge across as deep as that one's line, which may be wider
+    // than its own.
+    let into = into_edge(badge.radius, line.max(c.overlap));
+    let past = own.screen.0 + own.screen.1;
+    let (along, straight) = if end == 0 {
+        (
+            (c.edge - into, badge.along.1),
+            (c.edge - past, own.straight.1),
+        )
+    } else {
+        (
+            (badge.along.0, c.edge + into),
+            (own.straight.0, c.edge + past),
+        )
+    };
+    let [p0, p1] = own.rect((along.0, badge.across.0), (along.1, badge.across.1));
+    let (u, v) = (c.local((p0.x, p0.y)), c.local((p1.x, p1.y)));
+    let c_straight = if own.edge < (c.straight.0 + c.straight.1) / 2.0 {
+        (own.edge - past, c.straight.1)
+    } else {
+        (c.straight.0, own.edge + past)
+    };
+    [
+        (Badge { along, ..*badge }, Edge { straight, ..*own }),
+        (
+            Badge {
+                along: (u.0.min(v.0), u.0.max(v.0)),
+                across: (u.1.min(v.1), u.1.max(v.1)),
+                ..*badge
+            },
+            Edge {
+                straight: c_straight,
+                ..*c
+            },
+        ),
+    ]
+}
+
+/// Cuts what is pushed from now on at `edge`, `deep` into it, as well as to
+/// the window set already. Returns the window before, to set again after.
+/// Each badge of a [`Joined`] is cut so at the other's edge, as deep into it
+/// as that badge shows there: past it, its box and the concave corner at
+/// its hidden end would lie over what the edge belongs to.
+fn within(scene: &mut Scene, edge: &Edge, deep: f32) -> Option<Window> {
+    let far = edge.screen.0 + edge.screen.1;
+    let window = Window::new(edge.rect((-far, -deep), (far, far)));
+    let before = scene.set_window(None);
+    scene.set_window(Some(before.map_or(window, |b| window.within(b))));
+    before
+}
+
+/// The shadow of a badge in a corner: its own badge's alone, since the two
+/// hold the same box, whose shadow both would cast, one over the other.
+pub(crate) fn joined_shadow(scene: &mut Scene, joined: &Joined, shadow: &Shadow) {
+    let [(badge, edge), (_, other)] = joined;
+    let before = within(scene, other, 0.0);
+    badge.shadow(scene, edge, shadow);
+    scene.set_window(before);
+}
+
+/// The whole shape of a badge in a corner in its line's colour, which shows
+/// `reach` into both edges, under its fill ([`joined_fill`]).
+pub(crate) fn joined_line(scene: &mut Scene, joined: &Joined, reach: f32, color: Rgba) {
+    let others = [&joined[1].1, &joined[0].1];
+    for ((badge, edge), other) in joined.iter().zip(others) {
+        let before = within(scene, other, reach);
+        scene.push(badge.liquid(edge, 0.0, -reach, color));
+        scene.set_window(before);
+    }
+}
+
+/// The fill of a badge in a corner, inside a line `line` wide, over both
+/// edges' lines.
+///
+/// It is cut a pixel deeper into the other's edge than its shadow and its
+/// line are, as far as its box runs straight there ([`into_edge`]). The cut
+/// is antialiased, and falls inside a physical pixel wherever the badge's
+/// surface, on whole logical pixels with a band that rounds by itself, lies
+/// off the frame's grid, as at a scale of 1.25: cut where they are, the
+/// fill would cover a part of that pixel alone, and its shadow, its line or
+/// what lies under the surface would show as a line along the frame.
+pub(crate) fn joined_fill(scene: &mut Scene, joined: &Joined, line: f32, color: Rgba) {
+    let others = [&joined[1].1, &joined[0].1];
+    for ((badge, edge), other) in joined.iter().zip(others) {
+        let before = within(scene, other, other.overlap + 1.0);
+        scene.push(badge.liquid(edge, line, -edge.overlap, color));
+        scene.set_window(before);
+    }
+}
+
 /// How far a badge `deep` out of its edge reaches with its line `line`
 /// wide: the line on its far side is no wider than the badge is deep, so
 /// that nothing shows past the line of what it hangs from before it has
@@ -149,8 +250,16 @@ pub(crate) fn into_edge(radius: f32, line: f32) -> f32 {
 /// its far side, under its fill with its far side drawn in. What the fill
 /// leaves of it is a line along the far side that thins round the far
 /// corners to nothing at the sides. As wide as the fill, the line's colour
-/// would show along their antialiased sides.
-pub(crate) fn underline(scene: &mut Scene, edge: &Edge, badge: &Badge, color: Rgba) {
+/// would show along their antialiased sides. At the end `against` names, 0
+/// for its start, the badge lies against an edge across, there along the
+/// edge, and the line runs on square to it.
+pub(crate) fn underline(
+    scene: &mut Scene,
+    edge: &Edge,
+    badge: &Badge,
+    color: Rgba,
+    against: Option<(usize, f32)>,
+) {
     let far = badge.across.1;
     if far <= 0.0 {
         return;
@@ -160,8 +269,12 @@ pub(crate) fn underline(scene: &mut Scene, edge: &Edge, badge: &Badge, color: Rg
     for corner in hang::far(edge.side) {
         radii[corner] = (badge.radius - 1.0).clamp(0.0, far / 2.0);
     }
-    let (start, end) = (badge.along.0 + 1.0, badge.along.1 - 1.0);
-    let [p0, p1] = edge.rect((start, 0.0), (end, far));
+    let mut ends = [badge.along.0 + 1.0, badge.along.1 - 1.0];
+    if let Some((end, at)) = against {
+        ends[end] = at;
+        radii[hang::far(edge.side)[end]] = 0.0;
+    }
+    let [p0, p1] = edge.rect((ends[0], 0.0), (ends[1], far));
     scene.push(RoundedRect {
         p0,
         p1,

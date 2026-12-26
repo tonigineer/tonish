@@ -1565,7 +1565,9 @@ impl Symbols {
         side: f32,
         color: Rgba,
     ) {
-        self.draw_in(self.set, scene, pen, symbol, center, side, color);
+        self.draw_in(
+            self.set, self.style, scene, pen, symbol, center, side, color,
+        );
     }
 
     /// As [`Symbols::draw`], but tonish's own drawing in the style whatever
@@ -1580,13 +1582,24 @@ impl Symbols {
         side: f32,
         color: Rgba,
     ) {
-        self.draw_in(IconSet::Tonish, scene, pen, symbol, center, side, color);
+        self.draw_in(
+            IconSet::Tonish,
+            self.style,
+            scene,
+            pen,
+            symbol,
+            center,
+            side,
+            color,
+        );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_in(
+    /// As [`Symbols::draw`], but tonish's own drawing filled whatever the
+    /// style, so that it is solid and in one tone, for a symbol too small
+    /// for a style's lines and second tone, as one in a badge is. A set's
+    /// drawing takes no style, and is drawn as ever.
+    pub fn draw_filled(
         &self,
-        set: IconSet,
         scene: &mut Scene,
         pen: &Pen,
         symbol: Symbol,
@@ -1594,17 +1607,29 @@ impl Symbols {
         side: f32,
         color: Rgba,
     ) {
-        let icon = Icon {
-            set,
-            symbol,
-            style: self.style,
-        };
+        let style = IconStyle::Filled;
+        self.draw_in(self.set, style, scene, pen, symbol, center, side, color);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_in(
+        &self,
+        set: IconSet,
+        style: IconStyle,
+        scene: &mut Scene,
+        pen: &Pen,
+        symbol: Symbol,
+        center: Point,
+        side: f32,
+        color: Rgba,
+    ) {
+        let icon = Icon { set, symbol, style };
         #[cfg(test)]
         DRAWN.with_borrow_mut(|drawn| {
             if let Some(drawn) = drawn {
                 drawn.push(Drawn {
                     set,
-                    style: self.style,
+                    style,
                     symbol,
                     center,
                     side,

@@ -37,7 +37,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 about: "",
                 when: Some(|c| c.net.histogram),
                 set: |c, v| c.net.seconds = v.number(),
-                label: "Histogram Span",
+                label: "Span",
                 control: slider(4.0, 30.0, 1.0, "s"),
                 get: |c| Value::Number(c.net.seconds),
             },
@@ -88,7 +88,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                         _ => config::PingStyle::Below,
                     }
                 },
-                label: "Ping Style",
+                label: "Style",
                 control: Control::Choice(PING_STYLES),
                 get: |c| {
                     Value::Text(
@@ -106,7 +106,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 about: "",
                 when: Some(|c| c.net.ping),
                 set: |c, v| c.net.ping_host = v.text().into(),
-                label: "Ping Host",
+                label: "Host",
                 control: Control::Text(pings),
                 get: |c| Value::Text(c.net.ping_host.clone()),
             },
@@ -115,7 +115,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 about: "",
                 when: Some(|c| c.net.ping),
                 set: |c, v| c.net.ping_every = v.number(),
-                label: "Ping Every",
+                label: "Every",
                 control: Control::Slider(Slider {
                     min: 1.0,
                     max: 60.0,

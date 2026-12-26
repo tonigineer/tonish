@@ -98,7 +98,7 @@ impl Network {
     /// apps, so that the text keeps its gap after them.
     fn badge_room(&self, n: &Net, after: &After) -> (f32, f32) {
         let shown = Self::badges(n, super::vpn::vpns().as_ref()).len();
-        if shown == 0 || self.orientation != Orientation::Horizontal {
+        if shown == 0 {
             return (0.0, 0.0);
         }
         let (before, past) = self.reach[shown - 1];
@@ -115,12 +115,16 @@ impl Network {
         let after = self.after(&n);
         let k = self.k;
         let slot = self.side * k;
-        let x0 = center.x - self.bar_length() / 2.0 + ROOM * k;
         let (before, past) = self.badge_room(&n, &after);
-        let c = if self.orientation == Orientation::Horizontal {
-            Point::new(x0 + before * k + slot / 2.0, center.y)
-        } else {
-            center
+        // From the start along the bar, after the badges' room before it,
+        // and in the bar's middle across.
+        let along = |middle: f32| {
+            let start = middle - self.bar_length() / 2.0 + ROOM * k;
+            start + before * k + slot / 2.0
+        };
+        let c = match self.orientation {
+            Orientation::Horizontal => Point::new(along(center.x), center.y),
+            Orientation::Vertical => Point::new(center.x, along(center.y)),
         };
         let theme = pen.theme;
         let up = n.primary().is_some();
@@ -135,7 +139,7 @@ impl Network {
         let badges = (Self::badges(&n, v.as_ref()).into_iter())
             .map(|(kind, symbol)| (Inside::Symbol(symbol), icon_badge::color(pen, kind)))
             .collect();
-        icon_badge::stack(scene, pen, c, slot, badges);
+        icon_badge::stack(scene, pen, c, slot, self.orientation, badges);
         let size = self.size * k;
         let mut x = c.x + slot / 2.0 + past * k;
         if let Some(figure) = &after.figure {
@@ -220,6 +224,7 @@ mod tests {
     use super::super::vpn::{self, Vpns};
     use super::*;
     use crate::config::{BadgeCorner, Config, NetworkSettings};
+    use crate::icons::badge as glyphs;
     use crate::icons::symbols::{self, Drawn};
     use crate::panel::Orientation;
     use crate::testing::{until, with_pen};
@@ -375,12 +380,19 @@ mod tests {
         v
     }
 
-    /// The picture, the first icon `w` draws, and the icon of `symbol` on
-    /// it, if one is drawn.
-    fn badge(w: &Network, symbol: Symbol) -> (Scene, Drawn, Option<Drawn>) {
-        let (scene, icons) = on_bar(w);
-        let on = icons.iter().find(|d| d.symbol == symbol).copied();
+    /// The picture, the first icon `w` draws, and tonish's glyph of
+    /// `symbol` in a badge on it, if one is drawn.
+    fn badge(w: &Network, symbol: Symbol) -> (Scene, Drawn, Option<glyphs::Drawn>) {
+        let ((scene, icons), marks) = glyphs::drawn(|| on_bar(w));
+        let glyph = glyphs::glyph(symbol).unwrap();
+        let on = marks.iter().find(|d| d.glyph == glyph).copied();
         (scene, icons[0], on)
+    }
+
+    /// Where a badge seats `glyph` on `corner` of `picture`.
+    fn seat(picture: Drawn, corner: BadgeCorner, glyph: glyphs::Drawn) -> Point {
+        let at = icon_badge::corner(picture.center, picture.side, corner);
+        glyphs::seat(at, glyph.side, 1.0)
     }
 
     fn color(kind: icon_badge::Kind) -> Rgba {
@@ -409,8 +421,11 @@ mod tests {
             vpn::tests::read(v);
             let (scene, picture, shield) = badge(&w, Symbol::Shield);
             let shield = shield.expect(why);
-            let at = icon_badge::corner(picture.center, picture.side, badge_corner());
-            assert_eq!(shield.center, at, "{why}");
+            assert_eq!(
+                shield.center,
+                seat(picture, badge_corner(), shield),
+                "{why}"
+            );
             assert_eq!(shield.color, surface, "{why}: cut out of its disc");
             let vpn = color(icon_badge::Kind::Vpn);
             assert!(scene.shapes.iter().any(|s| s.color() == vpn), "{why}");
@@ -430,8 +445,7 @@ mod tests {
             vpn::tests::read(up.clone());
             let (scene, picture, mark) = badge(&w, Symbol::Tailnet);
             let mark = mark.expect("up");
-            let at = icon_badge::corner(picture.center, picture.side, badge_corner());
-            assert_eq!(mark.center, at);
+            assert_eq!(mark.center, seat(picture, badge_corner(), mark));
             assert!(scene.shapes.iter().any(|s| s.color() == tailnet));
             assert_eq!(badge(&w, Symbol::Shield).2, None, "no exit node");
             vpn::tests::read(down.clone());
@@ -453,17 +467,19 @@ mod tests {
         vpn::tests::read(exit);
         for corner in [BadgeCorner::TopLeft, BadgeCorner::BottomRight] {
             let w = network_on(&Config::default().network, corner);
-            let (_, icons) = on_bar_at(&w, corner);
-            let [picture, mark, shield] = icons[..] else {
-                panic!("{icons:?}");
+            let ((_, icons), marks) = glyphs::drawn(|| on_bar_at(&w, corner));
+            let ([picture], [mark, shield]) = (&icons[..], &marks[..]) else {
+                panic!("{icons:?} {marks:?}");
             };
             assert_eq!(
-                (mark.symbol, shield.symbol),
-                (Symbol::Tailnet, Symbol::Shield)
+                (Some(mark.glyph), Some(shield.glyph)),
+                (
+                    glyphs::glyph(Symbol::Tailnet),
+                    glyphs::glyph(Symbol::Shield)
+                )
             );
-            let at = icon_badge::corner(picture.center, picture.side, corner);
-            assert_eq!(shield.center, at, "{corner:?}");
-            assert_eq!(mark.center.y, at.y, "{corner:?}");
+            assert_eq!(shield.center, seat(*picture, corner, *shield), "{corner:?}");
+            assert_eq!(mark.center.y, shield.center.y, "{corner:?}");
             let away = mark.center.x - shield.center.x;
             let left = corner == BadgeCorner::TopLeft;
             assert!(if left { away < 0.0 } else { away > 0.0 }, "{corner:?}");
@@ -479,7 +495,8 @@ mod tests {
         let w = network();
         let (scene, picture, shield) = badge(&w, Symbol::Shield);
         assert!(shield.is_some());
-        let (_, reach) = with_pen(|pen| icon_badge::reach(&pen.icons, picture.side, 1));
+        let (_, reach) =
+            with_pen(|pen| icon_badge::reach(&pen.icons, picture.side, Orientation::Horizontal, 1));
         let ring = picture.center.x + picture.side / 2.0 + reach;
         let end = (scene.shapes.iter())
             .map(|s| s.bounds()[1].x)
@@ -567,6 +584,86 @@ mod tests {
                     assert!(figure.x > end, "{of}: {} by {end}", figure.x);
                 }
             }
+        }
+    }
+
+    /// The network on a bar down a side with the shipped settings, its
+    /// badges on `corner`.
+    fn down_a_side(corner: BadgeCorner) -> Network {
+        let shipped = Config::default().network;
+        network_in(&shipped, Orientation::Vertical, |icons| {
+            icons.badge_corner = corner;
+        })
+    }
+
+    /// Through Tailscale's exit node: the shield on the picture's corner
+    /// and Tailscale's mark a peek further along the bar, down from a
+    /// bottom corner and up from a top one, and neither to the side.
+    #[test]
+    fn down_a_side_two_badges_fan_along_the_bar_and_the_picture_stays_in_its_middle() {
+        read(nm::sample());
+        let mut exit = tailscale_up();
+        (exit.tailscale.as_mut().unwrap()).machines[0].exit = true;
+        vpn::tests::read(exit);
+        for corner in [BadgeCorner::TopLeft, BadgeCorner::BottomRight] {
+            let w = down_a_side(corner);
+            let ((_, icons), marks) = glyphs::drawn(|| on_bar_at(&w, corner));
+            let ([picture], [mark, shield]) = (&icons[..], &marks[..]) else {
+                panic!("{icons:?} {marks:?}");
+            };
+            assert_eq!(picture.center.x, 100.0, "{corner:?}");
+            assert_eq!(shield.center, seat(*picture, corner, *shield), "{corner:?}");
+            assert_eq!(mark.center.x, shield.center.x, "{corner:?}");
+            let away = mark.center.y - shield.center.y;
+            let top = corner == BadgeCorner::TopLeft;
+            assert!(if top { away < 0.0 } else { away > 0.0 }, "{corner:?}");
+        }
+    }
+
+    /// One badge at the shipped size fits in the room the widget keeps at
+    /// its ends anyway, and takes none. Two reach past it along the bar,
+    /// and the widget grows by all they reach, on the corner's side alone,
+    /// so that they stay inside it.
+    #[test]
+    fn down_a_side_the_widget_is_as_long_as_its_badges_reach() {
+        read(nm::sample());
+        let none = Vpns {
+            tailscale: None,
+            profiles: Vec::new(),
+            ..vpn::sample()
+        };
+        let mut both = vpn::sample();
+        (both.tailscale.as_mut().unwrap()).machines[0].exit = true;
+        let surface = with_pen(|pen| pen.theme.surface);
+        for corner in [BadgeCorner::TopRight, BadgeCorner::BottomRight] {
+            let w = down_a_side(corner);
+            vpn::tests::read(none.clone());
+            let length = w.length();
+            vpn::tests::read(tailscale_up());
+            assert_eq!(w.length(), length, "{corner:?}: one");
+            vpn::tests::read(both.clone());
+            let (two, icons) = on_bar_at(&w, corner);
+            let (before, after) = w.reach[1];
+            let top = corner == BadgeCorner::TopRight;
+            assert_eq!((before > 0.0, after > 0.0), (top, !top), "{corner:?}");
+            assert_eq!(
+                w.length(),
+                length + (before + after) * w.k,
+                "{corner:?}: two"
+            );
+            let half = w.length() / 2.0;
+            let picture = icons[0];
+            let from_start = picture.center.y - picture.side / 2.0 - (20.0 - half);
+            assert!(
+                (from_start - (ROOM + before) * w.k).abs() < 1e-3,
+                "{corner:?}: {from_start}"
+            );
+            let rings = (two.shapes.iter()).filter(|s| s.color() == surface);
+            let (start, end) = rings.fold((f32::MAX, f32::MIN), |(a, b), s| {
+                let [p0, p1] = s.bounds();
+                (a.min(p0.y), b.max(p1.y))
+            });
+            assert!(start >= 20.0 - half && end <= 20.0 + half, "{corner:?}");
         }
     }
 }

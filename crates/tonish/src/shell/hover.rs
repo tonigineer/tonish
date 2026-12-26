@@ -5,9 +5,10 @@ use jiff::Zoned;
 
 use super::{Content, Shell, Spot};
 use crate::config::HoverLook;
-use crate::liquid::Pose;
-use crate::widgets::Hover;
+use crate::liquid::{self, Pose};
+use crate::panel::bar_edges;
 use crate::widgets::look::Own;
+use crate::widgets::{Hover, hover};
 
 /// A widget the pointer rests on, since when, and whether its hover has
 /// shown, which it does once for each time the pointer comes onto it, and
@@ -199,7 +200,7 @@ impl Shell {
         self.fonts.choose(&font);
         // In the widget's font, which it is drawn in.
         let size = (Own::of(name, c)).measure(&mut self.fonts, |fonts| {
-            crate::widgets::hover::size(hover, fonts, em)
+            hover::size(hover, fonts, em, c.bar.orientation)
         });
         Some((size, look))
     }
@@ -207,9 +208,10 @@ impl Shell {
     /// What widget `name` shows changed while its hover is the active card:
     /// it draws again, grown or shrunk to what it says now, still hanging
     /// from the bar, since its words are laid out at the badge's size and
-    /// cut to it. The bar's island stays the island, however short it
-    /// gets: a badge in its place would fold the island away and grow out
-    /// again at every reading.
+    /// cut to it. In a corner, it keeps its side on the edge across. The
+    /// bar's island stays the island, however short it gets: a badge in
+    /// its place would fold the island away and grow out again at every
+    /// reading.
     pub(super) fn hover_changed(&mut self, name: &'static str) {
         let Some(p) = self.popup.as_ref().filter(|p| !p.closing()) else {
             return;
@@ -229,6 +231,7 @@ impl Shell {
             })
         });
         let size = hover.and_then(|h| self.hover_size(output, name, &h));
+        let bar = self.monitors.get(&output).map(|m| bar_edges(&m.config));
         if grows && let Some((size, look)) = size {
             let island = self.hover_island(output, surface, size, &look, true);
             if let (Some((place, island)), Some(p)) = (island, &mut self.popup)
@@ -236,13 +239,20 @@ impl Shell {
             {
                 p.resize(island, place.docks, None);
             }
-        } else if let (Some((size, _)), Some(p)) = (size, &mut self.popup)
+        } else if let (Some((size, look)), Some(bar), Some(p)) = (size, bar, &mut self.popup)
             && p.size != size
         {
+            let line = hover::line(&look, bar);
+            let flush = super::place::hover_flush(p, line);
             p.regrow(size);
+            let pose = p.pose();
+            let half = liquid::along_across(p.edge.side, size).0 / 2.0 + line;
+            let along = flush
+                .and_then(|(end, _)| liquid::flush_at(&pose.corners, half)[end])
+                .unwrap_or(pose.along);
             // Free, a card grows about its middle, which would take a
             // deeper badge into the bar.
-            let hang = Pose::hanging(p.pose().along, size, p.edge.side);
+            let hang = Pose::hanging(along, size, p.edge.side);
             let middle = p.edge.at(hang.along, hang.across);
             p.float((middle.x, middle.y), false);
         }

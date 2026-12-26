@@ -241,6 +241,14 @@ pub struct BadgeColors {
     pub power_over: Paint,
     #[serde(deserialize_with = "paint")]
     pub awake: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_charging: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_low: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_full: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub battery_held: Paint,
 }
 
 fn icon_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -624,7 +632,10 @@ pub struct Panels {
     #[serde(deserialize_with = "close_after")]
     pub close_after: f32,
     pub opens: Opens,
-    /// Only for an edge [`Panels::opens`] names.
+    /// Where the panel of a widget no bar of the monitor holds opens, as a
+    /// message opens it; [`Opens::Auto`] is where [`Panels::opens`] has it.
+    pub unheld: Opens,
+    /// Only for an edge [`Panels::opens`] or [`Panels::unheld`] names.
     pub along: Along,
 }
 

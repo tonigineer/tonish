@@ -1,7 +1,7 @@
-//! The Bar area, one page: which widgets the bar holds and in what order,
-//! at the top, and under it the capsules and the meters every widget on it
-//! shares, then the bar's own size, position and corners, in that order, so
-//! that what the widgets share stands apart from what is the bar's.
+//! The Bar area: the bar's own size, position and corners first, then
+//! which widgets it holds and in what order, and the capsules and the
+//! meters every widget on it shares, so that what is the bar's stands
+//! apart from what the widgets share.
 
 use super::*;
 use crate::config::Hide;
@@ -56,105 +56,14 @@ const ARRANGE: Row = Row {
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Bar",
+    section: Section::Shell,
     symbol: Symbol::Bar,
-    parts: &[Part {
-        name: "Bar",
-        widget: None,
-        groups: &[
-            Group {
-                title: "Widgets",
-                rows: &[
-                    ARRANGE,
-                    spacer::WIDTHS[0],
-                    spacer::WIDTHS[1],
-                    spacer::WIDTHS[2],
-                ],
-            },
-            Group {
-                title: "Capsules",
-                rows: &[
-                    Row {
-                        path: "widgets.capsule.show",
-                        about: "A rounded box round every widget. Each widget can also have one alone.",
-                        when: None,
-                        set: |c, v| c.widgets.capsule.show = *v == Value::Bool(true),
-                        label: "Capsules",
-                        control: Control::Toggle,
-                        get: |c| Value::Bool(c.widgets.capsule.show),
-                    },
-                    Row {
-                        path: "widgets.capsule.radius",
-                        about: "",
-                        when: None,
-                        set: |c, v| c.widgets.capsule.radius = v.number(),
-                        label: "Radius",
-                        control: slider(0.0, 20.0, 1.0, "px"),
-                        get: |c| Value::Number(c.widgets.capsule.radius),
-                    },
-                    Row {
-                        path: "widgets.capsule.border",
-                        about: "",
-                        when: None,
-                        set: |c, v| c.widgets.capsule.border = v.number(),
-                        label: "Border",
-                        control: slider(0.0, 4.0, 0.5, "px"),
-                        get: |c| Value::Number(c.widgets.capsule.border),
-                    },
-                    Row {
-                        path: "widgets.capsule.padding",
-                        about: "",
-                        when: None,
-                        set: |c, v| c.widgets.capsule.padding = v.number(),
-                        label: "Padding",
-                        control: slider(0.0, 16.0, 1.0, "px"),
-                        get: |c| Value::Number(c.widgets.capsule.padding),
-                    },
-                ],
-            },
-            Group {
-                title: "Meters",
-                rows: &[
-                    Row {
-                        path: "widgets.meter_style",
-                        about: "",
-                        when: None,
-                        set: |c, v| {
-                            c.widgets.meter_style = match v.text() {
-                                "rail" => config::MeterStyle::Rail,
-                                "duotone" => config::MeterStyle::Duotone,
-                                "broken" => config::MeterStyle::Broken,
-                                "ring" => config::MeterStyle::Ring,
-                                _ => config::MeterStyle::Slim,
-                            }
-                        },
-                        label: "Style",
-                        control: Control::Choice(METER_STYLES),
-                        get: |c| {
-                            Value::Text(
-                                match c.widgets.meter_style {
-                                    config::MeterStyle::Slim => "slim",
-                                    config::MeterStyle::Rail => "rail",
-                                    config::MeterStyle::Duotone => "duotone",
-                                    config::MeterStyle::Broken => "broken",
-                                    config::MeterStyle::Ring => "ring",
-                                }
-                                .into(),
-                            )
-                        },
-                    },
-                    Row {
-                        path: "widgets.meter_color",
-                        about: "",
-                        when: None,
-                        set: |c, v| c.widgets.meter_color = v.text().into(),
-                        label: "Colour",
-                        control: Control::Choice(METER_COLORS),
-                        get: |c| Value::Text(c.widgets.meter_color.clone()),
-                    },
-                ],
-            },
-            Group {
-                title: "Size and position",
+    parts: &[
+        Part {
+            name: "Size & Position",
+            widget: None,
+            groups: &[Group {
+                title: "Placement",
                 rows: &[
                     Row {
                         path: "bar.orientation",
@@ -239,9 +148,13 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                     },
                 ],
-            },
-            Group {
-                title: "Corners",
+            }],
+        },
+        Part {
+            name: "Corners",
+            widget: None,
+            groups: &[Group {
+                title: "Shape",
                 rows: &[
                     Row {
                         path: "bar.radius",
@@ -273,7 +186,109 @@ pub(in crate::settings) const AREA: Area = Area {
                         get: |c| Value::Number(c.bar.inverse_radius),
                     },
                 ],
-            },
-        ],
-    }],
+            }],
+        },
+        Part {
+            name: "Widgets",
+            widget: None,
+            groups: &[Group {
+                title: "Arrange",
+                rows: &[
+                    ARRANGE,
+                    spacer::WIDTHS[0],
+                    spacer::WIDTHS[1],
+                    spacer::WIDTHS[2],
+                ],
+            }],
+        },
+        Part {
+            name: "Capsules & Meters",
+            widget: None,
+            groups: &[
+                Group {
+                    title: "Capsules",
+                    rows: &[
+                        Row {
+                            path: "widgets.capsule.show",
+                            about: "A rounded box round every widget. Each widget can also have one alone.",
+                            when: None,
+                            set: |c, v| c.widgets.capsule.show = *v == Value::Bool(true),
+                            label: "Capsules",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.widgets.capsule.show),
+                        },
+                        Row {
+                            path: "widgets.capsule.radius",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.widgets.capsule.radius = v.number(),
+                            label: "Radius",
+                            control: slider(0.0, 20.0, 1.0, "px"),
+                            get: |c| Value::Number(c.widgets.capsule.radius),
+                        },
+                        Row {
+                            path: "widgets.capsule.border",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.widgets.capsule.border = v.number(),
+                            label: "Border",
+                            control: slider(0.0, 4.0, 0.5, "px"),
+                            get: |c| Value::Number(c.widgets.capsule.border),
+                        },
+                        Row {
+                            path: "widgets.capsule.padding",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.widgets.capsule.padding = v.number(),
+                            label: "Padding",
+                            control: slider(0.0, 16.0, 1.0, "px"),
+                            get: |c| Value::Number(c.widgets.capsule.padding),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Meters",
+                    rows: &[
+                        Row {
+                            path: "widgets.meter_style",
+                            about: "",
+                            when: None,
+                            set: |c, v| {
+                                c.widgets.meter_style = match v.text() {
+                                    "rail" => config::MeterStyle::Rail,
+                                    "duotone" => config::MeterStyle::Duotone,
+                                    "broken" => config::MeterStyle::Broken,
+                                    "ring" => config::MeterStyle::Ring,
+                                    _ => config::MeterStyle::Slim,
+                                }
+                            },
+                            label: "Style",
+                            control: Control::Choice(METER_STYLES),
+                            get: |c| {
+                                Value::Text(
+                                    match c.widgets.meter_style {
+                                        config::MeterStyle::Slim => "slim",
+                                        config::MeterStyle::Rail => "rail",
+                                        config::MeterStyle::Duotone => "duotone",
+                                        config::MeterStyle::Broken => "broken",
+                                        config::MeterStyle::Ring => "ring",
+                                    }
+                                    .into(),
+                                )
+                            },
+                        },
+                        Row {
+                            path: "widgets.meter_color",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.widgets.meter_color = v.text().into(),
+                            label: "Colour",
+                            control: Control::Choice(METER_COLORS),
+                            get: |c| Value::Text(c.widgets.meter_color.clone()),
+                        },
+                    ],
+                },
+            ],
+        },
+    ],
 };

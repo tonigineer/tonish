@@ -3,7 +3,7 @@
 
 use super::*;
 
-const MOTION: &str = "Motion";
+const MOTION: &str = "Springs";
 
 /// The settings on the motions' part, as drawn with the shipped settings.
 fn motions() -> Settings {
@@ -54,16 +54,16 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
     assert_eq!(focused(&s), second.row.path);
     s.hover(Some((stage[0].x + 10.0, stage[0].y + 10.0)), full, &none());
     assert_eq!(focused(&s), second.row.path);
-    let frames = s.placed(SCREEN, "animation.max_fps").unwrap();
+    let liquid = s.placed(SCREEN, "animation.liquid.roundness").unwrap();
     s.hover(
-        Some((frames.group[0].x + 20.0, frames.middle)),
+        Some((liquid.group[0].x + 20.0, liquid.middle)),
         full,
         &none(),
     );
     assert_eq!(focused(&s), second.row.path);
     // A press on the part's tab from another shows what its first motion
     // does, from then.
-    let mut s = showing(place("animation").0, 0, &config);
+    let mut s = showing(place("animation").0, 1, &config);
     assert!(
         s.focused(place("animation").1).unwrap().1.is_none(),
         "{}",
@@ -94,17 +94,14 @@ fn the_motions_animation_runs_only_while_in_sight() {
     let mut s = motions();
     draw(&mut s);
     assert!(s.animating());
-    // Scrolled up out of the window, or down to the parts before the
-    // motions', it stops.
+    // Scrolled up out of the window, it stops.
     let laid = s.lay(short);
     let (start, [v0, _]) = (s.scrolled().at, s.view(short));
     let below = start + laid.stages[0].1[1].y - v0.y;
     assert!(laid.run.most() > below, "it scrolls out of sight");
-    for at in [laid.run.most(), 0.0] {
-        *s.scrolled_mut() = still(at);
-        draw(&mut s);
-        assert!(!s.animating(), "scrolled {at}");
-    }
+    *s.scrolled_mut() = still(laid.run.most());
+    draw(&mut s);
+    assert!(!s.animating());
     *s.scrolled_mut() = still(start);
     draw(&mut s);
     assert!(s.animating());

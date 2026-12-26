@@ -620,12 +620,37 @@ pub(super) fn pid(key: &str) -> Option<i64> {
     Some(pid)
 }
 
+/// The entry of its menu that shows an app's window, by the item's id and
+/// the entry's label, for the apps whose items have no Activate:
+/// libayatana-appindicator, which Steam's item comes from, serves a menu
+/// and a middle click alone, and a click on its icon has nothing to call
+/// while Steam has no window. The label is the app's English one, as the
+/// menu gives no name that stays the same in every language.
+const SHOWS: &[(&str, &str)] = &[("steam", "Library")];
+
+/// The entry of `menu` that shows the window of the app whose item's id is
+/// `id`, as [`SHOWS`] has it.
+fn shows(id: &str, menu: &[Entry]) -> Option<i32> {
+    let (_, label) = SHOWS.iter().find(|(app, _)| *app == id)?;
+    (menu.iter())
+        .find(|e| e.label == *label && e.enabled)
+        .map(|e| e.id)
+}
+
 /// The usual click: the app shows its window. Wayland gives no place on the
-/// screen to say where it was clicked.
+/// screen to say where it was clicked. An item that refuses is asked
+/// through its menu instead, where [`shows`] names an entry for it.
 pub(super) fn activate(key: &str) {
     call(key, "activating a tray icon", |c, key| {
         let p = item(c, key).ok_or_else(|| zbus::Error::Failure("gone".into()))?;
-        p.call_method("Activate", &(0i32, 0i32)).map(|_| ())
+        let Err(refused) = p.call_method("Activate", &(0i32, 0i32)) else {
+            return Ok(());
+        };
+        let id: String = p.get_property("Id").unwrap_or_default();
+        match menu(c, key).ok().and_then(|m| shows(&id, &m)) {
+            Some(entry) => send_click(c, key, entry),
+            None => Err(refused),
+        }
     });
 }
 
@@ -640,13 +665,17 @@ pub(super) fn secondary(key: &str) {
 /// Entry `id` of item `key`'s menu was clicked.
 pub(super) fn click(key: &str, id: i32) {
     call(key, "a tray menu's click", move |c, key| {
-        let menu = menu_of(c, key).map_err(zbus::Error::Failure)?;
-        let now = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
-            .map_or(0, |d| d.as_secs() as u32);
-        let data = zbus::zvariant::Value::I32(0);
-        menu.call_method("Event", &(id, "clicked", data, now))
-            .map(|_| ())
+        send_click(c, key, id)
     });
+}
+
+fn send_click(c: &Connection, key: &str, id: i32) -> zbus::Result<()> {
+    let menu = menu_of(c, key).map_err(zbus::Error::Failure)?;
+    let now = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
+        .map_or(0, |d| d.as_secs() as u32);
+    let data = zbus::zvariant::Value::I32(0);
+    menu.call_method("Event", &(id, "clicked", data, now))
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -660,6 +689,22 @@ mod tests {
     use crate::icons::symbols::Symbols;
     use crate::panel::Orientation;
     use crate::widgets::{BarPress, Fit, Widget};
+
+    /// Steam's item has no Activate, and its menu's Library shows its
+    /// window. A disabled entry would do nothing, and another app's Library
+    /// may be anything.
+    #[test]
+    fn an_app_without_activate_is_shown_by_its_menu_s_own_entry() {
+        let menu = [entry(360, "Store"), entry(361, "Library")];
+        assert_eq!(shows("steam", &menu), Some(361));
+        assert_eq!(shows("steam", &menu[..1]), None);
+        assert_eq!(shows("music", &menu), None);
+        let off = Entry {
+            enabled: false,
+            ..entry(361, "Library")
+        };
+        assert_eq!(shows("steam", &[off]), None);
+    }
 
     /// No thread serves the tray here, so a press that called the app
     /// itself would find nobody to ask, and open nothing.

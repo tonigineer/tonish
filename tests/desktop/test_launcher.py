@@ -10,9 +10,10 @@ LAUNCHER = 'return { widgets = { left = { "launcher", "os" } } }'
 LIGHT = (0xE4, 0xE3, 0xE8)
 # On the bar along the top of the left monitor, clear of its widgets.
 BAR = (900, 30)
-# In the brightness's panel, which opens from the bar's middle without its
-# widget, inside its edge and clear of its tile.
-IN_BRIGHTNESS = (1172, 150)
+# In the brightness's panel, which the command line opens in the monitor's
+# top left corner, docked to the left edge under the bar: inside its side
+# there and clear of its tile.
+IN_BRIGHTNESS = (8, 150)
 # The launcher at the bar's start, the sound's speaker three of the widest
 # spacers after it, where the middle of the field comes once it opens, clear
 # of what the field says, and the system's chips, the CPU's and the
@@ -150,12 +151,15 @@ def test_control_f_accepts_the_suggestion(desktop):
     desktop.key("f", control=True)
     desktop.type("x")
     assert wait_for(lambda: typed(desktop) == ":toggle x"), typed(desktop)
-    # A row found by a word inside it shows no suggestion: Ctrl+F takes it.
+    # A row found by a word inside it shows no suggestion: Ctrl+F takes it,
+    # the first in the settings' order, which is Motion's before the Bar's.
     for _ in "toggle x":
         desktop.key("BackSpace")
     desktop.type("set thick")
     desktop.key("f", control=True)
-    assert wait_for(lambda: typed(desktop) == ":set bar.thickness"), typed(desktop)
+    assert wait_for(lambda: typed(desktop) == ":set animation.detaching.thickness"), (
+        typed(desktop)
+    )
 
 
 def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
