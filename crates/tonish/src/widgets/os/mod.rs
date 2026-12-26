@@ -55,6 +55,20 @@ const FACE: f32 = 40.0;
 /// user's tile down it: the name's, the account's and the groups'.
 const FACE_LARGE: f32 = 128.0;
 const USER_LINES: [f32; 3] = [23.0, 40.0, 55.0];
+/// The groups a desktop's accounts are in as a matter of course, for a
+/// device each, which the user's tile leaves out: what is left says what
+/// this user may do that another may not.
+const USUAL_GROUPS: [&str; 11] = [
+    "users", "audio", "video", "storage", "power", "input", "optical", "lp", "scanner", "network",
+    "render",
+];
+/// The groups that administer the system, and those whose service does as
+/// root what its members ask, each in a colour of their own on the tile.
+const ADMIN_GROUPS: [&str; 4] = ["wheel", "sudo", "adm", "root"];
+const SERVICE_GROUPS: [&str; 6] = ["docker", "libvirt", "kvm", "lxd", "incus", "vboxusers"];
+/// A group's chip on the user's tile: how high it is, the room beside its
+/// name in it, and the room between two.
+const CHIP: (f32, f32, f32) = (15.0, 6.0, 5.0);
 /// How much higher a line of the system's tile is where a fact on it has a
 /// note, which stands under the fact's value on a line of its own: beside
 /// it, `Wayland + XWayland` is cut short in half the tile's width.
@@ -336,20 +350,24 @@ impl Os {
         let name = s.pen.fit_in(Family::Sans, &info.user, room, size);
         let (at, ink) = (s.at(x, line), s.ink(0.92));
         s.pen.write(s.scene, &name, at, Align::Start, size, ink);
-        // Under the name, small: the number and the home, and the groups,
-        // as many as the line holds.
+        // Under the name, small: the number and the home, and the groups.
         let small = s.g(10.0);
         let account: Vec<String> = [("UID", &info.uid), ("Home", &info.home)]
             .into_iter()
             .filter(|(_, value)| !value.is_empty())
             .map(|(name, value)| format!("{name} {value}"))
             .collect();
-        let lines = [account.join("  ·  "), info.groups.join(" · ")];
-        for (text, y) in lines.iter().zip(&USER_LINES[1..]) {
-            let text = s.pen.fit_in(Family::Sans, text, right - pad - x, small);
-            let (at, ink) = (s.at(x, top + y), s.ink(0.5));
-            s.pen.write(s.scene, &text, at, Align::Start, small, ink);
-        }
+        let text = account.join("  ·  ");
+        let text = s.pen.fit_in(Family::Sans, &text, right - pad - x, small);
+        let (at, ink) = (s.at(x, top + USER_LINES[1]), s.ink(0.5));
+        s.pen.write(s.scene, &text, at, Align::Start, small, ink);
+        group_chips(
+            s,
+            (x, right - pad),
+            top + USER_LINES[2],
+            &info.groups,
+            color,
+        );
         [corner, Point::new(corner.x + side, corner.y + side)]
     }
 
@@ -542,6 +560,85 @@ impl Os {
 /// A tile with `rows` rows.
 fn tile_height(rows: usize) -> f32 {
     FIRST + rows.saturating_sub(1) as f32 * ROW + UNDER
+}
+
+/// The groups the user's tile shows of `groups`, each with the kind it is
+/// drawn as: those that administer the system first, then those of a
+/// service that acts as root, then the rest, without the usual ones.
+fn told_groups(groups: &[String]) -> Vec<(&str, GroupKind)> {
+    let kind = |name: &str| {
+        if ADMIN_GROUPS.contains(&name) {
+            GroupKind::Admin
+        } else if SERVICE_GROUPS.contains(&name) {
+            GroupKind::Service
+        } else {
+            GroupKind::Other
+        }
+    };
+    let mut told: Vec<(&str, GroupKind)> = (groups.iter())
+        .map(String::as_str)
+        .filter(|name| !USUAL_GROUPS.contains(name))
+        .map(|name| (name, kind(name)))
+        .collect();
+    told.sort_by_key(|(_, kind)| *kind);
+    told
+}
+
+/// What a group lets its members do, in the order the tile shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum GroupKind {
+    Admin,
+    Service,
+    Other,
+}
+
+/// A chip for each of `groups` that [`told_groups`] tells, on the line `y`
+/// down the layout from `x0`, each its name on a tint of its colour: the
+/// scheme's alert colour for a group that administers the system, its
+/// second colour for a service's, and `color` for the rest. Whole chips
+/// only: those the room to `x1` doesn't hold are counted on a last one,
+/// such as `+2`, rather than cut.
+fn group_chips(s: &mut Sheet, (x0, x1): (f32, f32), y: f32, groups: &[String], color: Rgba) {
+    let told = told_groups(groups);
+    let size = s.g(9.5);
+    let (high, inside, apart) = (s.g(CHIP.0), s.g(CHIP.1), s.g(CHIP.2));
+    let middle = s.pen.capitals(s.p0.y + s.g(y), size);
+    let (alert, second, ink) = (s.pen.theme.alert, s.pen.theme.secondary, s.ink(0.6));
+    let chip = |s: &mut Sheet, x: f32, text: &str, color: Rgba| {
+        let wide = s.pen.width(text, size) + 2.0 * inside;
+        s.scene.push(RoundedRect {
+            p0: Point::new(x, middle - high / 2.0),
+            p1: Point::new(x + wide, middle + high / 2.0),
+            radii: [high / 2.0; 4],
+            color: color.faded(0.16 * s.fade),
+        });
+        let (at, ink) = (Point::new(x + inside, s.p0.y + s.g(y)), s.faded(color));
+        s.pen.write(s.scene, text, at, Align::Start, size, ink);
+        wide
+    };
+    let mut x = x0;
+    for (k, (name, kind)) in told.iter().enumerate() {
+        let color = match kind {
+            GroupKind::Admin => alert,
+            GroupKind::Service => second,
+            GroupKind::Other => color,
+        };
+        // Room for this chip, and for the count of those after it where
+        // there are any.
+        let left = told.len() - k - 1;
+        let count = format!("+{}", left + 1);
+        let after = if left > 0 {
+            apart + s.pen.width(&count, size) + 2.0 * inside
+        } else {
+            0.0
+        };
+        let wide = s.pen.width(name, size) + 2.0 * inside;
+        if x + wide + after > x1 {
+            chip(s, x, &count, ink);
+            return;
+        }
+        x += chip(s, x, name, color) + apart;
+    }
 }
 
 /// Whether `fact` is one of the band's figures rather than the system's
@@ -1181,6 +1278,48 @@ mod tests {
             "the logo's, if any: {next:?}"
         );
         assert_eq!(stats(Some(middle(figures[1]))), facts, "the packages");
+    }
+
+    /// Without the groups every desktop account is in, those that
+    /// administer the system first and a service's next; and on the tile a
+    /// chip for each, whole, with the rest counted where the line is short.
+    #[test]
+    fn the_groups_told_are_the_ones_that_set_the_user_apart() {
+        let groups: Vec<String> = [
+            "users", "power", "docker", "games", "video", "audio", "wheel",
+        ]
+        .map(String::from)
+        .to_vec();
+        let told = told_groups(&groups);
+        let want = [
+            ("wheel", GroupKind::Admin),
+            ("docker", GroupKind::Service),
+            ("games", GroupKind::Other),
+        ];
+        assert_eq!(told, want);
+        // The chips' tints, by their left and right edges.
+        let chips = |x1: f32| {
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
+                let color = Rgba::from_hex(0xffffff, 1.0);
+                group_chips(&mut s, (10.0, x1), 20.0, &groups, color);
+            });
+            (scene.shapes.iter())
+                .map(|s| s.bounds())
+                .filter(|[a, b]| b.y - a.y == CHIP.0)
+                .map(|[a, b]| (a.x, b.x))
+                .collect::<Vec<_>>()
+        };
+        let all = chips(400.0);
+        assert_eq!(all.len(), 3);
+        assert!(all.windows(2).all(|w| w[1].0 - w[0].1 == CHIP.2), "{all:?}");
+        // Short of the third, the second makes way for the count too where
+        // both don't fit, and no chip passes the line's end.
+        let short = chips(all[1].1 + 1.0);
+        assert!(short.len() < 3 && !short.is_empty(), "{short:?}");
+        assert!(short.iter().all(|c| c.1 <= all[1].1 + 1.0), "{short:?}");
+        assert_eq!(short[0], all[0]);
     }
 
     /// A fact with a note has it under its value, on a line of the

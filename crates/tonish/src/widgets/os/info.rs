@@ -75,8 +75,8 @@ pub(super) struct Info {
     /// The user's name as `passwd` has it in full, or the login name where
     /// it has none.
     pub user: String,
-    /// The login name, its number, its home and the groups it is in, its
-    /// own first, as `passwd` and `group` have them.
+    /// The login name, its number and its home, as `passwd` has them, and
+    /// the groups `group` names it a member of, which leaves out its own.
     pub login: String,
     pub uid: String,
     pub home: String,
@@ -305,26 +305,22 @@ fn account(passwd: &str, user: &str) -> (String, String, String) {
     (field(2), field(3), field(5))
 }
 
-/// The groups `user` is in, as `group` lists them: its own, whose number
-/// is `gid`, first, then those that name it as a member.
+/// The groups `group` names `user` a member of, in its order, without the
+/// user's own, whose number is `gid`: every account has one, and it says
+/// nothing of what the user may do.
 fn groups(group: &str, user: &str, gid: &str) -> Vec<String> {
-    let mut own = Vec::new();
-    let mut others = Vec::new();
-    for line in group.lines() {
-        let mut fields = line.split(':');
-        let (Some(name), _, number, members) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        if !gid.is_empty() && number == Some(gid) {
-            own.push(name.to_owned());
-        } else if !user.is_empty() && members.is_some_and(|m| m.split(',').any(|m| m == user)) {
-            others.push(name.to_owned());
-        }
+    if user.is_empty() {
+        return Vec::new();
     }
-    own.extend(others);
-    own
+    (group.lines())
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            let (name, _, number, members) =
+                (fields.next()?, fields.next(), fields.next(), fields.next()?);
+            let member = members.split(',').any(|m| m == user);
+            (member && number != Some(gid)).then(|| name.to_owned())
+        })
+        .collect()
 }
 
 /// `user`'s picture under `root`: `.face` in `home`, where display
@@ -564,15 +560,16 @@ mod tests {
     }
 
     /// The name in full, the number and the home from `passwd`, and the
-    /// groups from `group`, the user's own first, though it lists no
-    /// member; `$HOME` goes before the home `passwd` names.
+    /// groups `group` names the user in, without the user's own, even
+    /// where that names it too; `$HOME` goes before the home `passwd`
+    /// names.
     #[test]
     fn the_user_is_as_passwd_and_group_have_it() {
         let folder = arch("os-user");
         let root = folder.path();
         let passwd = "root:x:0:0::/root:/bin/bash\ntoni:x:1000:984:Toni L,,,:/home/toni:/bin/zsh\n";
         write(root, "etc/passwd", passwd);
-        let group = "wheel:x:998:toni,ada\nusers:x:984:\nvideo:x:985:ada\ndocker:x:970:toni\n";
+        let group = "wheel:x:998:toni,ada\nusers:x:984:toni\nvideo:x:985:ada\ndocker:x:970:toni\n";
         write(root, "etc/group", group);
         let info = Info::read(root, &env);
         assert_eq!(
@@ -583,7 +580,7 @@ mod tests {
             (info.uid.as_str(), info.home.as_str()),
             ("1000", "/home/toni")
         );
-        assert_eq!(info.groups, ["users", "wheel", "docker"]);
+        assert_eq!(info.groups, ["wheel", "docker"]);
         let at_home = |key: &str| match key {
             "HOME" => Some("/srv/toni".to_owned()),
             key => env(key),
