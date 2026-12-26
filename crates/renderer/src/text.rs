@@ -118,6 +118,14 @@ impl Font {
         (font.ascent() - top / 2.0) - font.height() / 2.0
     }
 
+    /// How far under the top of a line that [`Font::text`] sets at `size`
+    /// and `scale` its baseline is, in logical pixels: on the whole
+    /// physical pixel it is rasterised on, so that text of two sizes set
+    /// apart by the difference stands on one baseline exactly.
+    pub fn ascent(&self, size: f32, scale: f32) -> f32 {
+        sized(&self.font, size * scale).ascent().round() / scale
+    }
+
     /// `text` with its top-left corner at `at`, `size` logical pixels to the
     /// em, rasterised at `scale` and on whole physical pixels, so that it is
     /// as sharp as the font makes it.
@@ -383,6 +391,39 @@ mod tests {
                 .expect("the H is inked");
             let ascent = font.font.ascent_unscaled() * size / em(&font);
             assert_eq!(lowest + 1, ascent.round() as usize, "at {size} px");
+        }
+    }
+
+    /// As a unit is set smaller against its number: an H's lowest inked row
+    /// is the one above its line's baseline, so the two lines end on one
+    /// row once the smaller is set lower by the ascents' difference, which
+    /// is whole physical pixels at a scale that leaves no size's ascent a
+    /// whole logical one.
+    #[test]
+    fn text_of_two_sizes_set_apart_by_their_ascents_stands_on_one_baseline() {
+        let Some(mut font) = file("sans-serif").and_then(|path| open(&path, 0)) else {
+            return;
+        };
+        for scale in [1.0, 1.25, 2.0] {
+            for size in [9.0, 13.0, 17.0f32] {
+                let small = 0.8 * size;
+                let mut lowest = |size: f32| {
+                    let text = font.text("H", Point::new(0.0, 0.0), size, scale, white());
+                    let (width, height) = text.size;
+                    (0..height)
+                        .rev()
+                        .find(|y| {
+                            text.coverage[y * width..(y + 1) * width]
+                                .iter()
+                                .any(|&c| c > 0)
+                        })
+                        .expect("the H is inked") as f32
+                };
+                let (large, little) = (lowest(size), lowest(small));
+                let lower = (font.ascent(size, scale) - font.ascent(small, scale)) * scale;
+                assert!((lower - lower.round()).abs() < 1e-3, "{lower} at {size}");
+                assert_eq!(large, little + lower.round(), "{size} at {scale}");
+            }
         }
     }
 

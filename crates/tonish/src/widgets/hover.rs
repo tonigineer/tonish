@@ -22,7 +22,7 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Window};
 
 use super::clock::{WEEKDAYS, weeks_of};
 use super::sheet::draw_meter;
-use super::{Align, Pen, graph};
+use super::{Align, Pen, graph, span_width};
 use crate::config::{HoverLook, HoverStyle};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
@@ -32,6 +32,7 @@ use crate::liquid::badge::{self, Badge, into_edge, underline};
 use crate::motion::smoothstep;
 use crate::panel::Orientation;
 use crate::theme::Theme;
+use crate::units::Span;
 
 /// A hover, in the form it takes.
 #[derive(Clone, Debug)]
@@ -122,6 +123,9 @@ struct Figure {
     tone: Tone,
     label: String,
     value: String,
+    /// The value where it is a duration, which is then drawn from its
+    /// pieces, its units faint, and `value` holds as text.
+    span: Option<Span>,
 }
 
 /// A figure's readings over the last minute, oldest first and `None`
@@ -229,6 +233,19 @@ impl Line {
         self
     }
 
+    /// With a figure as [`Line::figure`] has it, whose value is a
+    /// duration.
+    pub(crate) fn lasting(
+        mut self,
+        mark: impl Into<Option<Mark>>,
+        tone: Tone,
+        label: impl Into<String>,
+        span: Span,
+    ) -> Self {
+        self.figures.push(Figure::lasting(mark, tone, label, span));
+        self
+    }
+
     /// Changed to its first figure from `value`, by its `mark`, which shows
     /// before the first figure, faint, with an arrow to it. The line then
     /// says only the change, as it has no room left for a figure after it.
@@ -284,6 +301,19 @@ impl Card {
     ) -> Self {
         self.parts
             .push(Part::Row(Figure::new(mark, tone, label, value)));
+        self
+    }
+
+    /// With a row as [`Card::row`] has it, whose value is a duration.
+    pub(crate) fn lasting(
+        mut self,
+        mark: impl Into<Option<Mark>>,
+        tone: Tone,
+        label: impl Into<String>,
+        span: Span,
+    ) -> Self {
+        self.parts
+            .push(Part::Row(Figure::lasting(mark, tone, label, span)));
         self
     }
 
@@ -441,6 +471,19 @@ impl Figure {
             tone,
             label: label.into(),
             value: value.into(),
+            span: None,
+        }
+    }
+
+    fn lasting(
+        mark: impl Into<Option<Mark>>,
+        tone: Tone,
+        label: impl Into<String>,
+        span: Span,
+    ) -> Self {
+        Self {
+            span: Some(span),
+            ..Self::new(mark, tone, label, span.to_string())
         }
     }
 }
@@ -512,6 +555,18 @@ impl Facts {
         self
     }
 
+    /// With a fact as [`Facts::fact`] has it, whose value is a duration.
+    pub(crate) fn lasting(
+        mut self,
+        mark: Mark,
+        tone: Tone,
+        label: impl Into<String>,
+        span: Span,
+    ) -> Self {
+        self.facts.push(Figure::lasting(mark, tone, label, span));
+        self
+    }
+
     /// The lead and the first fact on a line, the lead named by its label,
     /// or by the title where it has none.
     pub(crate) fn line(&self) -> Line {
@@ -520,10 +575,13 @@ impl Facts {
             (Some(title), true) => title.clone(),
             _ => lead.label.clone(),
         };
-        let line = Line::new().figure(lead.mark, lead.tone, label, &lead.value);
-        match self.facts.first() {
-            Some(f) => line.figure(f.mark, f.tone, &f.label, &f.value),
-            None => line,
+        let lead = Figure {
+            label,
+            ..lead.clone()
+        };
+        Line {
+            figures: (std::iter::once(lead).chain(self.facts.first().cloned())).collect(),
+            before: None,
         }
     }
 
@@ -531,9 +589,10 @@ impl Facts {
     /// rows.
     pub(crate) fn card(&self) -> Card {
         let lead = &self.lead;
-        let card = Card::new(self.title.as_deref().unwrap_or(&lead.label));
-        (std::iter::once(lead).chain(&self.facts))
-            .fold(card, |card, f| card.row(f.mark, f.tone, &f.label, &f.value))
+        let mut card = Card::new(self.title.as_deref().unwrap_or(&lead.label));
+        let rows = std::iter::once(lead).chain(&self.facts);
+        card.parts.extend(rows.cloned().map(Part::Row));
+        card
     }
 }
 
@@ -554,6 +613,13 @@ impl Facts {
             .map(|f| f.mark)
             .collect()
     }
+
+    /// Every figure's duration, where its value is one, the lead's first.
+    pub(crate) fn spans(&self) -> Vec<Option<Span>> {
+        (std::iter::once(&self.lead).chain(&self.facts))
+            .map(|f| f.span)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -563,6 +629,11 @@ impl Line {
         (self.figures.iter())
             .map(|f| (f.label.as_str(), f.value.as_str()))
             .collect()
+    }
+
+    /// Every figure's duration, where its value is one.
+    pub(crate) fn spans(&self) -> Vec<Option<Span>> {
+        self.figures.iter().map(|f| f.span).collect()
     }
 
     /// What its first figure was, where it changed.
@@ -589,6 +660,16 @@ impl Card {
         (self.parts.iter())
             .filter_map(|p| match p {
                 Part::Row(f) | Part::Meter(f, _) => Some((f.label.as_str(), f.value.as_str())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every row's and meter's duration, where its value is one.
+    pub(crate) fn spans(&self) -> Vec<Option<Span>> {
+        (self.parts.iter())
+            .filter_map(|p| match p {
+                Part::Row(f) | Part::Meter(f, _) => Some(f.span),
                 _ => None,
             })
             .collect()
@@ -724,12 +805,26 @@ fn line_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
     before + figures + gaps
 }
 
+/// How far a row of `l` without a mark is set in, `em` to the em: by a
+/// mark's room where another row has one, so that the labels start one
+/// under another, as a card's rows do.
+fn stack_indent(l: &Line, f: &Figure, em: f32) -> f32 {
+    if f.mark.is_none() && l.shown().iter().any(|f| f.mark.is_some()) {
+        (MARK.0 + MARK.1) * em
+    } else {
+        0.0
+    }
+}
+
 /// How large `l` is with each figure on a row of its own, `em` to the em:
 /// as wide as its widest row, the first of which says what it was before.
 fn stack_size(l: &Line, fonts: &mut Fonts, em: f32) -> (f32, f32) {
     let before = before_width(l, fonts, em);
     let width = (l.shown().iter().enumerate())
-        .map(|(k, f)| figure_width(f, fonts, em) + if k == 0 { before } else { 0.0 })
+        .map(|(k, f)| {
+            let lead = if k == 0 { before } else { 0.0 };
+            lead + stack_indent(l, f, em) + figure_width(f, fonts, em)
+        })
         .fold(before, f32::max);
     // A line without a figure is as tall as one row, as it is on one line.
     let rows = l.shown().len().max(1) as f32;
@@ -758,7 +853,16 @@ fn figure_width(f: &Figure, fonts: &mut Fonts, em: f32) -> f32 {
     } else {
         measure(" ")
     };
-    marked + measure(&f.label) + space + measure(&f.value)
+    marked + measure(&f.label) + space + value_width(f, fonts, em)
+}
+
+/// How long the value of `f` is at `size` to the em, as [`write_value`]
+/// sets it.
+fn value_width(f: &Figure, fonts: &mut Fonts, size: f32) -> f32 {
+    match &f.span {
+        Some(span) => span_width(fonts, Family::Sans, span, size),
+        None => fonts.measure(Family::Sans, &f.value, size),
+    }
 }
 
 /// How large `c` is, without the room round it, in a form with `caps`.
@@ -774,11 +878,8 @@ fn card_size(c: &Card, caps: &Caps, fonts: &mut Fonts, em: f32) -> (f32, f32) {
     for part in c.shown(caps) {
         height += LINE.1 * em;
         let (w, h) = match part {
-            Part::Row(f) => (mark + pair(fonts, &f.label, &f.value, em), LINE.0 * em),
-            Part::Meter(f, _) => (
-                mark + pair(fonts, &f.label, &f.value, em),
-                (LINE.0 + METER.1 + METER.0) * em,
-            ),
+            Part::Row(f) => (mark + pair(fonts, f, em), LINE.0 * em),
+            Part::Meter(f, _) => (mark + pair(fonts, f, em), (LINE.0 + METER.1 + METER.0) * em),
             Part::Minute(trend, _) => {
                 let spread: f32 = (trend.spread().iter())
                     .map(|t| fonts.measure(Family::Sans, t, SMALL * em))
@@ -808,15 +909,16 @@ fn card_size(c: &Card, caps: &Caps, fonts: &mut Fonts, em: f32) -> (f32, f32) {
     (width, height)
 }
 
-/// How long `label` and `value` are at `size` to the em, on a line that
-/// sets the value to the right, with room between the two where both are.
-fn pair(fonts: &mut Fonts, label: &str, value: &str, size: f32) -> f32 {
-    let apart = if label.is_empty() || value.is_empty() {
+/// How long the label and the value of `f` are at `size` to the em, on a
+/// line that sets the value to the right, with room between the two where
+/// both are.
+fn pair(fonts: &mut Fonts, f: &Figure, size: f32) -> f32 {
+    let apart = if f.label.is_empty() || f.value.is_empty() {
         0.0
     } else {
         APART * size
     };
-    fonts.measure(Family::Sans, label, size) + apart + fonts.measure(Family::Sans, value, size)
+    fonts.measure(Family::Sans, &f.label, size) + apart + value_width(f, fonts, size)
 }
 
 /// The badge's corners and line, as `look` has them, before they are cut
@@ -1083,7 +1185,8 @@ fn draw_stack(l: &Line, scene: &mut Scene, pen: &mut Pen, x: f32, top: f32, em: 
     let mut y = top + LINE.0 * em / 2.0;
     let first = draw_before(l, scene, pen, x, y, em, inks);
     for (k, f) in l.shown().iter().enumerate() {
-        draw_figure(f, scene, pen, if k == 0 { first } else { x }, y, em, inks);
+        let from = if k == 0 { first } else { x } + stack_indent(l, f, em);
+        draw_figure(f, scene, pen, from, y, em, inks);
         y += (LINE.0 + LINE.1) * em;
     }
 }
@@ -1140,8 +1243,25 @@ fn draw_figure(
         }
     }
     let value = inks.text(0.92);
-    pen.write(scene, &f.value, Point::new(x, y), Align::Start, em, value);
-    x + pen.width(&f.value, em)
+    write_value(f, scene, pen, Point::new(x, y), Align::Start, em, value);
+    x + value_width(f, pen.fonts, em)
+}
+
+/// The value of `f` in `ink`, set from `at` as [`Pen::write`] sets text: a
+/// duration from its pieces, its units faint.
+fn write_value(
+    f: &Figure,
+    scene: &mut Scene,
+    pen: &mut Pen,
+    at: Point,
+    align: Align,
+    size: f32,
+    ink: Rgba,
+) {
+    match &f.span {
+        Some(span) => pen.write_span(Family::Sans, scene, span, at, align, size, ink),
+        None => pen.write(scene, &f.value, at, align, size, ink),
+    }
 }
 
 /// `c` across `[x0, x1]` from `top` down, in a form with `caps`.
@@ -1214,11 +1334,8 @@ fn draw_row(
         draw_mark(scene, pen, mark, Point::new(x0, y), em, inks.paint(f.tone));
     }
     let after = x0 + (MARK.0 + MARK.1) * em;
-    let (label, value) = (
-        (f.label.as_str(), inks.text(FAINT)),
-        (f.value.as_str(), inks.text(0.92)),
-    );
-    write_pair(scene, pen, [after, x1], y, label, value, em);
+    let inks = (inks.text(FAINT), inks.text(0.92));
+    write_pair(scene, pen, [after, x1], y, f, inks, em);
     top + LINE.0 * em
 }
 
@@ -1379,38 +1496,33 @@ fn draw_strip(
     bottom
 }
 
-/// `label` from the start of `[x0, x1]` and `value` set to its end, each
-/// in its colour, `size` to the em, their middles at `y`; a value without
-/// a label from the start.
+/// The label of `f` from the start of `[x0, x1]` and its value set to its
+/// end, each in its colour, `size` to the em, their middles at `y`; a
+/// value without a label from the start.
 fn write_pair(
     scene: &mut Scene,
     pen: &mut Pen,
     [x0, x1]: [f32; 2],
     y: f32,
-    (label, label_ink): (&str, Rgba),
-    (value, value_ink): (&str, Rgba),
+    f: &Figure,
+    (label_ink, value_ink): (Rgba, Rgba),
     size: f32,
 ) {
-    if label.is_empty() {
-        pen.write(
-            scene,
-            value,
-            Point::new(x0, y),
-            Align::Start,
-            size,
-            value_ink,
-        );
+    if f.label.is_empty() {
+        let at = Point::new(x0, y);
+        write_value(f, scene, pen, at, Align::Start, size, value_ink);
         return;
     }
     pen.write(
         scene,
-        label,
+        &f.label,
         Point::new(x0, y),
         Align::Start,
         size,
         label_ink,
     );
-    pen.write(scene, value, Point::new(x1, y), Align::End, size, value_ink);
+    let at = Point::new(x1, y);
+    write_value(f, scene, pen, at, Align::End, size, value_ink);
 }
 
 /// `mark` at the start of a line, from `at.x` along it, its middle at
@@ -1698,7 +1810,8 @@ mod tests {
     }
 
     /// The marks one under another, the labels after them too, and a row
-    /// without a mark from where the marks start.
+    /// without a mark set in by a mark's room, its label under theirs. With
+    /// no mark on any row, the rows start at the card's padding.
     #[test]
     fn beside_a_side_bar_every_row_starts_at_the_same_place() {
         let h = Hover::Line(system_line());
@@ -1707,8 +1820,18 @@ mod tests {
         let boxes = text_boxes(&scene);
         let (cpu, memory, load) = (boxes[0][0].x, boxes[2][0].x, boxes[4][0].x);
         assert!((cpu - memory).abs() < 2.0, "{cpu} {memory}");
-        assert!((load - PAD.0 * EM).abs() < 2.0, "{load}");
-        assert!(load < icons[0].center.x && icons[0].center.x < cpu);
+        assert!((load - cpu).abs() < 2.0, "{load} {cpu}");
+        assert!(icons[0].center.x < cpu);
+        let plain = Line::new().figure(None, Tone::Second, "Week", "52").figure(
+            None,
+            Tone::Second,
+            "Load",
+            "0.4",
+        );
+        let scene = drawn_beside(&Hover::Line(plain), &look(true));
+        for b in [0, 2].map(|k| text_boxes(&scene)[k]) {
+            assert!((b[0].x - PAD.0 * EM).abs() < 2.0, "{b:?}");
+        }
     }
 
     /// As on one line: each mark in its figure's tone, each label faint and
@@ -1970,8 +2093,72 @@ mod tests {
         let titled = Facts::lead(Mark::Dot, Tone::Accent, "", "Arch Linux").titled("OS");
         assert_eq!(titled.line().figures(), [("OS", "Arch Linux")]);
         assert_eq!(titled.card().heading(), ("OS", ""));
-        let named = Facts::lead(Mark::Dot, Tone::Accent, "Uptime", "4 h").titled("OS");
-        assert_eq!(named.line().figures(), [("Uptime", "4 h")]);
+        let named = Facts::lead(Mark::Dot, Tone::Accent, "Uptime", "4h").titled("OS");
+        assert_eq!(named.line().figures(), [("Uptime", "4h")]);
+    }
+
+    /// The label faint, then each number in the values' colour and its
+    /// unit after it, fainter: beside a side bar on the row of its figure,
+    /// set to the card's end as any value, along the top in the line, and
+    /// on a card's row. The card is as wide as the duration is drawn, not
+    /// as its text would be.
+    #[test]
+    fn a_hover_s_duration_keeps_its_units_faint_on_a_row_of_its_own() {
+        let (faint, value) = inks();
+        let unit = value.faded(super::super::UNIT_INK);
+        assert_ne!(unit, faint);
+        let up = Span::of(4 * 3600 + 58 * 60);
+        let line = Line::new()
+            .figure(Mark::Dot, Tone::Accent, "", "Arch Linux")
+            .lasting(None, Tone::Second, "Up", up);
+        assert_eq!(line.figures()[1], ("Up", "4h 58min"));
+        let h = Hover::Line(line);
+
+        let scene = drawn_beside(&h, &look(true));
+        assert_eq!(texts(&scene), [value, faint, value, unit, value, unit]);
+        assert_eq!(text_rows(&scene), [0, 1, 1, 1, 1, 1]);
+        let boxes = text_boxes(&scene);
+        for pair in boxes[2..].windows(2) {
+            assert!(pair[0][1].x <= pair[1][0].x + 1.0, "{pair:?}");
+        }
+        let [number, letter] = [boxes[2], boxes[3]];
+        assert!(letter[1].y - letter[0].y < number[1].y - number[0].y);
+        let end = sized_beside(&h).0 - PAD.0 * EM;
+        let last = boxes.last().unwrap();
+        assert!(ends_at(last[1].x, end), "{last:?} to {end}");
+
+        let scene = drawn_on(&h, &look(true));
+        let want = [value, faint, faint, value, unit, value, unit];
+        assert_eq!(texts(&scene), want);
+        let end = sized(&h).0 - PAD.0 * EM;
+        let last = *text_boxes(&scene).last().unwrap();
+        assert!(ends_at(last[1].x, end), "{last:?} to {end}");
+
+        let card = Card::new("Arch Linux").lasting(Mark::Dot, Tone::Accent, "Up", up);
+        let h = Hover::Card(card);
+        let scene = drawn_on(&h, &look(true));
+        // After the heading and its aside.
+        assert_eq!(texts(&scene)[2..], [faint, value, unit, value, unit]);
+        let (_, end) = ends(sized(&h).0);
+        let last = *text_boxes(&scene).last().unwrap();
+        assert!(ends_at(last[1].x, end), "{last:?} to {end}");
+    }
+
+    /// As the battery's time left, which is a fact after its level.
+    #[test]
+    fn the_facts_duration_stays_one_on_the_line_and_the_card() {
+        let left = Span::minutes(3 * 3600 + 42 * 60);
+        let facts = Facts::lead(Mark::Dot, Tone::Accent, "Battery", "79%").lasting(
+            Mark::Dot,
+            Tone::Second,
+            "Left",
+            left,
+        );
+        assert_eq!(facts.figures()[1], ("Left", "3h 42min"));
+        assert_eq!(facts.spans(), [None, Some(left)]);
+        assert_eq!(facts.line().spans(), [None, Some(left)]);
+        assert_eq!(facts.card().spans(), [None, Some(left)]);
+        assert_eq!(facts.card().rows()[1], ("Left", "3h 42min"));
     }
 
     /// Of the readings there are, whatever the places before the first.

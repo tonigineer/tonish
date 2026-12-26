@@ -303,7 +303,7 @@ fn the_display_device_s_properties_make_the_battery() {
     assert_eq!(b.limit, Some(limit));
     assert_eq!(b.history.as_deref(), Some(own().0.as_str()));
     assert_eq!(bar_text(&b, false, true).as_deref(), Some("3:42"));
-    assert_eq!(words(&b), "79% · 3 h 42 min left");
+    assert_eq!(words(&b), "79% · 3h 42min left");
 }
 
 #[test]
@@ -568,6 +568,17 @@ fn held_at_the_limit_the_hover_says_so_after_a_shield() {
     assert_eq!(facts.figures()[1], ("Held", "at 80% to save the battery"));
     let shield = crate::widgets::hover::Mark::Symbol(Symbol::Shield);
     assert_eq!(facts.marks()[1], Some(shield));
+}
+
+/// On its battery the hover's second figure is the time left, rounded up
+/// to the minute, as a duration, which a hover draws with its units faint.
+#[test]
+fn on_its_battery_the_hover_says_the_time_left_as_a_duration() {
+    let w = widget(Some(Ok(sample())));
+    let facts = w.facts(&Zoned::now()).unwrap();
+    assert_eq!(facts.figures()[1], ("Left", "3h 42min"));
+    let left = Span::minutes(3 * 3600 + 42 * 60);
+    assert_eq!(facts.spans()[1], Some(left));
 }
 
 /// One badge's room on the badges' side along the bar, whatever the state

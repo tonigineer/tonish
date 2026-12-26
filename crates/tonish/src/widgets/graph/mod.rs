@@ -69,7 +69,7 @@ const APART: f32 = 26.0;
 /// At the shipped size: the scale's and the times' text, and the line
 /// under's.
 const TINY: f32 = 7.5;
-const SMALL: f32 = 9.5;
+pub(crate) const SMALL: f32 = 9.5;
 /// The share of its colour a column keeps while another is lit.
 const DIM: f32 = 0.4;
 /// At the shipped size, the strip that shows a zoomed graph's window in
@@ -522,7 +522,7 @@ pub(crate) fn readout(
     peak: bool,
 ) {
     let (small, faint) = (s.g(SMALL), s.ink(0.4));
-    let y = f1.y + s.g(UNDER);
+    let y = readout_end(s, [f0, f1]).y;
     s.pen.write(
         s.scene,
         said,
@@ -568,6 +568,12 @@ pub(crate) fn readout(
         s.pen
             .write(s.scene, "peak", Point::new(x, y), Align::End, small, faint);
     }
+}
+
+/// Where [`readout`] sets the end of its values, for a value drawn
+/// another way than as text, at [`SMALL`].
+pub(crate) fn readout_end(s: &Sheet, [_, f1]: [Point; 2]) -> Point {
+    Point::new(f1.x, f1.y + s.g(UNDER))
 }
 
 /// The `places` readings that end at the `end`th counted, oldest first, of

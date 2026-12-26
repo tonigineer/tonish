@@ -1313,15 +1313,15 @@ mod tests {
         };
         assert_eq!(
             says(Quiet::Hour, &start, 0),
-            figure("until 15:30", "1 h left · nothing held back")
+            figure("until 15:30", "1h left · nothing held back")
         );
         assert_eq!(
             says(Quiet::Hour, &at(14, 43), 3),
-            figure("until 15:30", "47 min left · 3 held back")
+            figure("until 15:30", "47min left · 3 held back")
         );
         assert_eq!(
             says(offered()[1], &start, 1),
-            figure("until 08:00 tomorrow", "17 h 30 min left · 1 held back")
+            figure("until 08:00 tomorrow", "17h 30min left · 1 held back")
         );
         assert_eq!(
             says(Quiet::Stopped, &start, 2),

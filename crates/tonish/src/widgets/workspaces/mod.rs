@@ -22,7 +22,7 @@ use crate::fonts::{Face, Family};
 use crate::hyprland::{self, Desktop, short};
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
-use crate::motion::ease;
+use crate::motion::{Spring, ease};
 use crate::panel::Orientation;
 use crate::sync::lock;
 
@@ -37,6 +37,18 @@ const ROOM: f32 = 4.0;
 const ORANGE: u32 = 0xe8894f;
 const GLIDE: Duration = Duration::from_millis(320);
 const STRETCH: Duration = Duration::from_millis(440);
+/// How stiff the springs of the mark's edges are, each at a damping ratio
+/// of 1, which never passes its target: the glide's two, the stretch's
+/// leading one, and its trailing one with what it follows. Set by eye, so
+/// that from rest the mark moves as one eased over [`GLIDE`] or
+/// [`STRETCH`] would, the times the slots' lengths ease over.
+const GLIDING: f32 = 576.0;
+const LEADING: f32 = 900.0;
+const TRAILING: f32 = 529.0;
+/// The longest step of the mark's springs, in seconds. The trailing edge
+/// follows another spring, and a step as long as a frame would have it
+/// move differently at every frame rate.
+const STEP: f32 = 0.004;
 const FRAME: Duration = Duration::from_millis(16);
 /// How long a special workspace takes to open on the bar, or to close.
 const OPENING: Duration = Duration::from_millis(340);
@@ -112,6 +124,10 @@ pub struct Workspaces {
     /// shell gives it once the bar is laid out.
     monitor: String,
     glide: RefCell<Glide>,
+    lengths: RefCell<Lengths>,
+    /// The workspaces last shown, by which one that Hyprland no longer
+    /// lists is still known while its slot shrinks away.
+    kept: RefCell<Vec<Ws>>,
     /// The desktop's generation last drawn.
     seen: Cell<u64>,
     /// What a touchpad scrolled short of a whole step.
@@ -209,17 +225,105 @@ enum Shade {
     Ringed,
 }
 
-/// The mark of the workspace in use on its way from one to the next: where
-/// it set out from and where it goes, along the bar, and since when.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The mark of the workspace in use: its two edges along the bar, each a
+/// spring, so that a switch before the last one has settled carries the
+/// mark on at the speed it has rather than have it set out anew.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Glide {
-    from: (f32, f32),
-    to: Option<(f32, f32)>,
+    /// The workspace it marks, by its id.
+    key: Option<i64>,
+    edges: [Spring; 2],
+    /// What the stretch's trailing edge follows in place of its own end of
+    /// the slot: a spring toward that end, which has the edge set out after
+    /// the leading one, as a drop of liquid moves.
+    behind: Spring,
+    /// Which edge trails in the stretch.
+    trails: usize,
+    /// When it last set out, and when its springs were last stepped.
+    at: Option<Instant>,
+    stepped: Option<Instant>,
+    /// Whether it has come to rest on its workspace's slot, which it then
+    /// keeps to while that slot moves or changes its length.
+    arrived: bool,
+}
+
+impl Default for Glide {
+    fn default() -> Self {
+        Self::on(None, (0.0, 0.0))
+    }
+}
+
+impl Glide {
+    /// At rest on `slot`.
+    fn on(key: Option<i64>, slot: (f32, f32)) -> Self {
+        Self {
+            key,
+            edges: [Spring::new(slot.0), Spring::new(slot.1)],
+            behind: Spring::new(slot.0),
+            trails: 0,
+            at: None,
+            stepped: None,
+            arrived: true,
+        }
+    }
+
+    fn place(&self) -> (f32, f32) {
+        (self.edges[0].value, self.edges[1].value)
+    }
+
+    /// Sets its edges on their way to `rest`, at the speeds they have.
+    fn aim(&mut self, rest: (f32, f32), stretch: bool) {
+        let rest = [rest.0, rest.1];
+        if stretch {
+            let lead = 1 - self.trails;
+            self.edges[lead].aim(rest[lead], LEADING, 1.0);
+            self.behind.aim(rest[self.trails], TRAILING, 1.0);
+        } else {
+            for (edge, to) in self.edges.iter_mut().zip(rest) {
+                edge.aim(to, GLIDING, 1.0);
+            }
+        }
+    }
+
+    /// Steps its springs to where they are at `until`. However long ago
+    /// they were last stepped, as on a bar that was hidden meanwhile, they
+    /// are stepped no further than to their rest.
+    fn step_to(&mut self, until: Instant, stretch: bool) {
+        let since = self.stepped.unwrap_or(until);
+        let mut left = until.saturating_duration_since(since).as_secs_f32();
+        self.stepped = Some(until.max(since));
+        while left > 0.0 && !self.settled(stretch) {
+            let step = left.min(STEP);
+            if stretch {
+                self.behind.step(step);
+                self.edges[self.trails].aim(self.behind.value, TRAILING, 1.0);
+            }
+            for edge in &mut self.edges {
+                edge.step(step);
+            }
+            left -= step;
+        }
+    }
+
+    fn settled(&self, stretch: bool) -> bool {
+        self.edges.iter().all(Spring::settled) && (!stretch || self.behind.settled())
+    }
+}
+
+/// The workspaces' slots on their way from the lengths they had to the
+/// lengths the desktop gives them, by the workspaces' ids, and since when.
+/// The slot of the workspace in use is longer than the others' in some
+/// looks, and all of them would jump at a switch were they laid out at
+/// their new lengths at once, under a mark that only sets out.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Lengths {
+    from: Vec<(i64, f32)>,
+    to: Vec<(i64, f32)>,
     at: Option<Instant>,
 }
 
 /// A workspace as this bar shows it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Ws {
     id: i64,
     name: String,
@@ -235,6 +339,13 @@ struct Ws {
     own: bool,
     classes: Vec<String>,
     monitor: String,
+    /// No longer among Hyprland's, and shown only until its slot has shrunk
+    /// to nothing, so that the others close up over the motion.
+    gone: bool,
+    /// How far its slot has grown from its length at rest to its length in
+    /// use, from 0 to 1, in the looks where the two differ: what it shows
+    /// only in use shows that strongly.
+    grown: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -266,6 +377,10 @@ struct Slot {
     len: f32,
 }
 
+/// A monitor's workspaces on the bar: its name, whether it is this bar's,
+/// and from where to where they run along the bar.
+type Group = (String, bool, f32, f32);
+
 /// What the bar shows, laid out.
 struct View {
     ws: Vec<Ws>,
@@ -273,8 +388,11 @@ struct View {
     slots: Vec<Slot>,
     /// Each monitor's group: its name, whether it is this bar's, and where
     /// it runs along the bar.
-    groups: Vec<(String, bool, f32, f32)>,
+    groups: Vec<Group>,
     total: f32,
+    /// Where the slot of the workspace in use lies once the slots have
+    /// their lengths, which the mark heads for; none while it lies there.
+    heading: Option<(f32, f32)>,
     /// The special workspace that shows over this bar's monitor, or over
     /// any where the bar shows every monitor's workspaces.
     here: Option<usize>,
@@ -295,6 +413,17 @@ fn text_w(text: &str, size: f32) -> f32 {
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
+}
+
+/// When a motion that the desktop's change at `now` sets off set out: when
+/// the desktop changed, where it changed since the motion last set out at
+/// `last`, rather than at `now`. A bar hidden while Hyprland slides to the
+/// workspace draws its widgets only once it comes out, and they are there
+/// by then.
+fn set_out(last: Option<Instant>, now: Instant) -> Instant {
+    (hyprland::changed_at())
+        .filter(|&c| c <= now && last.is_none_or(|at| c > at))
+        .unwrap_or(now)
 }
 
 /// The picture of a special workspace, by what its name says it holds.
@@ -562,6 +691,8 @@ impl Workspaces {
             },
             monitor: String::new(),
             glide: RefCell::new(Glide::default()),
+            lengths: RefCell::new(Lengths::default()),
+            kept: RefCell::new(Vec::new()),
             seen: Cell::new(0),
             wheel: Cell::new(0.0),
             opening: RefCell::new(Opening::default()),
@@ -590,6 +721,10 @@ impl Workspaces {
     // ── What shows ───────────────────────────────────────────────────────────
 
     fn view(&self, d: &Desktop) -> View {
+        self.view_at(d, Instant::now())
+    }
+
+    fn view_at(&self, d: &Desktop, now: Instant) -> View {
         let mine = (d.monitors.iter())
             .find(|m| m.name == self.monitor)
             .or_else(|| d.focused())
@@ -607,7 +742,7 @@ impl Workspaces {
             .filter(|w| self.monitors != Monitors::Own || w.monitor == mine)
             .collect();
         normal.sort_by_key(|w| (order(&w.monitor), w.id));
-        let ws: Vec<Ws> = (normal.iter())
+        let listed: Vec<Ws> = (normal.iter())
             .map(|w| Ws {
                 id: w.id,
                 name: w.name.clone(),
@@ -621,8 +756,11 @@ impl Workspaces {
                 own: w.monitor == mine,
                 classes: classes(w.id),
                 monitor: w.monitor.clone(),
+                gone: false,
+                grown: 1.0,
             })
             .collect();
+        let ws = self.with_the_gone(listed, now, |w| (order(&w.monitor), w.id));
 
         let showing: Vec<(&str, &str)> = (d.monitors.iter())
             .filter_map(|m| Some((m.special.as_deref()?, m.name.as_str())))
@@ -631,7 +769,6 @@ impl Workspaces {
             .find(|(_, m)| *m == mine || self.monitors != Monitors::Own)
             .map(|(s, _)| *s);
         let mut opening = self.opening.borrow_mut();
-        let now = Instant::now();
         let animated = matches!(self.special, Special::One | Special::Stage);
         opening.toward(target, now, self.motion == Motion::Still || !animated);
         let amount = opening.amount(now);
@@ -675,14 +812,88 @@ impl Workspaces {
             slots: Vec::new(),
             groups: Vec::new(),
             total: 0.0,
+            heading: None,
             here,
             front,
         };
-        self.lay_out(&mut v);
+        self.lay_out(&mut v, now);
         v
     }
 
-    fn lay_out(&self, v: &mut View) {
+    /// `listed`, Hyprland's workspaces, with those it no longer lists that
+    /// were shown before, in their places by `rank`, each until its slot
+    /// has shrunk to nothing. Hyprland drops a workspace left empty as soon
+    /// as another is in use, and the marks after it would jump into its
+    /// place were it gone from the bar at once.
+    fn with_the_gone<K: Ord>(
+        &self,
+        mut listed: Vec<Ws>,
+        now: Instant,
+        rank: impl Fn(&Ws) -> K,
+    ) -> Vec<Ws> {
+        let mut kept = self.kept.borrow_mut();
+        if self.motion != Motion::Still {
+            let lengths = self.lengths.borrow();
+            let shrunk = |w: &Ws| {
+                w.gone && (self.length_at(&lengths, w.id, now)).is_none_or(|(len, _)| len <= 0.0)
+            };
+            let gone: Vec<Ws> = (kept.drain(..))
+                .filter(|k| !listed.iter().any(|w| w.id == k.id) && !shrunk(k))
+                .map(|k| Ws {
+                    focused: false,
+                    shown: false,
+                    cover: None,
+                    urgent: false,
+                    gone: true,
+                    ..k
+                })
+                .collect();
+            if !gone.is_empty() {
+                listed.extend(gone);
+                listed.sort_by_key(rank);
+            }
+        }
+        kept.clone_from(&listed);
+        listed
+    }
+
+    fn lay_out(&self, v: &mut View, now: Instant) {
+        let to: Vec<(i64, f32)> = (v.ws.iter())
+            .map(|w| (w.id, if w.gone { 0.0 } else { self.ws_len(w) }))
+            .collect();
+        let mut lens = self.lengths_toward(to.clone(), now);
+        for (w, (len, gap)) in v.ws.iter_mut().zip(&mut lens) {
+            let (rest, used) = (self.ws_len_as(w, false), self.ws_len_as(w, true));
+            w.grown = if used > rest {
+                ((*len - rest) / (used - rest)).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            if w.gone {
+                *gap = (*len / rest).min(1.0);
+            }
+        }
+        let rest: Vec<(f32, f32)> = (to.iter())
+            .map(|&(_, len)| (len, if len > 0.0 { 1.0 } else { 0.0 }))
+            .collect();
+        v.heading = (rest != lens)
+            .then(|| self.slots_at(v, &rest).0)
+            .and_then(|slots| self.slot_in_use(v, &slots));
+        (v.slots, v.groups, v.total) = self.slots_at(v, &lens);
+    }
+
+    /// From where to where the slot of the workspace in use runs in `slots`.
+    fn slot_in_use(&self, v: &View, slots: &[Slot]) -> Option<(f32, f32)> {
+        slots.iter().find_map(|s| match s.what {
+            What::Ws(i) if v.ws[i].focused => Some((s.at, s.at + s.len)),
+            _ => None,
+        })
+    }
+
+    /// The slots, the monitors' groups and the marks' whole length with
+    /// each workspace's slot as long as `lens` has it, and that much of the
+    /// gap before it, from 0 to 1.
+    fn slots_at(&self, v: &View, lens: &[(f32, f32)]) -> (Vec<Slot>, Vec<Group>, f32) {
         let mut x = 0.0;
         let mut slots: Vec<Slot> = Vec::new();
         let mut place = |slots: &mut Vec<Slot>, what: What, len: f32, gap: f32| {
@@ -694,12 +905,23 @@ impl Workspaces {
         };
         let gap = self.gap();
         let mut last: Option<&str> = None;
-        let mut groups: Vec<(String, bool, f32, f32)> = Vec::new();
+        let mut groups: Vec<Group> = Vec::new();
+        // How much of what lies before the next mark is another mark, and
+        // how much a line or a monitor's name, each from 0 to 1; the rest is
+        // the widget's start. A mark that is only coming or already going
+        // counts as that much of a mark to the one after it. Counted as a
+        // whole one, it would keep the gap after it whole while it shrinks
+        // to nothing, and that gap would close at once as it leaves the bar.
+        let (mut after_mark, mut after_other) = (0.0, 0.0);
         for (i, w) in v.ws.iter().enumerate() {
             let new_monitor = last.is_some_and(|l| l != w.monitor);
             match self.monitors {
-                Monitors::All if new_monitor => place(&mut slots, What::Sep, 1.0, 8.0),
+                Monitors::All if new_monitor => {
+                    place(&mut slots, What::Sep, 1.0, 8.0);
+                    (after_mark, after_other) = (0.0, 1.0);
+                }
                 Monitors::Grouped if last != Some(w.monitor.as_str()) => {
+                    (after_mark, after_other) = (0.0, 1.0);
                     if let Some(g) = groups.last_mut() {
                         g.3 = slots.last().map_or(0.0, |s| s.at + s.len);
                     }
@@ -710,13 +932,11 @@ impl Workspaces {
                 }
                 _ => {}
             }
-            let after_mark = matches!(slots.last(), Some(s) if matches!(s.what, What::Ws(_)));
-            place(
-                &mut slots,
-                What::Ws(i),
-                self.ws_len(w),
-                if after_mark { gap } else { 6.0 },
-            );
+            let (len, shown) = lens[i];
+            let before = after_mark * gap + after_other * 6.0;
+            place(&mut slots, What::Ws(i), len, before * shown);
+            after_mark += (1.0 - after_mark) * shown;
+            after_other *= 1.0 - shown;
             last = Some(w.monitor.as_str());
         }
         if let Some(g) = groups.last_mut() {
@@ -766,9 +986,8 @@ impl Workspaces {
             }
             _ => {}
         }
-        v.total = slots.last().map_or(0.0, |s| s.at + s.len);
-        v.slots = slots;
-        v.groups = groups;
+        let total = slots.last().map_or(0.0, |s| s.at + s.len);
+        (slots, groups, total)
     }
 
     /// The special workspaces with windows, which the one chip counts.
@@ -792,14 +1011,19 @@ impl Workspaces {
     }
 
     fn ws_len(&self, w: &Ws) -> f32 {
+        self.ws_len_as(w, w.focused)
+    }
+
+    /// How long workspace `w`'s slot is in use, where `focused`, or at rest.
+    fn ws_len_as(&self, w: &Ws, focused: bool) -> f32 {
         let v = self.vertical();
         let faces = w.classes.len().min(4) as f32;
         match self.mark {
             Mark::Dots => 8.0,
-            Mark::Pill if w.focused => 24.0,
+            Mark::Pill if focused => 24.0,
             Mark::Pill => 7.0,
             Mark::Named => 22.0,
-            Mark::Dashes if w.focused => 26.0,
+            Mark::Dashes if focused => 26.0,
             Mark::Dashes => 12.0,
             Mark::Plain if v => 18.0,
             Mark::Plain => text_w(&w.name, 13.5).max(8.0),
@@ -811,7 +1035,7 @@ impl Workspaces {
                 } else {
                     (text_w(&w.name, 12.0) + 14.0).max(26.0)
                 };
-                base + if w.focused { 4.0 } else { 0.0 }
+                base + if focused { 4.0 } else { 0.0 }
             }
             Mark::Pips if v => 24.0,
             Mark::Pips => text_w(&w.name, 13.0).max(w.windows.min(5) as f32 * 5.0),
@@ -827,7 +1051,7 @@ impl Workspaces {
             Mark::Faces => 26.0,
             Mark::Map if v => 18.0,
             Mark::Map => 30.0,
-            Mark::Active if w.focused => {
+            Mark::Active if focused => {
                 let faces = w.classes.len().min(3) as f32;
                 if v {
                     24.0 + faces * 16.0 + 6.0
@@ -853,66 +1077,105 @@ impl Workspaces {
         }
     }
 
-    /// Where the mark of the workspace in use is now, set on its way to
-    /// `target` where that moved: from when the desktop changed, where it
-    /// changed since the mark last set out, rather than from `now`. A bar
-    /// hidden while Hyprland slides to the workspace draws its widgets
-    /// only once it comes out, and its mark is there by then.
-    fn glide_to(&self, target: Option<(f32, f32)>, now: Instant) -> Option<(f32, f32)> {
+    /// Where the mark of the workspace in use is at `now`: on `target`, that
+    /// workspace and its slot as it is laid out, or on its way to
+    /// `heading`, where that slot comes to lie, set out when the workspace
+    /// in use changed. On its way it heads for where the slot comes to lie
+    /// rather than follow the slot there: a spring after a slot that moves
+    /// passes it and turns back.
+    fn glide_to(
+        &self,
+        target: Option<(i64, (f32, f32))>,
+        heading: Option<(f32, f32)>,
+        now: Instant,
+    ) -> Option<(f32, f32)> {
         let mut g = self.glide.borrow_mut();
-        let Some(t) = target else {
+        let Some((key, slot)) = target else {
             *g = Glide::default();
             return None;
         };
-        match g.to {
-            None => {
-                *g = Glide {
-                    from: t,
-                    to: Some(t),
-                    at: None,
-                }
-            }
-            Some(to) if to != t => {
-                let start = (hyprland::changed_at())
-                    .filter(|&c| c <= now && g.at.is_none_or(|at| c > at))
-                    .unwrap_or(now);
-                let from = self.glide_at(&g, start);
-                *g = Glide {
-                    from,
-                    to: Some(t),
-                    at: Some(start),
-                };
-            }
-            _ => {}
+        let stretch = self.motion == Motion::Stretch;
+        if g.key.is_none() || self.motion == Motion::Still {
+            *g = Glide::on(Some(key), slot);
+        } else if g.key != Some(key) {
+            let start = set_out(g.at, now);
+            g.step_to(start, stretch);
+            let rest = heading.unwrap_or(slot);
+            g.trails = usize::from(rest.0 < g.edges[0].value);
+            g.behind = g.edges[g.trails];
+            (g.key, g.at, g.arrived) = (Some(key), Some(start), false);
         }
-        Some(self.glide_at(&g, now))
+        if g.arrived {
+            *g = Glide {
+                at: g.at,
+                ..Glide::on(Some(key), slot)
+            };
+        } else {
+            g.aim(heading.unwrap_or(slot), stretch);
+            g.step_to(now, stretch);
+            // Only once the slot lies where it comes to lie: a workspace
+            // that moves into the place of the one left, as that one
+            // vanishes, has the mark at rest there from the first, while
+            // its slot is yet to come under it.
+            g.arrived = g.settled(stretch) && heading.is_none();
+        }
+        Some(g.place())
     }
 
-    fn glide_at(&self, g: &Glide, now: Instant) -> (f32, f32) {
-        let Some(to) = g.to else {
-            return (0.0, 0.0);
-        };
-        let Some(at) = g.at else {
-            return to;
+    /// How long each workspace's slot is now, on its way to `to`, the
+    /// lengths the desktop gives them, and how much of the gap before it
+    /// shows, from 0 to 1, which a workspace that has only appeared grows
+    /// into with its slot. Set on their way where `to` changed, from when
+    /// the desktop changed, as the mark is.
+    fn lengths_toward(&self, to: Vec<(i64, f32)>, now: Instant) -> Vec<(f32, f32)> {
+        let mut l = self.lengths.borrow_mut();
+        if l.to.is_empty() || self.motion == Motion::Still {
+            *l = Lengths {
+                from: to.clone(),
+                to,
+                at: None,
+            };
+        } else if l.to != to && to.iter().all(|e| l.to.contains(e)) {
+            // Only workspaces that have shrunk away have left, which sets
+            // none of the others on its way.
+            l.to = to;
+        } else if l.to != to {
+            let start = set_out(l.at, now);
+            let from = (to.iter())
+                .filter_map(|&(id, _)| Some((id, self.length_at(&l, id, start)?.0)))
+                .collect();
+            *l = Lengths {
+                from,
+                to,
+                at: Some(start),
+            };
+        }
+        (l.to.iter())
+            .map(|&(id, len)| self.length_at(&l, id, now).unwrap_or((len, 1.0)))
+            .collect()
+    }
+
+    /// Workspace `id`'s length and how much of its gap shows at `now`; none
+    /// for one that isn't on its way anywhere.
+    fn length_at(&self, l: &Lengths, id: i64, now: Instant) -> Option<(f32, f32)> {
+        let to = l.to.iter().find(|(i, _)| *i == id)?.1;
+        let Some(at) = l.at else {
+            return Some((to, 1.0));
         };
         let t = now.duration_since(at).as_secs_f32() / self.span().as_secs_f32();
         if t >= 1.0 || self.motion == Motion::Still {
-            return to;
+            return Some((to, 1.0));
         }
-        let from = g.from;
-        match self.motion {
-            Motion::Stretch => {
-                // The edge ahead reaches over first, and the one behind
-                // follows, as a drop of liquid moves.
-                let (lead, trail) = (ease(t * 1.7), ease((t - 0.35) / 0.65));
-                if to.0 >= from.0 {
-                    (lerp(from.0, to.0, trail), lerp(from.1, to.1, lead))
-                } else {
-                    (lerp(from.0, to.0, lead), lerp(from.1, to.1, trail))
-                }
-            }
-            _ => (lerp(from.0, to.0, ease(t)), lerp(from.1, to.1, ease(t))),
-        }
+        Some(match l.from.iter().find(|(i, _)| *i == id) {
+            Some(&(_, from)) => (lerp(from, to, ease(t)), 1.0),
+            None => (to * ease(t), ease(t)),
+        })
+    }
+
+    /// Whether the slots are still on their way to their lengths.
+    fn resizing(&self) -> bool {
+        let l = self.lengths.borrow();
+        l.at.is_some_and(|at| at.elapsed() < self.span())
     }
 
     // ── Drawing ──────────────────────────────────────────────────────────────
@@ -1000,11 +1263,9 @@ impl Workspaces {
         }
 
         // The mark of the workspace in use, on its way where it moves.
-        let target = v.slots.iter().find_map(|s| match s.what {
-            What::Ws(i) if v.ws[i].focused => Some((s.at, s.at + s.len)),
-            _ => None,
-        });
-        let lit_at = self.glide_to(target, now).map(|(a0, a1)| {
+        let target =
+            (v.ws.iter().find(|w| w.focused).map(|w| w.id)).zip(self.slot_in_use(v, &v.slots));
+        let lit_at = self.glide_to(target, v.heading, now).map(|(a0, a1)| {
             if self.mark == Mark::Plain {
                 (a0 - 2.0, a1 + 2.0)
             } else {
@@ -1045,12 +1306,29 @@ impl Workspaces {
             match s.what {
                 What::Ws(i) => {
                     let w = &v.ws[i];
-                    let dim = dim_all * if w.own { 1.0 } else { 0.4 };
+                    let mut dim = dim_all * if w.own { 1.0 } else { 0.4 };
+                    // A workspace that is gone shows as far as its slot
+                    // still reaches, and fades once that is shorter than
+                    // its slot at rest was.
+                    let before = w.gone.then(|| {
+                        dim *= (s.len / self.ws_len_as(w, false)).min(1.0);
+                        let slot = Window::new(g.rect(a0, a1, 0.0, FAR));
+                        let outer = scene.set_window(None);
+                        scene.set_window(Some(outer.map_or(slot, |o| slot.within(o))));
+                        outer
+                    });
                     let draw = |scene: &mut Scene, pen: &mut Pen, shade| {
                         self.draw_ws(scene, pen, &g, d, w, (a0, a1), dim, shade);
                     };
+                    // What a workspace shows only in use is laid out for
+                    // its slot in use, and reaches past one not yet grown,
+                    // or shrunk already, over its neighbours: cut at its
+                    // slot's ends too until the slot has its length.
+                    let cut = self.mark == Mark::Active && w.grown < 1.0;
                     match lit_at {
-                        Some((l0, l1)) if l0 <= a0 && l1 >= a1 => draw(scene, pen, lit_shade),
+                        Some((l0, l1)) if l0 <= a0 && l1 >= a1 && !cut => {
+                            draw(scene, pen, lit_shade)
+                        }
                         Some((l0, l1)) if l0 < a1 && l1 > a0 => {
                             // The moving mark crosses the slot: each part in
                             // the look of what covers it, cut at the mark's
@@ -1059,9 +1337,14 @@ impl Workspaces {
                             // own one at the glyphs' antialiased edges. The
                             // two windows' coverages sum to one across a cut.
                             let outer = scene.set_window(None);
+                            let lit = if cut {
+                                (l0.max(a0), l1.min(a1))
+                            } else {
+                                (l0, l1)
+                            };
                             let parts = [
                                 (-FAR, l0, Shade::Own),
-                                (l0, l1, lit_shade),
+                                (lit.0, lit.1, lit_shade),
                                 (l1, FAR, Shade::Own),
                             ];
                             for (b0, b1, shade) in parts {
@@ -1075,6 +1358,9 @@ impl Workspaces {
                             scene.set_window(outer);
                         }
                         _ => draw(scene, pen, Shade::Own),
+                    }
+                    if let Some(outer) = before {
+                        scene.set_window(outer);
                     }
                     if w.urgent {
                         scene.push(Circle {
@@ -1391,21 +1677,33 @@ impl Workspaces {
             }
             Mark::Active => {
                 if !lit {
-                    let rect = g.rect(a0, a1, 0.0, 6.0);
+                    // A dot at its slot's start, which fades as the slot
+                    // grows to its length in use rather than stretch with
+                    // it into a bar ahead of the mark. One that is gone
+                    // has none: its slot shrinks from its length in use
+                    // through that of a dot, where one would show again.
+                    let rect = g.rect(a0, a0 + 6.0, 0.0, 6.0);
+                    if w.gone {
+                        return;
+                    }
                     if w.shown {
                         shown_ring(scene, rect, 3.0);
                     } else {
                         let alpha = if w.windows > 0 { 0.6 } else { 0.22 };
-                        fill(scene, rect, 3.0 * k, ink.alpha(a(alpha)));
+                        fill(scene, rect, 3.0 * k, ink.alpha(a(alpha) * (1.0 - w.grown)));
                     }
                     return;
                 }
                 let faces = w.classes.len().min(3);
+                let (gold, shows) = (gold.faded(w.grown), w.grown);
+                if shows <= 0.0 {
+                    return;
+                }
                 if self.vertical() {
                     label(scene, pen, &w.name, g.p(a0 + 12.0, 0.0), 12.0 * k, gold);
                     for (j, class) in w.classes.iter().take(3).enumerate() {
                         let c = g.p(a0 + 24.0 + 8.0 + j as f32 * 16.0, 0.0);
-                        face(scene, pen, class, c, 14.0 * k, None);
+                        faded_face(scene, pen, class, c, 14.0 * k, None, shows);
                     }
                     return;
                 }
@@ -1421,13 +1719,14 @@ impl Workspaces {
                 let mut x = a0 + 8.0 + tw + 5.0;
                 let rim = Some(dark);
                 for (j, class) in w.classes.iter().take(3).enumerate() {
-                    face(
+                    faded_face(
                         scene,
                         pen,
                         class,
                         g.p(x + 7.0, 0.0),
                         14.0 * k,
                         (j > 0).then_some(rim).flatten(),
+                        shows,
                     );
                     x += 6.0;
                 }
@@ -1436,7 +1735,7 @@ impl Workspaces {
                 }
                 let n = w.windows.to_string();
                 let c = g.p(x + text_w(&n, 10.5) / 2.0, 0.0);
-                label(scene, pen, &n, c, 10.5 * k, ink.alpha(0.7));
+                label(scene, pen, &n, c, 10.5 * k, ink.alpha(0.7 * shows));
             }
         }
     }
@@ -1576,6 +1875,7 @@ impl Workspaces {
         let x = along / self.k + v.total / 2.0;
         let slack = (self.gap() / 2.0).max(2.0);
         (v.slots.iter())
+            .filter(|s| !matches!(s.what, What::Ws(i) if v.ws[i].gone))
             .find(|s| x >= s.at - slack && x <= s.at + s.len + slack)
             .map(|s| s.what)
     }
@@ -1602,8 +1902,9 @@ impl Widget for Workspaces {
         let Some(d) = hyprland::desktop() else {
             return;
         };
-        let v = self.view(&d);
-        self.draw_view(scene, center, pen, &d, &v, Instant::now());
+        let now = Instant::now();
+        let v = self.view_at(&d, now);
+        self.draw_view(scene, center, pen, &d, &v, now);
     }
 
     fn show(&self, _now: &Zoned) -> String {
@@ -1612,6 +1913,7 @@ impl Widget for Workspaces {
         };
         let v = self.view(&d);
         let mut words: Vec<String> = (v.ws.iter())
+            .filter(|w| !w.gone)
             .map(|w| {
                 if w.focused {
                     format!("[{}]", w.name)
@@ -1661,18 +1963,23 @@ impl Widget for Workspaces {
         true
     }
 
-    /// A frame at a time while the mark of the workspace in use moves or a
-    /// special workspace opens, and one as soon as the desktop changed,
-    /// which may set either moving.
+    /// A frame as soon as the desktop changed, which may set the mark of the
+    /// workspace in use, the slots or a special workspace moving.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
         if self.motion == Motion::Still {
             return None;
         }
-        if hyprland::generation() != self.seen.get() || self.opening.borrow().moving() {
-            return Some(FRAME);
+        (hyprland::generation() != self.seen.get()).then_some(FRAME)
+    }
+
+    /// While the mark of the workspace in use moves, the slots change
+    /// their lengths or a special workspace opens: at the compositor's
+    /// frames rather than at a timer's, which falls out of step with them.
+    fn moving(&self) -> bool {
+        if self.motion == Motion::Still {
+            return false;
         }
-        let g = self.glide.borrow();
-        g.at.filter(|at| at.elapsed() < self.span()).map(|_| FRAME)
+        !self.glide.borrow().arrived || self.resizing() || self.opening.borrow().moving()
     }
 
     /// A click goes to the workspace under it, or shows or hides the
@@ -1722,7 +2029,7 @@ impl Widget for Workspaces {
             return;
         };
         let v = self.view(&d);
-        let own: Vec<&Ws> = v.ws.iter().filter(|w| w.own).collect();
+        let own: Vec<&Ws> = v.ws.iter().filter(|w| w.own && !w.gone).collect();
         let Some(i) = own.iter().position(|w| w.focused || w.shown) else {
             return;
         };

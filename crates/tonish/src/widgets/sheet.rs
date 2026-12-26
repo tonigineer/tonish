@@ -17,6 +17,7 @@ use crate::icons::symbols::Symbol;
 use crate::looks;
 use crate::motion::ease;
 use crate::typing::Typing;
+use crate::units::Span;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -128,6 +129,18 @@ pub(crate) fn inside([p0, p1]: [Point; 2], at: Point) -> bool {
 /// A figure of a panel of two figures: its name, its figure, what says more
 /// under it, and its colour.
 pub(crate) type PairFigure<'a> = (&'a str, &'a str, &'a str, Rgba);
+
+/// A figure of a band as [`Sheet::marked_band`] takes it, as a
+/// [`PairFigure`] but for its value.
+pub(crate) type MarkedFigure<'a> = (&'a str, PairValue<'a>, &'a str, Rgba);
+
+/// What a band's figure says: text, or a duration, which is drawn from its
+/// pieces, its units faint, as [`Pen::write_span`] draws it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PairValue<'a> {
+    Text(&'a str),
+    Span(Span),
+}
 
 /// A panel as it is drawn: on the card whose top-left corner is `p0`,
 /// grown with the bar's text `size`, faded in by `fade`.
@@ -270,17 +283,20 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         let mark = |scene: &mut Scene, pen: &mut Pen, centre, side| {
             pen.icon(scene, symbol, centre, side, ink);
         };
-        self.marked_band((mark, primary), (title, subtitle), figures, face, big);
+        let figures: Vec<MarkedFigure> = (figures.iter())
+            .map(|&(name, figure, under, color)| (name, PairValue::Text(figure), under, color))
+            .collect();
+        self.marked_band((mark, primary), (title, subtitle), &figures, face, big);
     }
 
     /// [`Sheet::band`] with a picture that is no symbol, such as the logo
     /// the icon theme gives the system: `mark` draws it from its middle and
-    /// its side, on a chip in `chip_color`.
+    /// its side, on a chip in `chip_color`. A figure may be a duration.
     pub fn marked_band(
         &mut self,
         (mark, chip_color): (impl FnOnce(&mut Scene, &mut Pen, Point, f32), Rgba),
         (title, subtitle): (&str, Option<&str>),
-        figures: &[PairFigure],
+        figures: &[MarkedFigure],
         face: crate::fonts::Face,
         big: f32,
     ) {
@@ -319,18 +335,35 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             // A figure a little too long for its column is written smaller
             // rather than cut, as an uptime past ten hours is: its end is
             // the part that changes.
-            let over = self.pen.width_in(face, figure, big) / wide;
+            let (text, span) = match figure {
+                PairValue::Text(text) => (text.to_owned(), None),
+                PairValue::Span(span) => (span.to_string(), Some(span)),
+            };
+            let over = match &span {
+                Some(span) => self.pen.span_width(face, span, big),
+                None => self.pen.width_in(face, &text, big),
+            } / wide;
             let big = big / over.clamp(1.0, 1.0 / FIGURE_SMALLEST);
             // Only past the smallest size is it cut: one shrunk to its
             // column is as wide as it to the rounding, which cuts it too.
-            let text = match over * FIGURE_SMALLEST > 1.0 {
-                true => self.pen.fit_in(face, figure, wide, big),
-                false => figure.to_owned(),
-            };
+            let cut = over * FIGURE_SMALLEST > 1.0;
             let at = self.at(x, PAIR_FIGURE);
             let ink = self.faded(color);
-            self.pen
-                .write_in(face, self.scene, &text, at, Align::Start, big, ink);
+            match span {
+                // A duration that would be cut is cut as its text is,
+                // which an ellipsis can end.
+                Some(span) if !cut => {
+                    (self.pen).write_span(face, self.scene, &span, at, Align::Start, big, ink);
+                }
+                _ => {
+                    let text = match cut {
+                        true => self.pen.fit_in(face, &text, wide, big),
+                        false => text,
+                    };
+                    self.pen
+                        .write_in(face, self.scene, &text, at, Align::Start, big, ink);
+                }
+            }
             self.under(x, PAIR_UNDER, under, wide);
         }
     }
@@ -1160,6 +1193,61 @@ mod tests {
         let smallest = PAIR_BIG * FIGURE_SMALLEST;
         let whole = crate::testing::written_in(&band(longest), face, longest, smallest);
         assert!(whole.is_none_or(|lines| lines.is_empty()));
+    }
+
+    /// A duration a little wider than its column is written smaller from
+    /// its pieces, its units faint still, within the column; only one far
+    /// too long is cut, as its text, which has no faint units.
+    #[test]
+    fn a_duration_a_little_too_long_keeps_its_faint_units_and_one_cut_is_its_text() {
+        use crate::widgets::{UNIT_INK, UNIT_SIZE};
+        let face = Family::Sans;
+        let span = Span::of(23 * 3600 + 21 * 60);
+        let over = |big: f32| with_pen(|pen| pen.span_width(face, &span, big)) / PAIR_FIGURE_W;
+        let band = |big: f32| {
+            with_pen(|pen| {
+                let mut scene = Scene::new();
+                let mut s =
+                    Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0).wide(PAIR_WIDTH);
+                let color = s.pen.theme.primary;
+                let figures = [("Uptime", PairValue::Span(span), "", color)];
+                let mark = |_: &mut Scene, _: &mut Pen, _: Point, _: f32| {};
+                s.marked_band((mark, color), ("System", None), &figures, face.into(), big);
+                scene
+            })
+        };
+        let unit = with_pen(|pen| pen.theme.primary).faded(UNIT_INK);
+        let units = |scene: &Scene| -> Vec<[Point; 2]> {
+            (scene.shapes.iter())
+                .filter(|s| s.coverage().is_some() && s.color() == unit)
+                .map(|s| s.bounds())
+                .collect()
+        };
+        assert!(over(PAIR_BIG) <= 1.0, "{}", over(PAIR_BIG));
+        let scene = band(PAIR_BIG);
+        assert_eq!(units(&scene).len(), 2);
+        let whole = UNIT_SIZE * PAIR_BIG;
+        assert!(
+            crate::testing::written_in(&scene, face, "min", whole).is_some_and(|l| l.len() == 1)
+        );
+
+        // A text's width is in proportion to its size.
+        let little = PAIR_BIG * 1.2 / over(PAIR_BIG);
+        let by = over(little);
+        assert!(by > 1.0 && by < 1.0 / FIGURE_SMALLEST, "{by}");
+        let scene = band(little);
+        let [_, min] = units(&scene)[..] else {
+            panic!("h and min, fainter");
+        };
+        let [x0, x1] = pair_figure_across(0);
+        assert!(min[0].x >= x0 && min[1].x <= x1 + 1.0, "{min:?}");
+        let smaller = UNIT_SIZE * (little / by);
+        let written = crate::testing::written_in(&scene, face, "min", smaller);
+        assert_eq!(written.expect("a font"), [min]);
+
+        let far = PAIR_BIG * 2.0 / over(PAIR_BIG);
+        assert!(over(far) * FIGURE_SMALLEST > 1.0);
+        assert!(units(&band(far)).is_empty());
     }
 
     /// A note too long for the room beside the title, such as a VPN's

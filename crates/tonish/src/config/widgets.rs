@@ -1732,7 +1732,8 @@ pub struct WorkspacesSettings {
     pub empty: bool,
     #[serde(deserialize_with = "workspaces_panel")]
     pub panel: String,
-    /// How the mark of the workspace in use moves to the next.
+    /// How a switch of workspace moves the widget: the mark of the
+    /// workspace in use, and with it the workspaces' lengths.
     #[serde(deserialize_with = "workspaces_motion")]
     pub motion: String,
 }
