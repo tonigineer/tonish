@@ -1,8 +1,9 @@
-//! The Level Indicator area's previews of the indicator and of its line, drawn by
-//! the indicator's own drawing from made-up levels, over the wallpaper,
-//! and the Notifications area's of the test notification, drawn by the
-//! column's: played as their area opens, at a change of what they draw
-//! from and at a press, and still, asking for no frames, once they rest.
+//! The Level Indicator area's previews of the indicator and of its line,
+//! drawn by the indicator's own drawing from made-up levels, over the
+//! wallpaper, and the Notifications area's of the test notification, drawn
+//! by the column's: played as their area opens, at a change of what they
+//! draw from and at a press, and still, asking for no frames, once they
+//! rest.
 
 use std::time::Duration;
 

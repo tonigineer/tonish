@@ -1,6 +1,6 @@
 //! The operating system's logo on the bar, and its panel, which tells of the
-//! system and its hardware, as a fetch program would, under a band as the
-//! other panels have it.
+//! user, the system and its hardware, as a fetch program would, under a band
+//! as the other panels have it.
 //!
 //! The logo is the icon os-release names, from the icon theme, so that every
 //! distribution brings its own, drawn in its colour or one of the scheme's
@@ -350,7 +350,6 @@ impl Os {
         let name = s.pen.fit_in(Family::Sans, &info.user, room, size);
         let (at, ink) = (s.at(x, line), s.ink(0.92));
         s.pen.write(s.scene, &name, at, Align::Start, size, ink);
-        // Under the name, small: the number and the home, and the groups.
         let small = s.g(10.0);
         let account: Vec<String> = [("UID", &info.uid), ("Home", &info.home)]
             .into_iter()

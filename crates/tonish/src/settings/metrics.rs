@@ -70,9 +70,9 @@ sizes! {
     margin = 14.0;
     /// Where the room for the page starts across, past the sidebar, and the
     /// widest its column runs, in the middle of that room, or before the
-    /// middle as far as the card beside it needs: in a wide window, rows
-    /// across the whole of it would put a setting's control too far from
-    /// its label to read the two together.
+    /// middle as far as the parts' names and the card after it need: in a
+    /// wide window, rows across the whole of it would put a setting's
+    /// control too far from its label to read the two together.
     content = 196.0;
     content_max = 760.0;
     /// Where the window is wide enough, after the column: the room for the

@@ -3,12 +3,12 @@
 //! an exclamation mark while it is low, a tick when it is full and a shield
 //! while the charge limit holds it, and the level, the time left or to
 //! full, or both beside it, as `battery.level` and `battery.time` say,
-//! or the battery alone; the battery, its fill and
-//! the text in the scheme's bad colour below `battery.alert` on battery, and a battery
-//! struck through without UPower or a battery. On its panel,
-//! the level with the charge limit marked, the last day as a graph, the
-//! state, the power drawn, the battery's health and its limit, the power
-//! mode's three stops, and the other devices' batteries.
+//! or the battery alone; the battery, its fill and the text in the
+//! scheme's bad colour below `battery.alert` on battery, and a battery
+//! struck through without UPower or a battery. On its panel, the level
+//! with the charge limit marked, the last day as a graph, the state, the
+//! power drawn, the battery's health and its limit, the power mode's three
+//! stops, and the other devices' batteries.
 //!
 //! The bar's battery and the panel are the user's picks from sketches of
 //! each, the battery tonish's own whatever the icon set, since a set's
@@ -262,8 +262,9 @@ impl Widget for Battery {
     }
 
     /// The same with a battery or without, and whatever the text and the
-    /// badge, so that the bar keeps its layout; only the battery's where the switches leave
-    /// no text, which would otherwise leave a hole in the bar.
+    /// badge, so that the bar keeps its layout; only the battery's where
+    /// the switches leave no text, which would otherwise leave a hole in
+    /// the bar.
     fn length(&self) -> f32 {
         let text = match self.orientation {
             _ if !self.writes() => 0.0,

@@ -12,7 +12,7 @@ Each app has a switch in [`theme.apps`](settings.md#the-settings), `true` or `fa
 return { theme = { apps = { gtk = true, kitty = true } } }
 ```
 
-In the settings, the switches are in the App Colours area, second in the sidebar, in three groups: Desktop holds GTK, Qt and Hyprland, Terminal holds kitty, btop, cava, yazi, Neovim and lazygit, and Programs holds Vesktop, Zed, Code, Zen, Spicetify, LibreOffice and Luciole. Each row says what tonish writes for its app.
+In the settings, the switches are in the App Colours part of the Colours area, in three groups: Desktop holds GTK, Qt and Hyprland, Terminal holds kitty, btop, cava, yazi, Neovim and lazygit, and Programs holds Vesktop, Zed, Code, Zen, Spicetify, LibreOffice and Luciole. Each row says what tonish writes for its app.
 
 tonish writes the colours of every app that is on, and [takes them back](#switching-an-app-off) from every app that is off, as it starts, at every change of the scheme's colours or of the side it shows, at every change of `font.family`, and when you switch an app on or off. It works on a thread of its own, so the bar never waits for it, and the [log](logging.md) names the apps it wrote and those it took back. A file that already holds what tonish would write isn't written again, so that an app that watches its files, and dotfiles you keep under git, see no change.
 

@@ -515,7 +515,7 @@ fn held_at_the_limit_it_wears_a_shield() {
     }
 }
 
-/// Neither at 100 % while it still runs on the battery.
+/// Not at 100 % either, while it still runs on the battery.
 #[test]
 fn on_battery_above_the_alert_it_wears_no_badge() {
     let at = |percentage: f32| Read {

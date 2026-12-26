@@ -521,7 +521,7 @@ mod tests {
     }
 
     /// The presets of one name have one liquid and one panel, so that the
-    /// Motion part's shows as the Liquid part's too.
+    /// Springs part's shows as the Liquid part's too.
     #[test]
     fn a_motion_shows_as_its_liquid_and_its_panel_too() {
         let names = |motion: &str| {

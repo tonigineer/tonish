@@ -1,4 +1,4 @@
-//! The animations of the motions' settings, beside them. The Motion part's
+//! The animations of the motions' settings, beside them. The Springs part's
 //! are all one journey of a panel, which grows out of the bar, is pulled
 //! off it and folds away, so that they read as one, each marking its own
 //! part of the way. The Liquid part's are all one pull off the bar and

@@ -1661,7 +1661,7 @@ mod tests {
         assert_eq!(sized(&Hover::Line(alone)).0, width);
     }
 
-    // ── A line beside a bar down a side ─────────────────────────────────────
+    // ── A line beside a bar down a side ──────────────────────────────────────
 
     /// Which row of a stacked line something with its middle at `y` is on,
     /// on a card from the corner, counted from 0.
@@ -2783,7 +2783,7 @@ mod tests {
         }
     }
 
-    // ── A badge in a corner ─────────────────────────────────────────────────
+    // ── A badge in a corner ──────────────────────────────────────────────────
 
     /// Where the edge across the bar's start lies along the bar's.
     const ACROSS: f32 = 100.0;

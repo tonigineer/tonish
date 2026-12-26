@@ -1,28 +1,29 @@
 //! The settings, in a window of their own, which the shell opens at a
-//! right-click on the bar. They take the box they are laid out in, the
-//! window, and know nothing of windows: a sidebar with the profile and the
-//! areas, from `areas/`; and beside it the area that shows, as one page
-//! that scrolls, in `scroll.rs`, each of its parts under a heading, with a
-//! strip of tabs over the page that marks them, an area of one part's too,
-//! so that every area starts alike. A part is groups of rows, each a
-//! setting with a slider, a toggle, a choice, a field, or a picker of how
-//! the controls look or of the font, in `fontlist.rs`. A row shows only
-//! where it applies, and says what it does only where its label can't. The
-//! groups run in one column, centred beside the sidebar, and narrow, the
-//! sidebar folds behind a button. Ctrl+F brings a bar down over the page
-//! that finds a setting, in `search.rs`. An ✕ at the end of the line with
-//! the area's name closes the window, as `:q` does on the shell's command
-//! line, which `:` opens. Where the window is wide enough, a card beside
-//! the column describes the row under the pointer, in place of the lines
-//! under each label. After the column, a gauge with a stretch for each part
-//! shows what of the page is in sight, with the parts' names beside it
-//! where the window has the room, and how far the view is through the part
-//! at the top. Above each part's motions is an animation of
-//! what the one under the pointer changes, from `demo/`, which runs only
-//! while it is in sight, and stays at the top of the room while the part's
-//! rows scroll under it, where the room is high enough. Among the sound's
-//! indicator's settings is a preview of it, from `preview.rs`. They grow
-//! with the font, by the sizes in `metrics.rs`.
+//! right-click on the bar. They take the box they are laid out in, the window,
+//! and know nothing of windows: a sidebar with the profile and the areas, from
+//! `areas/`, each section's under its heading, of which the Widgets one opens
+//! an index of every widget, in `index.rs`; and beside it the area that shows,
+//! as one page that scrolls, in `scroll.rs`, each of its parts under a
+//! heading, with a strip of tabs over the page that marks them, an area of one
+//! part's too, so that every area starts alike. A part is groups of rows, each
+//! a setting with a slider, a toggle, a choice, a field, or a picker of how
+//! the controls look or of the font, in `fontlist.rs`. A row shows only where
+//! it applies, and says what it does only where its label can't. The groups
+//! run in one column, centred beside the sidebar, and narrow, the sidebar
+//! folds behind a button. Ctrl+F brings a bar down over the page that finds a
+//! setting, in `search.rs`. An ✕ at the end of the line with the area's name
+//! closes the window, as `:q` does on the shell's command line, which `:`
+//! opens. Where the window is wide enough, a card beside the column describes
+//! the row under the pointer, in place of the lines under each label. After
+//! the column, a gauge with a stretch for each part shows what of the page is
+//! in sight, with the parts' names beside it where the window has the room,
+//! and how far the view is through the part at the top. Above each part's
+//! motions is an animation of what the one under the pointer changes, from
+//! `demo/`, which runs only while it is in sight, and stays at the top of the
+//! room while the part's rows scroll under it, where the room is high enough.
+//! The Level Indicator area and the Notifications area hold previews of what
+//! they set, from `preview.rs`. The settings grow with the font, by the sizes
+//! in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they

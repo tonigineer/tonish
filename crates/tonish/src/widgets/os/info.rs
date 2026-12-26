@@ -75,8 +75,9 @@ pub(super) struct Info {
     /// The user's name as `passwd` has it in full, or the login name where
     /// it has none.
     pub user: String,
-    /// The login name, its number and its home, as `passwd` has them, and
-    /// the groups `group` names it a member of, which leaves out its own.
+    /// The login name, `$USER`; its number, as `passwd` has it; its home,
+    /// `$HOME` or else the one `passwd` names; and the groups `group`
+    /// names it a member of, which leaves out its own.
     pub login: String,
     pub uid: String,
     pub home: String,

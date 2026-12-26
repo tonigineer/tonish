@@ -60,12 +60,12 @@ impl Shell {
     /// leaves room for the badge's line and concave corners: past that,
     /// they would curve out of nothing. Nearer an end with an edge across
     /// it, it lies in the corner, its side on that edge, as a panel that
-    /// opens there does. On a bar too short for its corners, the
-    /// bar grows into it as its island, as [`Shell::hover_island`] has it,
-    /// or where the bar can't, as one merged into the frame, it hangs from
-    /// the bar's middle, and its corners shrink to the room left beside it
-    /// as it is drawn. Its card is free and passive, so that it never
-    /// docks, moves another card or takes the pointer as a panel does.
+    /// opens there does. On a bar too short for its corners, the bar grows
+    /// into it as its island, as [`Shell::hover_island`] has it, or where
+    /// the bar can't, as one merged into the frame, it hangs from the bar's
+    /// middle, and its corners shrink to the room left beside it as it is
+    /// drawn. Its card is free and passive, so that it never docks, moves
+    /// another card or takes the pointer as a panel does.
     pub(super) fn hang_hover(
         &self,
         at: Spot,
@@ -88,10 +88,11 @@ impl Shell {
         let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
         let (first, last) = self.hover_room(at.output, &bar, size, look)?;
         let (length, depth) = liquid::along_across(bar.side, size);
-        // Kept clear of the frame's curve by its concave corner, it hung
-        // that far along the bar from a widget at the bar's end. Only on a
-        // bar whose own surface draws it into the corner: the popup draws
-        // the others, and stretches them to a panel there, but to no badge.
+        // Kept clear of the frame's curve by its concave corner, it would
+        // hang that far along the bar from a widget at the bar's end. Only
+        // on a bar whose own surface draws it into the corner: the popup
+        // draws the others, and stretches them to a panel there, but to no
+        // badge.
         let half = length / 2.0 + hover::line(look, bar_edges(&m.config));
         let flush = match bar.bar {
             None => liquid::flush_at(&corners, half),
@@ -624,9 +625,9 @@ impl Shell {
     }
 
     /// Hangs the panel, `size` large, of the widget named `name` from where
-    /// the widget is on the bar, or from the edge `panel.opens` names, in
-    /// place of any card open now. Where it cannot hang, or the widget has
-    /// no panel, the card open now stays.
+    /// the widget is on the bar, or from the edge [`Shell::opens_at`] gives
+    /// it, in place of any card open now. Where it cannot hang, or the
+    /// widget has no panel, the card open now stays.
     pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
         if self.without_panel(at.output, at.surface, name) || self.wait_for_bar(name, size, at) {
             return;
@@ -811,8 +812,8 @@ impl Shell {
         (side != bar).then_some((side, along))
     }
 
-    /// As [`Shell::place`], with the edge `panel.opens` has a widget's panel
-    /// open at first, for a card that grows out of it rather than out of
+    /// As [`Shell::place`], with the edge [`Shell::opens_at`] has a widget's
+    /// panel open at first, for a card that grows out of it rather than out of
     /// the bar, and where along it the card's middle hangs: at the edge's
     /// start or end in the corner, against the edge across, as a card let go
     /// there settles, and short of the corner where no edge meets it. None

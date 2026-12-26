@@ -543,9 +543,9 @@ fn a_press_on_a_part_s_name_glides_to_it() {
     assert_eq!(s.scrolled().at, s.lay(SCREEN).start(2));
 }
 
-/// Where the scrollbar's track ran with its ticks and the parts' names:
-/// nothing is drawn between the sidebar and the column down the rows'
-/// room, and nothing there takes a press.
+/// The gauge and the parts' names stand after the column: nothing is
+/// drawn between the sidebar and the column down the rows' room, and
+/// nothing there takes a press.
 #[test]
 fn a_wide_window_has_no_track_before_the_column() {
     let mut s = system(SCREEN);

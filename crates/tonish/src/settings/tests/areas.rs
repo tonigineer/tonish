@@ -128,8 +128,8 @@ fn every_section_s_heading_stands_before_its_first_area() {
     }
 }
 
-/// The scale of every surface, which sat with the brightness in an area
-/// of the screens.
+/// The scale is of every surface, so it leads the first area rather than
+/// standing with one surface's settings.
 #[test]
 fn the_scale_is_the_first_row_of_appearance() {
     let first = &AREAS[0].parts[0].groups[0].rows[0];
@@ -139,8 +139,8 @@ fn the_scale_is_the_first_row_of_appearance() {
     );
 }
 
-/// Its boards show the build and what tonish takes; the switches that sat
-/// with them are the drawing's.
+/// Its boards show the build and what tonish takes; the session's
+/// switches, which set how tonish draws, are the drawing's.
 #[test]
 fn about_holds_no_setting() {
     let rows: Vec<&Row> = (AREAS[ABOUT].parts.iter())
@@ -156,8 +156,7 @@ fn about_holds_no_setting() {
     assert_eq!(place("session.draw_always").0, area("Settings & Drawing"));
 }
 
-/// Each a part that is the widget's whole, the brightness too, which
-/// shared the scale's.
+/// Each a part that is the widget's whole, the brightness too.
 #[test]
 fn every_widget_has_one_part_in_the_widgets_section() {
     for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
@@ -472,8 +471,9 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
     assert_eq!(s.top(), m().top());
 }
 
-/// About, though its title names its one part already: the page from its top, under its part's heading, right
-/// under the strip, with the part's name written in it.
+/// About, though its title names its one part already: the page from its
+/// top, under its part's heading, right under the strip, with the part's
+/// name written in it.
 #[test]
 fn every_part_has_its_heading_a_one_part_area_s_too() {
     let config = Config::default();

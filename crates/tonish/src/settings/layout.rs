@@ -254,10 +254,9 @@ pub(super) const TAKES: &str = "Takes";
 
 impl Laid {
     /// How far the page scrolls for part `part` to show from its heading,
-    /// right under the strip: for a part none
-    /// of whose rows applies, which has no heading, from the next part's;
-    /// past the last heading, at the end; and on a page without headings,
-    /// at the top.
+    /// right under the strip: for a part none of whose rows applies, which
+    /// has no heading, from the next part's; past the last heading, at the
+    /// end; and on a page without headings, at the top.
     pub(super) fn start(&self, part: usize) -> f32 {
         let most = self.run.most();
         match self.starts.iter().find(|&&(p, _)| p >= part) {

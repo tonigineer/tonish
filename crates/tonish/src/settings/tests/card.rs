@@ -168,7 +168,7 @@ fn the_card_stays_while_the_pointer_crosses_to_it() {
     assert!(s.hover(None, full, &none()));
     assert_eq!(s.described, None);
     assert!(s.card(SCREEN, &none()).is_none());
-    // Scrolled out of sight, on Apps' long page, it goes at the next move.
+    // Scrolled out of sight, on Desktop's long page, it goes at the next move.
     let (mut s, p) = on_row("launcher.width", &none());
     s.hover(Some(on_label(&p)), full, &none());
     assert_eq!(s.described, Some("launcher.width"));

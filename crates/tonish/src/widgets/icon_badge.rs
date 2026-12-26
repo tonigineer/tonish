@@ -6,12 +6,11 @@
 //! tonish keeps the machine awake, and on the battery a bolt while it
 //! charges, an exclamation mark while it is low, a tick when it is full
 //! and a shield while the charge limit holds it. Each is in the colour of
-//! what it means,
-//! in the style `icons.badge_style` gives: a disc in the colour, what it
-//! holds cut out of it in the bar's colour; a line in the colour round the
-//! bar's, what it holds in the colour; or what it holds alone, in the
-//! colour. In every style it is ringed by the bar's colour, so that the
-//! icon's lines stop short of it rather than run into it.
+//! what it means, in the style `icons.badge_style` gives: a disc in the
+//! colour, what it holds cut out of it in the bar's colour; a line in the
+//! colour round the bar's, what it holds in the colour; or what it holds
+//! alone, in the colour. In every style it is ringed by the bar's colour,
+//! so that the icon's lines stop short of it rather than run into it.
 //!
 //! A symbol in a badge is tonish's own bold drawing of it for that size
 //! ([`badge::glyph`]), the same in every icon set. A symbol without one,

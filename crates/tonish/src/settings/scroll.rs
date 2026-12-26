@@ -1,7 +1,8 @@
 //! How far what the window shows is scrolled: an area's page, each of
-//! which keeps its own while another shows, what the search found, and the
-//! areas in a window too short for them all. A wheel's notch and a tab's
-//! click ease there; a touchpad follows the fingers.
+//! which keeps its own while another shows, what the search found, the
+//! widgets' index, and the areas in a window too short for them all. A
+//! wheel's notch and a tab's click ease there; a touchpad follows the
+//! fingers.
 //!
 //! An area's page scrolls until its last part's heading is under the
 //! strip, however short that part is, by empty room after it. Down the

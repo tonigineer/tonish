@@ -624,8 +624,8 @@ pub(super) fn pid(key: &str) -> Option<i64> {
 /// the entry's label, for the apps whose items have no Activate:
 /// libayatana-appindicator, which Steam's item comes from, serves a menu
 /// and a middle click alone, and a click on its icon has nothing to call
-/// while Steam has no window. The label is the app's English one, as the menu
-/// gives no name that stays the same in every language.
+/// while Steam has no window. The label is the app's English one, as the
+/// menu gives no name that stays the same in every language.
 const SHOWS: &[(&str, &str)] = &[("steam", "Library")];
 
 /// The entry of `menu` that shows the window of the app whose item's id is

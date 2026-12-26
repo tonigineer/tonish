@@ -521,7 +521,7 @@ fn a_click_keeps_the_hover_away_while_the_pointer_moves_about_its_widget() {
     assert!(shell.popup.is_none(), "no hover");
 }
 
-// ── A hover the bar grows into ──────────────────────────────────────────────
+// ── A hover the bar grows into ───────────────────────────────────────────────
 
 /// A bar 160 long, from 880 to 1040, which hangs from a frame 8 wide, with
 /// the clock alone in its middle: the clock's hover, 193 long as a badge

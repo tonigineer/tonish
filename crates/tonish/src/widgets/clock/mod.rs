@@ -318,9 +318,9 @@ fn lines(template: &str, now: &Zoned) -> Vec<Vec<(String, bool)>> {
 }
 
 /// The size of line `i` of `n` on a bar of `orientation`, as a share of its
-/// text size: the whole of it for a single line, as the clock has always
-/// had, and for several, the first large and the others small along the
-/// top or the bottom, and all alike down a side.
+/// text size: the whole of it for a single line, and for several, the
+/// first large and the others small along the top or the bottom, and all
+/// alike down a side.
 fn share(i: usize, n: usize, orientation: Orientation) -> f32 {
     match (i, n, orientation) {
         (_, 0 | 1, _) => 1.0,
