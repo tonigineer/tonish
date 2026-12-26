@@ -136,6 +136,35 @@ fn a_message_typed_runs_as_tonish_msg_runs_it() {
     assert!(!shell.popup_grab(), "opened from a key");
 }
 
+/// In the monitor's top left corner, whatever `panel.opens` says: on the top
+/// edge beside a bar down the left, 44 thick, and on the left edge under a
+/// bar along the top. A click on the widget, and `tonish msg`, open it where
+/// the settings say.
+#[test]
+fn a_panel_opened_from_the_command_line_opens_top_left() {
+    let _alone = alone();
+    let widgets = "widgets = { left = { \"launcher\" }, center = { \"clock\" }, right = {} }";
+    let opened = |fields: &str, by_line: bool| {
+        let mut shell = shell_on_dp1(&format!("return {{ {widgets}, {fields} }}"));
+        if by_line {
+            run(&mut shell, "clock open");
+        } else {
+            assert_eq!(shell.message("clock open").text, "ok");
+        }
+        assert!(shell.shows(Content::Widget("clock")));
+        play(&mut shell, 1.5);
+        card_rect(&shell)
+    };
+    let down_the_left = "bar = { orientation = Orientation.Vertical }";
+    for opens in ["Auto", "Widget", "Right"] {
+        let fields = format!("{down_the_left}, panel = {{ opens = Opens.{opens} }}");
+        assert_eq!(opened(&fields, true), (44.0, 0.0, 484.0, 295.0), "{opens}");
+    }
+    assert_eq!(opened(down_the_left, false), (1480.0, 0.0, 1920.0, 295.0));
+    assert_eq!(opened("", true), (0.0, 44.0, 440.0, 339.0));
+    assert_eq!(opened("", false), (740.0, 44.0, 1180.0, 339.0));
+}
+
 /// As `tonish msg quit` ends it, though the engine reads no reply.
 #[test]
 fn quit_from_the_command_line_ends_the_shell() {

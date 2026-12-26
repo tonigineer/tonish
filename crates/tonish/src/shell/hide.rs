@@ -54,6 +54,8 @@ pub(super) struct Waiting {
     name: &'static str,
     size: (f32, f32),
     at: Spot,
+    /// Asked for from the command line, as [`Shell::from_line`] had it then.
+    line: bool,
 }
 
 /// The bar's hiding on one monitor, from the first time it is asked to
@@ -393,7 +395,9 @@ impl Shell {
             if self.bar_out(output)
                 && let Some(w) = (self.hiding.get_mut(&output)).and_then(|h| h.opening.take())
             {
+                self.from_line = w.line;
                 self.open(w.name, w.size, w.at);
+                self.from_line = false;
             }
             if self.hiding.get(&output).is_some_and(Hiding::idle) {
                 self.hiding.remove(&output);
@@ -445,7 +449,13 @@ impl Shell {
         let Some(h) = self.hiding.get_mut(&at.output) else {
             return false;
         };
-        h.opening = Some(Waiting { name, size, at });
+        let line = self.from_line;
+        h.opening = Some(Waiting {
+            name,
+            size,
+            at,
+            line,
+        });
         h.brought = true;
         self.rethin(at.output);
         true

@@ -323,12 +323,22 @@ local settings: Settings = {
         -- down a side the top edge, at its end away from the bar. On the
         -- side the bar lies along, and where a panel is too long for the
         -- edge, it opens at its widget. The launcher, the power menu and a
-        -- menu from a tray icon on the bar open where they always do.
+        -- menu from a tray icon on the bar open where they always do, and
+        -- a panel opened from the launcher's command line opens in the
+        -- monitor's top left corner.
         opens = Opens.Auto,
+
+        -- Where the panel of a widget the monitor's bar doesn't hold opens,
+        -- as `tonish msg brightness open` opens the brightness without its
+        -- widget: Opens.Widget, from the middle of the bar; or Opens.Top,
+        -- Opens.Right, Opens.Bottom or Opens.Left, docked to that edge.
+        -- Opens.Auto has it open where `opens` has every panel open.
+        unheld = Opens.Auto,
 
         -- Where along that edge it opens: Along.Start, Along.Middle or
         -- Along.End. At the start or the end it sits in the corner, against
-        -- the edge across too. Opens.Auto leaves it aside.
+        -- the edge across too, for `opens` and for `unheld`. Opens.Auto
+        -- leaves it aside.
         along = Along.End,
     },
 
