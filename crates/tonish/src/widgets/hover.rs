@@ -724,12 +724,26 @@ fn line_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
     before + figures + gaps
 }
 
+/// How far a row of `l` without a mark is set in, `em` to the em: by a
+/// mark's room where another row has one, so that the labels start one
+/// under another, as a card's rows do.
+fn stack_indent(l: &Line, f: &Figure, em: f32) -> f32 {
+    if f.mark.is_none() && l.shown().iter().any(|f| f.mark.is_some()) {
+        (MARK.0 + MARK.1) * em
+    } else {
+        0.0
+    }
+}
+
 /// How large `l` is with each figure on a row of its own, `em` to the em:
 /// as wide as its widest row, the first of which says what it was before.
 fn stack_size(l: &Line, fonts: &mut Fonts, em: f32) -> (f32, f32) {
     let before = before_width(l, fonts, em);
     let width = (l.shown().iter().enumerate())
-        .map(|(k, f)| figure_width(f, fonts, em) + if k == 0 { before } else { 0.0 })
+        .map(|(k, f)| {
+            let lead = if k == 0 { before } else { 0.0 };
+            lead + stack_indent(l, f, em) + figure_width(f, fonts, em)
+        })
         .fold(before, f32::max);
     // A line without a figure is as tall as one row, as it is on one line.
     let rows = l.shown().len().max(1) as f32;
@@ -1083,7 +1097,8 @@ fn draw_stack(l: &Line, scene: &mut Scene, pen: &mut Pen, x: f32, top: f32, em: 
     let mut y = top + LINE.0 * em / 2.0;
     let first = draw_before(l, scene, pen, x, y, em, inks);
     for (k, f) in l.shown().iter().enumerate() {
-        draw_figure(f, scene, pen, if k == 0 { first } else { x }, y, em, inks);
+        let from = if k == 0 { first } else { x } + stack_indent(l, f, em);
+        draw_figure(f, scene, pen, from, y, em, inks);
         y += (LINE.0 + LINE.1) * em;
     }
 }
@@ -1698,7 +1713,8 @@ mod tests {
     }
 
     /// The marks one under another, the labels after them too, and a row
-    /// without a mark from where the marks start.
+    /// without a mark set in by a mark's room, its label under theirs. With
+    /// no mark on any row, the rows start at the card's padding.
     #[test]
     fn beside_a_side_bar_every_row_starts_at_the_same_place() {
         let h = Hover::Line(system_line());
@@ -1707,8 +1723,18 @@ mod tests {
         let boxes = text_boxes(&scene);
         let (cpu, memory, load) = (boxes[0][0].x, boxes[2][0].x, boxes[4][0].x);
         assert!((cpu - memory).abs() < 2.0, "{cpu} {memory}");
-        assert!((load - PAD.0 * EM).abs() < 2.0, "{load}");
-        assert!(load < icons[0].center.x && icons[0].center.x < cpu);
+        assert!((load - cpu).abs() < 2.0, "{load} {cpu}");
+        assert!(icons[0].center.x < cpu);
+        let plain = Line::new().figure(None, Tone::Second, "Week", "52").figure(
+            None,
+            Tone::Second,
+            "Load",
+            "0.4",
+        );
+        let scene = drawn_beside(&Hover::Line(plain), &look(true));
+        for b in [0, 2].map(|k| text_boxes(&scene)[k]) {
+            assert!((b[0].x - PAD.0 * EM).abs() < 2.0, "{b:?}");
+        }
     }
 
     /// As on one line: each mark in its figure's tone, each label faint and
