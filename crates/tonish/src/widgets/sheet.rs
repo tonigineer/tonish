@@ -66,6 +66,9 @@ pub(crate) const PAIR_TITLE_IN: f32 = 27.0;
 /// The figures' size on the band, at the shipped size, as the traffic's
 /// are at its font's shipped size.
 pub(crate) const PAIR_BIG: f32 = 17.0;
+/// How small a band's figure is written to fit its column, as a share of
+/// its size; one longer still is cut.
+const FIGURE_SMALLEST: f32 = 0.75;
 /// The size of what is under the band's title, at the shipped size.
 pub(crate) const PAIR_SUBTITLE_SIZE: f32 = 9.5;
 /// At the shipped size, where what is under the band starts: the graph of
@@ -313,7 +316,17 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         for (i, &(name, figure, under, color)) in figures.iter().enumerate() {
             let [x, _] = self.pair_figure(i);
             self.named(x, PAIR_NAME, name, color, self.faded(color));
-            let text = self.pen.fit_in(face, figure, wide, big);
+            // A figure a little too long for its column is written smaller
+            // rather than cut, as an uptime past ten hours is: its end is
+            // the part that changes.
+            let over = self.pen.width_in(face, figure, big) / wide;
+            let big = big / over.clamp(1.0, 1.0 / FIGURE_SMALLEST);
+            // Only past the smallest size is it cut: one shrunk to its
+            // column is as wide as it to the rounding, which cuts it too.
+            let text = match over * FIGURE_SMALLEST > 1.0 {
+                true => self.pen.fit_in(face, figure, wide, big),
+                false => figure.to_owned(),
+            };
             let at = self.at(x, PAIR_FIGURE);
             let ink = self.faded(color);
             self.pen
@@ -1103,6 +1116,50 @@ mod tests {
             let line = PAIR_SUBTITLE + k as f32 * PAIR_LINE;
             assert!((middle - line).abs() < 2.0, "{k}: {middle} for {line}");
         }
+    }
+
+    /// A figure a little wider than its column at the figures' size, as an
+    /// uptime past ten hours is in a wide font, is written whole and
+    /// smaller, within the column; only one far too long is cut.
+    #[test]
+    fn a_figure_a_little_too_long_is_written_smaller_and_whole() {
+        let face = Family::Sans;
+        let band = |figure: &str| {
+            with_pen(|pen| {
+                let mut scene = Scene::new();
+                let mut s =
+                    Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0).wide(PAIR_WIDTH);
+                let figures = [("Uptime", figure, "", s.pen.theme.primary)];
+                s.band(
+                    (Symbol::Cpu, "System", None),
+                    &figures,
+                    face.into(),
+                    PAIR_BIG,
+                );
+                scene
+            })
+        };
+        let over =
+            |figure: &str| with_pen(|pen| pen.width_in(face, figure, PAIR_BIG)) / PAIR_FIGURE_W;
+        let (short, long, longest) = (
+            "4 h 58 min",
+            "23 h 21 min 40 s",
+            "23 h 21 min 40 s and a great deal more",
+        );
+        assert!(over(short) <= 1.0, "{}", over(short));
+        assert!(crate::testing::written_in(&band(short), face, short, PAIR_BIG).is_some());
+
+        let by = over(long);
+        assert!(by > 1.0 && by < 1.0 / FIGURE_SMALLEST, "{by}");
+        let scene = band(long);
+        let written = crate::testing::written_in(&scene, face, long, PAIR_BIG / by);
+        let [from, to] = written.expect("the figure whole, at the smaller size")[0];
+        let [x0, x1] = pair_figure_across(0);
+        assert!(from.x >= x0 - 1.0 && to.x <= x1 + 1.0, "{from:?} to {to:?}");
+
+        let smallest = PAIR_BIG * FIGURE_SMALLEST;
+        let whole = crate::testing::written_in(&band(longest), face, longest, smallest);
+        assert!(whole.is_none_or(|lines| lines.is_empty()));
     }
 
     /// A note too long for the room beside the title, such as a VPN's
