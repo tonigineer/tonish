@@ -107,8 +107,12 @@ impl Glyph {
         let box_side = px as f32 / scale;
         // `center` is seated by [`seat`], so this lies on whole pixels.
         let at = Point::new(center.x - box_side / 2.0, center.y - box_side / 2.0);
-        if let Some(pixmap) = self.pixmap(px, color) {
-            scene.push(Bitmap::new(pixmap, at, scale, 1.0));
+        // The alpha is the bitmap's opacity rather than the pixmap's, so
+        // that a badge fading with its panel is one pixmap, and one texture
+        // of the GPU's, on every frame of the fade, and its SVG is drawn once.
+        if let Some(pixmap) = self.pixmap(px, color.alpha(1.0)) {
+            let opacity = f32::from(color.a) / 255.0;
+            scene.push(Bitmap::new(pixmap, at, scale, opacity));
         }
     }
 
@@ -227,6 +231,24 @@ mod tests {
         for symbol in [Symbol::Headphones, Symbol::Keyboard, Symbol::Battery] {
             assert_eq!(glyph(symbol), None, "{symbol:?}");
         }
+    }
+
+    /// A panel that fades in asks for its badges at a new alpha on every
+    /// frame, and a pixmap for each would be the SVG drawn again and a
+    /// texture for the GPU to upload on each.
+    #[test]
+    fn a_badge_that_fades_keeps_its_pixmap() {
+        let drawn = |alpha: f32| {
+            let mut scene = Scene::new();
+            let color = white().alpha(alpha);
+            BOLT.draw(&mut scene, Point::new(20.0, 20.0), 10.0, 1.0, color);
+            let pixels = scene.shapes[0].pixels().unwrap();
+            (pixels.id, pixels.opacity)
+        };
+        let (full, half) = (drawn(1.0), drawn(0.5));
+        assert_eq!(full.0, half.0, "one pixmap at every alpha");
+        assert_eq!(full.1, 1.0);
+        assert!((half.1 - 0.5).abs() < 0.01, "{}", half.1);
     }
 
     /// The corners of its box are empty and its top edge and its sides are

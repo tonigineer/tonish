@@ -1715,8 +1715,12 @@ impl Symbols {
                 Layer::Accent => (pen.theme.primary).faded(f32::from(color.a) / 255.0),
                 Layer::Ink => color,
             };
-            if let Some(pixmap) = pixmap(icon, px, layer, paint) {
-                scene.push(Bitmap::new(pixmap, at, scale, 1.0));
+            // The alpha is the bitmap's opacity rather than the pixmap's, so
+            // that an icon fading with its panel is one pixmap, and one
+            // texture of the GPU's, on every frame of the fade.
+            if let Some(pixmap) = pixmap(icon, px, layer, paint.alpha(1.0)) {
+                let opacity = f32::from(paint.a) / 255.0;
+                scene.push(Bitmap::new(pixmap, at, scale, opacity));
             }
         }
     }
@@ -1983,9 +1987,38 @@ mod tests {
         let on = Rgba::from_hex(0xffffff, 1.0);
         let lit = drawn_in(IconStyle::Glow, Symbol::Bluetooth, on);
         let off = drawn_in(IconStyle::Glow, Symbol::Bluetooth, on.faded(0.5));
+        // What shows is the pixmap's alpha at the bitmap's opacity.
+        let shown = |(rgba, opacity): &(Vec<u8>, f32)| f32::from(most(rgba)) * opacity;
+        assert_eq!(lit.len(), 2);
         for (lit, off) in lit.iter().zip(&off) {
-            let (lit, off) = (most(&lit.0), most(&off.0));
-            assert!(off.abs_diff(lit / 2) <= 1, "{lit} {off}");
+            let (lit, off) = (shown(lit), shown(off));
+            assert!(lit > 0.0 && (off - lit / 2.0).abs() <= 1.0, "{lit} {off}");
+        }
+    }
+
+    /// A panel that fades in asks for each of its icons at a new alpha on
+    /// every frame, and a pixmap for each would be a texture for the GPU
+    /// to upload on each.
+    #[test]
+    fn an_icon_that_fades_keeps_its_pixmap() {
+        let drawn = |alpha: f32| {
+            with_pen(|pen| {
+                pen.icons.style = IconStyle::Glow;
+                let mut scene = Scene::new();
+                let color = Rgba::from_hex(0xffffff, alpha);
+                pen.icon(&mut scene, Symbol::Cpu, Point::new(20.0, 20.0), 30.0, color);
+                let pixels = scene.shapes.iter().filter_map(|s| s.pixels());
+                pixels
+                    .map(|p: Pixels| (p.id, p.opacity))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let (full, half) = (drawn(1.0), drawn(0.5));
+        assert_eq!(full.len(), 2, "the halo and the line");
+        for (full, half) in full.iter().zip(&half) {
+            assert_eq!(full.0, half.0, "one pixmap at every alpha");
+            assert_eq!(full.1, 1.0);
+            assert!((half.1 - 0.5).abs() < 0.01, "{}", half.1);
         }
     }
 
