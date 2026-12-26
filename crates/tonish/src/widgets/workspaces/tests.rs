@@ -374,48 +374,152 @@ fn a_special_workspace_that_closes_part_way_opens_again_from_where_it_got_to() {
     assert_eq!(o.amount(back + OPENING), 1.0);
 }
 
+/// Long enough after a switch for the mark's springs to have come to rest,
+/// which they do well after the slots have their lengths.
+const AT_REST: Duration = Duration::from_secs(2);
+
 /// Stretching, the mark's edge ahead sets out first, whichever way it goes,
-/// and the one behind waits; gliding, both go together; either reaches the
-/// workspace by the end of its time, and turned on the way, sets out again
-/// from where it was rather than jumping.
+/// and the one behind follows, so that the mark is longer on its way than
+/// the slots it moves between; gliding, both go together; either comes to
+/// rest on the workspace, and turned on the way, goes on from where it was
+/// rather than jumping.
 #[test]
 fn the_mark_of_the_workspace_in_use_moves_its_leading_edge_first_where_it_stretches() {
     let start = Instant::now();
     let early = start + STRETCH / 4;
+    let (one, two) = ((1, (0.0, 10.0)), (2, (100.0, 110.0)));
     let stretch = widget("DP-1", |s| s.motion = "stretch".into());
-    assert_eq!(
-        stretch.glide_to(Some((0.0, 10.0)), start),
-        Some((0.0, 10.0))
-    );
-    stretch.glide_to(Some((100.0, 110.0)), start);
-    let (left, right) = stretch.glide_to(Some((100.0, 110.0)), early).unwrap();
-    assert!(left == 0.0 && right > 10.0, "to the right: {left}, {right}");
-    assert_eq!(
-        stretch.glide_to(Some((100.0, 110.0)), start + STRETCH),
-        Some((100.0, 110.0))
-    );
-    stretch.glide_to(Some((0.0, 10.0)), start + STRETCH);
-    let (left, right) = (stretch.glide_to(Some((0.0, 10.0)), early + STRETCH)).unwrap();
+    assert_eq!(stretch.glide_to(Some(one), None, start), Some(one.1));
+    stretch.glide_to(Some(two), None, start);
+    let (left, right) = stretch.glide_to(Some(two), None, early).unwrap();
     assert!(
-        left < 100.0 && right == 110.0,
+        (0.0..50.0).contains(&left) && right - left > 20.0,
+        "to the right: {left}, {right}"
+    );
+    let there = start + AT_REST;
+    assert_eq!(stretch.glide_to(Some(two), None, there), Some(two.1));
+    stretch.glide_to(Some(one), None, there);
+    let (left, right) = (stretch.glide_to(Some(one), None, there + STRETCH / 4)).unwrap();
+    assert!(
+        right > 60.0 && right <= 110.0 && right - left > 20.0,
         "to the left: {left}, {right}"
     );
 
     let glide = widget("DP-1", |s| s.motion = "glide".into());
-    glide.glide_to(Some((0.0, 10.0)), start);
-    glide.glide_to(Some((100.0, 110.0)), start);
-    let (left, right) = glide.glide_to(Some((100.0, 110.0)), early).unwrap();
+    glide.glide_to(Some(one), None, start);
+    glide.glide_to(Some(two), None, start);
+    let (left, right) = glide.glide_to(Some(two), None, early).unwrap();
     assert!(
         left > 0.0 && (right - left - 10.0).abs() < 1e-3,
         "{left}, {right}"
     );
-    let turned = glide.glide_to(Some((-50.0, -40.0)), early).unwrap();
+    let three = (3, (-50.0, -40.0));
+    let turned = glide.glide_to(Some(three), None, early).unwrap();
     assert_eq!(turned, (left, right));
-    let end = early + GLIDE;
     assert_eq!(
-        glide.glide_to(Some((-50.0, -40.0)), end),
-        Some((-50.0, -40.0))
+        glide.glide_to(Some(three), None, early + AT_REST),
+        Some(three.1)
     );
+}
+
+/// The stretch's mark from rest on one slot to another, a frame at a time,
+/// to the right and to the left: three frames on, the edge ahead is well on
+/// its way and the one behind has hardly set out; neither ever turns back
+/// or passes its end of the slot it goes to, and the mark is never shorter
+/// than the slots; and it comes to rest on the slot exactly.
+#[test]
+fn from_rest_the_stretch_s_trailing_edge_sets_out_after_its_leading_one() {
+    let (near, far) = ((0.0, 10.0), (100.0, 110.0));
+    for (from, to) in [(near, far), (far, near)] {
+        let start = Instant::now();
+        let w = widget("DP-1", |s| s.motion = "stretch".into());
+        w.glide_to(Some((1, from)), None, start);
+        // How far each edge has got, from 0 to 1, the one ahead first.
+        let way = |ms: u64| {
+            let now = start + Duration::from_millis(ms);
+            let (a0, a1) = w.glide_to(Some((2, to)), None, now).unwrap();
+            assert!(a1 - a0 > 10.0 - 1e-3, "after {ms} ms: {a0} to {a1}");
+            let (left, right) = (
+                (a0 - from.0) / (to.0 - from.0),
+                (a1 - from.1) / (to.1 - from.1),
+            );
+            if to.0 > from.0 {
+                (right, left)
+            } else {
+                (left, right)
+            }
+        };
+        let mut last = way(0);
+        assert_eq!(last, (0.0, 0.0));
+        for ms in (16..=AT_REST.as_millis() as u64).step_by(16) {
+            let (ahead, behind) = way(ms);
+            if ms == 48 {
+                assert!(ahead > 0.25 && behind < ahead / 4.0, "{ahead}, {behind}");
+            }
+            assert!(
+                ahead >= last.0 - 1e-4 && behind >= last.1 - 1e-4,
+                "after {ms} ms: back from {last:?} to {ahead}, {behind}"
+            );
+            assert!(
+                ahead <= 1.0 + 1e-4 && behind <= ahead + 1e-4,
+                "after {ms} ms: {ahead}, {behind}"
+            );
+            last = (ahead, behind);
+        }
+        assert_eq!(w.glide.borrow().place(), to);
+    }
+}
+
+/// Switched on to a third workspace while the mark is on its way to the
+/// second: both edges go on at the speed they have, and keep moving frame
+/// after frame, rather than the one behind standing still until the one
+/// ahead has set out anew.
+#[test]
+fn a_second_switch_keeps_the_mark_moving() {
+    let start = Instant::now();
+    let w = widget("DP-1", |s| s.motion = "stretch".into());
+    let at = |id: i64, ms: u64| {
+        let a0 = (id - 1) as f32 * 100.0;
+        let now = start + Duration::from_millis(ms);
+        w.glide_to(Some((id, (a0, a0 + 10.0))), None, now).unwrap()
+    };
+    at(1, 0);
+    at(2, 0);
+    let (before, turned) = (at(2, 184), at(2, 200));
+    assert_eq!(at(3, 200), turned);
+    let mut last = at(3, 216);
+    assert!(
+        last.0 - turned.0 >= (turned.0 - before.0) / 2.0
+            && last.1 - turned.1 >= (turned.1 - before.1) / 2.0,
+        "a frame before the switch {before:?} to {turned:?}, a frame after to {last:?}"
+    );
+    for ms in (232..=360).step_by(16) {
+        let now = at(3, ms);
+        assert!(
+            now.0 > last.0 + 1.0 && now.1 > last.1 + 1.0,
+            "after {ms} ms: {last:?} to {now:?}"
+        );
+        last = now;
+    }
+}
+
+/// Without motion, a switch has the mark on the workspace, the slots at
+/// their lengths and nothing moving at the first frame after it.
+#[test]
+fn without_motion_the_mark_is_there_at_once() {
+    let start = Instant::now();
+    let w = switched(
+        |s| {
+            s.motion = "none".into();
+            s.names = "tiles".into();
+        },
+        start,
+    );
+    let seven = slot_of(&w, 7, start);
+    assert_eq!(mark_at(&w, start), seven);
+    assert_eq!(slot_of(&w, 7, start + AT_REST), seven);
+    assert!(!w.moving());
+    assert_eq!(w.next_change(&Zoned::now()), None);
 }
 
 /// A bar hidden while Hyprland slides to the workspace draws its widgets
@@ -472,7 +576,7 @@ fn switched(set: impl FnOnce(&mut WorkspacesSettings), start: Instant) -> Worksp
 /// given, with the theme's accent, surface and ink.
 fn frame(w: &Workspaces, now: Instant, outer: Option<Window>) -> (Scene, [Rgba; 3]) {
     let d = hyprland::desktop().unwrap();
-    let v = w.view(&d);
+    let v = w.view_at(&d, now);
     let mut scene = Scene::new();
     scene.set_window(outer);
     let colours = with_pen(|pen| {
@@ -494,16 +598,16 @@ fn geo(w: &Workspaces, v: &View) -> Geo {
 /// From where to where across the scene the mark of the workspace in use
 /// lies at `now`, Plain's reaching 2 past its slot as it is drawn.
 fn mark_at(w: &Workspaces, now: Instant) -> [f32; 2] {
-    let v = w.view(&hyprland::desktop().unwrap());
+    let v = w.view_at(&hyprland::desktop().unwrap(), now);
     let g = geo(w, &v);
-    let (a0, a1) = w.glide_at(&w.glide.borrow(), now);
+    let (a0, a1) = w.glide.borrow().place();
     let wide = if w.mark == Mark::Plain { 2.0 } else { 0.0 };
     [g.p(a0 - wide, 0.0).x, g.p(a1 + wide, 0.0).x]
 }
 
-/// From where to where across the scene workspace `id`'s slot lies.
-fn slot_of(w: &Workspaces, id: i64) -> [f32; 2] {
-    let v = w.view(&hyprland::desktop().unwrap());
+/// From where to where across the scene workspace `id`'s slot lies at `now`.
+fn slot_of(w: &Workspaces, id: i64, now: Instant) -> [f32; 2] {
+    let v = w.view_at(&hyprland::desktop().unwrap(), now);
     let g = geo(w, &v);
     let s = (v.slots.iter())
         .find(|s| matches!(s.what, What::Ws(i) if v.ws[i].id == id))
@@ -513,16 +617,17 @@ fn slot_of(w: &Workspaces, id: i64) -> [f32; 2] {
 
 /// The first moment of the switch that set out at `start` at which the
 /// mark's `edge` (0 behind, 1 ahead) lies within a pixel of the middle of
-/// the slot, and so across its name.
-fn when_the_edge_crosses(
-    w: &Workspaces,
-    start: Instant,
-    edge: usize,
-    [s0, s1]: [f32; 2],
-) -> Instant {
+/// workspace `id`'s slot, and so across its name, with the widget drawn
+/// at every millisecond until then, as the mark is where its last frame
+/// took it.
+fn when_the_edge_crosses(w: &Workspaces, start: Instant, edge: usize, id: i64) -> Instant {
     (0..STRETCH.as_millis() as u64)
         .map(|ms| start + Duration::from_millis(ms))
-        .find(|&now| (mark_at(w, now)[edge] - (s0 + s1) / 2.0).abs() < 1.0)
+        .find(|&now| {
+            frame(w, now, None);
+            let [s0, s1] = slot_of(w, id, now);
+            (mark_at(w, now)[edge] - (s0 + s1) / 2.0).abs() < 1.0
+        })
         .expect("a moment the edge crosses the slot")
 }
 
@@ -546,8 +651,8 @@ fn same_hue(a: Rgba, b: Rgba) -> bool {
 fn part_way_the_workspace_switched_to_keeps_its_own_colour_until_the_mark_reaches_it() {
     let start = Instant::now();
     let w = switched(|s| s.names = "tiles".into(), start);
-    let seven = slot_of(&w, 7);
-    let now = when_the_edge_crosses(&w, start, 1, seven);
+    let now = when_the_edge_crosses(&w, start, 1, 7);
+    let seven = slot_of(&w, 7, now);
     let (scene, [gold, _, ink]) = frame(&w, now, None);
     let [m0, m1] = mark_at(&w, now);
     let on_seven = texts_within(&scene, seven);
@@ -576,8 +681,8 @@ fn part_way_the_workspace_switched_to_keeps_its_own_colour_until_the_mark_reache
 fn part_way_the_workspace_left_keeps_the_lit_colour_where_the_mark_still_covers_it() {
     let start = Instant::now();
     let w = switched(|s| s.names = "tiles".into(), start);
-    let four = slot_of(&w, 4);
-    let now = when_the_edge_crosses(&w, start, 0, four);
+    let now = when_the_edge_crosses(&w, start, 0, 4);
+    let four = slot_of(&w, 4, now);
     let outer = Window::new([Point::new(0.0, 8.0), Point::new(2000.0, 40.0)]);
     let (scene, [gold, _, ink]) = frame(&w, now, Some(outer));
     let [m0, m1] = mark_at(&w, now);
@@ -604,8 +709,8 @@ fn part_way_the_workspace_left_keeps_the_lit_colour_where_the_mark_still_covers_
 fn on_the_solid_looks_the_text_under_the_mark_is_dark_and_beside_it_its_own() {
     let start = Instant::now();
     let w = switched(|s| s.names = "segments".into(), start);
-    let seven = slot_of(&w, 7);
-    let now = when_the_edge_crosses(&w, start, 1, seven);
+    let now = when_the_edge_crosses(&w, start, 1, 7);
+    let seven = slot_of(&w, 7, now);
     let (scene, [_, dark, ink]) = frame(&w, now, None);
     let [m0, m1] = mark_at(&w, now);
     let on_seven = texts_within(&scene, seven);
@@ -643,9 +748,9 @@ fn drawn(shape: &dyn Shape, probes: &[Point]) -> Drawn {
 }
 
 /// What `draw_ws` draws in `shade` for each workspace `pick` lets through.
-fn drawn_in(w: &Workspaces, shade: Shade, pick: impl Fn(&Ws) -> bool) -> Vec<Drawn> {
+fn drawn_in(w: &Workspaces, shade: Shade, now: Instant, pick: impl Fn(&Ws) -> bool) -> Vec<Drawn> {
     let d = hyprland::desktop().unwrap();
-    let v = w.view(&d);
+    let v = w.view_at(&d, now);
     let g = geo(w, &v);
     let mut scene = Scene::new();
     with_pen(|pen| {
@@ -705,12 +810,14 @@ fn every_look_is_lit_under_the_moving_mark_and_nowhere_else() {
         let start = Instant::now();
         let w = switched(set, start);
         let look = w.mark;
-        let lit = drawn_in(&w, Shade::Lit, |_| true);
-        let own = drawn_in(&w, Shade::Own, |_| true);
         let probes = probes();
         let (mut lit_seen, mut own_seen) = (0, 0);
+        let mut lit_draws = false;
         for sixth in 1..=5 {
             let now = start + STRETCH * sixth / 6;
+            let lit = drawn_in(&w, Shade::Lit, now, |_| true);
+            let own = drawn_in(&w, Shade::Own, now, |_| true);
+            lit_draws |= lit.iter().any(|d| !own.contains(d));
             let (scene, _) = frame(&w, now, None);
             let [m0, m1] = mark_at(&w, now);
             for shape in &scene.shapes {
@@ -740,12 +847,11 @@ fn every_look_is_lit_under_the_moving_mark_and_nowhere_else() {
             }
         }
         assert!(own_seen > 0, "{look:?}");
-        let lit_draws = lit.iter().any(|d| !own.contains(d));
         assert!(!lit_draws || lit_seen > 0, "{look:?}");
     }
 }
 
-/// For every look, once the stretch from 4 to 7 has had its time: nothing
+/// For every look, once the stretch from 4 to 7 has come to rest: nothing
 /// of the workspaces is cut by a window, 7 is drawn whole in its lit look,
 /// and 4 and 9 whole in their own.
 #[test]
@@ -754,7 +860,8 @@ fn at_rest_the_workspace_in_use_is_drawn_lit_without_a_window_of_its_own() {
         let start = Instant::now();
         let w = switched(set, start);
         let look = w.mark;
-        let (scene, _) = frame(&w, start + STRETCH, None);
+        let rest = start + AT_REST;
+        let (scene, _) = frame(&w, rest, None);
         assert!(
             scene.shapes.iter().all(|s| s.window().is_none()),
             "{look:?}"
@@ -763,14 +870,332 @@ fn at_rest_the_workspace_in_use_is_drawn_lit_without_a_window_of_its_own() {
         let shown: Vec<Drawn> = (scene.shapes.iter())
             .map(|s| drawn(s.as_ref(), &probes))
             .collect();
-        let seven = drawn_in(&w, Shade::Lit, |ws| ws.id == 7);
-        let others = drawn_in(&w, Shade::Own, |ws| ws.id != 7);
-        let seven_own = drawn_in(&w, Shade::Own, |ws| ws.id == 7);
+        let seven = drawn_in(&w, Shade::Lit, rest, |ws| ws.id == 7);
+        let others = drawn_in(&w, Shade::Own, rest, |ws| ws.id != 7);
+        let seven_own = drawn_in(&w, Shade::Own, rest, |ws| ws.id == 7);
         for d in seven.iter().chain(&others) {
             assert!(shown.contains(d), "{look:?}: {:?} missing", d.0);
         }
         for d in seven_own.iter().filter(|d| !seven.contains(d)) {
             assert!(!shown.contains(d), "{look:?}: 7's own {:?} shows", d.0);
         }
+    }
+}
+
+// ── The slots on the way ─────────────────────────────────────────────────────
+
+/// The widget down a bar 40 thick on eDP-1, in the look that shows the
+/// apps of the workspace in use, whose slot is longer than the others'.
+fn active_down() -> Workspaces {
+    let mut settings = Config::default().workspaces.clone();
+    settings.marks = "apps".into();
+    settings.apps = "active".into();
+    settings.motion = "stretch".into();
+    let mut w = Workspaces::new(&settings, 12.0, Fit::new(Orientation::Vertical, 40.0));
+    w.set_monitor("eDP-1");
+    w
+}
+
+/// Five workspaces on eDP-1, `shown` in use: a window on 1 and on 4, those
+/// of `on_two` on 2, and none on 3 and 5.
+fn five(shown: i64, on_two: &[&str]) -> Desktop {
+    let on = |id: i64| -> Vec<&str> {
+        match id {
+            1 => vec!["zen"],
+            2 => on_two.to_vec(),
+            4 => vec!["steam"],
+            _ => Vec::new(),
+        }
+    };
+    let mut d = desktop(shown, None);
+    d.monitors.truncate(1);
+    d.monitors[0].name = "eDP-1".into();
+    d.specials.clear();
+    d.workspaces = (1..=5)
+        .map(|id| Workspace {
+            id,
+            name: id.to_string(),
+            monitor: "eDP-1".into(),
+            windows: on(id).len() as u32,
+            special: false,
+            title: String::new(),
+            layout: "master".into(),
+        })
+        .collect();
+    let window = d.clients[0].clone();
+    d.clients = (1..=5)
+        .flat_map(|id| {
+            let window = window.clone();
+            (on(id).into_iter().enumerate()).map(move |(j, class)| Client {
+                address: format!("{id}{j}"),
+                class: class.into(),
+                workspace: id,
+                ..window.clone()
+            })
+        })
+        .collect();
+    d
+}
+
+/// `d` without workspace `id` and its windows, as Hyprland drops a
+/// workspace left empty once another is in use.
+fn without(mut d: Desktop, id: i64) -> Desktop {
+    d.workspaces.retain(|w| w.id != id);
+    d.clients.retain(|c| c.workspace != id);
+    d
+}
+
+/// Where workspace `id`'s slot starts along the bar at `now` and how long
+/// it is, at the shipped size; none once it is off the bar. The start is
+/// from the widget's middle, which is where the bar puts it.
+fn laid_at(w: &Workspaces, id: i64, now: Instant) -> Option<(f32, f32)> {
+    let v = w.view_at(&hyprland::desktop().unwrap(), now);
+    (v.slots.iter())
+        .find(|s| matches!(s.what, What::Ws(i) if v.ws[i].id == id))
+        .map(|s| (s.at - v.total / 2.0, s.len))
+}
+
+/// The marks' whole length at `now`, at the shipped size.
+fn total_at(w: &Workspaces, now: Instant) -> f32 {
+    w.view_at(&hyprland::desktop().unwrap(), now).total
+}
+
+/// Switched from 1 to the next workspace and to the last, at every frame of
+/// the stretch: each text that shows, a name, a count or the letter of an
+/// app without an icon, lies inside the slot of a workspace, as the name
+/// and the apps of the workspace in use do at rest, although the slot of
+/// the workspace left is still shrinking and that of the one switched to
+/// still growing.
+#[test]
+fn on_the_way_no_workspace_shows_its_name_or_its_apps_past_its_own_slot() {
+    for to in [2, 5] {
+        hyprland::stand_in(five(1, &["kitty"]));
+        let w = active_down();
+        frame(&w, Instant::now(), None);
+        hyprland::stand_in(five(to, &["kitty"]));
+        let d = hyprland::desktop().unwrap();
+        let start = hyprland::changed_at().unwrap();
+        for ms in (0..=STRETCH.as_millis() as u64).step_by(16) {
+            let now = start + Duration::from_millis(ms);
+            let (scene, _) = frame(&w, now, None);
+            let v = w.view_at(&d, now);
+            let g = geo(&w, &v);
+            let slots: Vec<[f32; 2]> = (v.slots.iter())
+                .filter(|s| matches!(s.what, What::Ws(_)))
+                .map(|s| [g.p(s.at, 0.0).y, g.p(s.at + s.len, 0.0).y])
+                .collect();
+            for text in scene.shapes.iter().filter(|s| s.coverage().is_some()) {
+                let [p0, p1] = text.bounds();
+                if p1.y <= p0.y || p1.x <= p0.x {
+                    continue;
+                }
+                assert!(
+                    (slots.iter()).any(|[a0, a1]| p0.y >= a0 - 1.5 && p1.y <= a1 + 1.5),
+                    "to {to} after {ms} ms: a text from {} to {} down the bar, the slots {slots:?}",
+                    p0.y,
+                    p1.y
+                );
+            }
+        }
+    }
+}
+
+/// Switched from 1 to 5, the marks of 2, 3 and 4 end 40 nearer the start,
+/// where 1's slot was long: a frame after the switch they have moved a
+/// little of that way, not all of it.
+#[test]
+fn the_marks_after_the_workspace_left_move_over_the_frames_not_at_once() {
+    hyprland::stand_in(five(1, &["kitty"]));
+    let w = active_down();
+    let before = Instant::now();
+    frame(&w, before, None);
+    let start_of = |now| {
+        let (at, _) = laid_at(&w, 2, now).unwrap();
+        at + total_at(&w, now) / 2.0
+    };
+    let rest = start_of(before);
+    hyprland::stand_in(five(5, &["kitty"]));
+    let start = hyprland::changed_at().unwrap();
+    frame(&w, start, None);
+    let first = start_of(start + FRAME);
+    assert!(
+        first != rest && (first - rest).abs() < 10.0,
+        "from {rest} to {first} in a frame"
+    );
+    let end = start_of(start + STRETCH);
+    assert!((end - rest).abs() > 30.0, "from {rest} to {end} in the end");
+}
+
+/// Switched from 1, with one window, to 2, with three, the widget ends 32
+/// longer at the shipped size: its length, which the bar lays the capsule
+/// and the widgets after it out by, is not there at once.
+#[test]
+fn the_widget_s_length_follows_the_switch_over_the_frames_not_at_once() {
+    hyprland::stand_in(five(1, &["kitty", "firefox", "code"]));
+    let w = active_down();
+    frame(&w, Instant::now(), None);
+    let rest = w.length();
+    hyprland::stand_in(five(2, &["kitty", "firefox", "code"]));
+    let first = w.length();
+    assert!(
+        (first - rest).abs() < 4.0 * w.k,
+        "from {rest} to {first} at once"
+    );
+    std::thread::sleep(STRETCH + FRAME);
+    let end = w.length();
+    assert!(
+        (end - rest).abs() > 30.0 * w.k,
+        "from {rest} to {end} in the end"
+    );
+}
+
+// ── A workspace that vanishes ────────────────────────────────────────────────
+
+/// The switches after which Hyprland drops the workspace left: from the
+/// first workspace, from one in the middle and from the last, each to the
+/// workspace given second, with the one that vanishes third.
+const VANISHING: [(i64, i64, i64); 3] = [(1, 2, 1), (3, 1, 3), (5, 4, 5)];
+
+/// The widget at rest on `from`, then switched to `to` with `gone` dropped,
+/// and when that was.
+fn vanished(from: i64, to: i64, gone: i64) -> (Workspaces, Instant) {
+    hyprland::stand_in(five(from, &["kitty"]));
+    let w = active_down();
+    frame(&w, Instant::now(), None);
+    hyprland::stand_in(without(five(to, &["kitty"]), gone));
+    (w, hyprland::changed_at().unwrap())
+}
+
+/// A workspace Hyprland drops as it is left stays on the bar while its slot
+/// shrinks, frame after frame and never at once, and the marks' whole
+/// length follows without a jump, with the mark of the workspace in use
+/// inside it all the way.
+#[test]
+fn a_workspace_that_vanishes_shrinks_over_the_frames() {
+    for (from, to, gone) in VANISHING {
+        let (w, start) = vanished(from, to, gone);
+        let (_, long) = laid_at(&w, gone, start).expect("still on the bar");
+        let mut last = (long, total_at(&w, start));
+        for ms in (16..=STRETCH.as_millis() as u64 + 32).step_by(16) {
+            let now = start + Duration::from_millis(ms);
+            frame(&w, now, None);
+            let len = laid_at(&w, gone, now).map_or(0.0, |(_, len)| len);
+            let total = total_at(&w, now);
+            if ms == 16 {
+                assert!(len > long / 2.0, "{gone}: from {long} to {len} in a frame");
+            }
+            assert!(
+                len <= last.0 && (total - last.1).abs() < 10.0,
+                "{gone} after {ms} ms: from {last:?} to {len} of {total}"
+            );
+            let (m0, m1) = w.glide.borrow().place();
+            assert!(
+                m0 > -1.0 && m1 < total + 1.0,
+                "{gone} after {ms} ms: the mark from {m0} to {m1} of {total}"
+            );
+            last = (len, total);
+        }
+        assert_eq!(last.0, 0.0, "{gone}");
+    }
+}
+
+/// Once its slot has shrunk to nothing, the workspace is off the bar, and
+/// the bar is as one that never showed it. Its going moves nothing: the
+/// others lie in the frame after it as they did in the frame before.
+#[test]
+fn once_shrunk_a_vanished_workspace_is_gone() {
+    for (from, to, gone) in VANISHING {
+        let (w, start) = vanished(from, to, gone);
+        let others = |now| -> Vec<(f32, f32)> {
+            (1..=5)
+                .filter_map(|id| laid_at(&w, id, now).filter(|_| id != gone))
+                .collect()
+        };
+        let (mut last, mut before) = (start, others(start));
+        let dropped = (0..=STRETCH.as_millis() as u64 + 32)
+            .map(|ms| start + Duration::from_millis(ms))
+            .find(|&now| {
+                frame(&w, now, None);
+                let off = laid_at(&w, gone, now).is_none();
+                if !off {
+                    (last, before) = (now, others(now));
+                }
+                off
+            })
+            .expect("a frame without it");
+        assert!(last > start + STRETCH / 2, "{gone}: off the bar too soon");
+        let after = others(dropped);
+        for (b, a) in before.iter().zip(&after) {
+            assert!(
+                (b.0 - a.0).abs() < 1.0 && (b.1 - a.1).abs() < 1.0,
+                "{gone}: {before:?} with it, {after:?} without"
+            );
+        }
+        let rest = dropped + AT_REST;
+        frame(&w, rest, None);
+        let fresh = active_down();
+        frame(&fresh, rest, None);
+        assert_eq!(others(rest).len(), 4, "{gone}");
+        assert_eq!(total_at(&w, rest), total_at(&fresh, rest), "{gone}");
+        assert!(w.kept.borrow().iter().all(|k| k.id != gone), "{gone}");
+        assert!(!shown(&w).contains(&gone.to_string()), "{gone}");
+    }
+}
+
+/// While it shrinks, a click where it lies goes nowhere, and the wheel
+/// doesn't step to it: Hyprland would make the workspace anew.
+#[test]
+fn a_vanishing_workspace_takes_no_press() {
+    let active = |s: &mut WorkspacesSettings| {
+        s.marks = "apps".into();
+        s.apps = "active".into();
+    };
+    hyprland::stand_in(desktop(9, None));
+    let hyprland = Answering::new(true, &[]);
+    let w = widget("DP-1", active);
+    let on_9 = on_workspace(&w, 9);
+    hyprland::stand_in(without(desktop(7, None), 9));
+    assert_eq!(
+        w.press_bar(on_workspace(&w, 9), Button::Left),
+        BarPress::Usual
+    );
+    assert_eq!(w.press_bar(on_9, Button::Left), BarPress::Usual);
+    w.scroll(1.0);
+    assert!(!shown(&w).contains('9'), "{}", shown(&w));
+    assert_eq!(asked(&hyprland, 0), Vec::<String>::new());
+}
+
+// ── Frames ───────────────────────────────────────────────────────────────────
+
+/// At rest the widget asks for nothing. A change of the desktop has it
+/// drawn a frame later, and from then it is in motion, which has the bar
+/// drawn at the compositor's frames rather than at a timer's, until the
+/// mark and the slots have come to rest; without motion, it never is.
+#[test]
+fn the_widget_is_moving_while_a_switch_is_under_way_and_still_after() {
+    let draw = |w: &Workspaces| with_pen(|pen| w.draw(&mut Scene::new(), middle(), pen));
+    let timer = |w: &Workspaces| w.next_change(&Zoned::now());
+    for (motion, moves) in [("stretch", true), ("glide", true), ("none", false)] {
+        hyprland::stand_in(desktop(4, None));
+        let w = widget("DP-1", |s| s.motion = motion.into());
+        draw(&w);
+        assert!(!w.moving(), "{motion}");
+        assert_eq!(timer(&w), None, "{motion}");
+        hyprland::stand_in(desktop(7, None));
+        assert_eq!(timer(&w), moves.then_some(FRAME), "{motion}");
+        draw(&w);
+        assert_eq!(w.moving(), moves, "{motion}");
+        assert_eq!(timer(&w), None, "{motion}");
+        let began = Instant::now();
+        let stopped = until(|| {
+            draw(&w);
+            !w.moving()
+        });
+        assert!(stopped, "{motion}");
+        if moves {
+            let took = began.elapsed();
+            assert!(took > GLIDE / 2, "{motion}: still after {took:?}");
+        }
+        assert_eq!(timer(&w), None, "{motion}");
     }
 }
