@@ -143,6 +143,12 @@ export type IconSet =
     | "tabler"
     | "phosphor"
     | "material_symbols"
+    | "phosphor_fill"
+    | "phosphor_thin"
+    | "solar_duotone"
+    | "picon"
+    | "glyphs_poly"
+    | "freehand"
 
 export type Radius = number | {
     top_left: number?,
@@ -801,6 +807,12 @@ declare IconSet: {
     Tabler: IconSet,
     Phosphor: IconSet,
     MaterialSymbols: IconSet,
+    PhosphorFill: IconSet,
+    PhosphorThin: IconSet,
+    SolarDuotone: IconSet,
+    Picon: IconSet,
+    GlyphsPoly: IconSet,
+    Freehand: IconSet,
     Shell: "shell",
 }
 

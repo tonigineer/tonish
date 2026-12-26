@@ -13,13 +13,16 @@ tonish scales each set round its middle so that its drawings stand as high as to
 | Game Icons | `game-icons` | Lorc, Delapouite, Sbed, Skoll and Lord Berandas, of GameIcons | <https://game-icons.net>, <https://github.com/game-icons/icons> | `@iconify-json/game-icons` 1.2.4 | CC BY 3.0 |
 | Fluent Emoji Flat | `fluent-emoji-flat` | Microsoft Corporation | <https://github.com/microsoft/fluentui-emoji> | `@iconify-json/fluent-emoji-flat` 1.2.6 | MIT |
 | IconPark TwoTone | `icon-park-twotone` | ByteDance | <https://github.com/bytedance/IconPark>, 1.4.2 | `@iconify-json/icon-park-twotone` 1.2.4 | Apache 2.0 |
-| Solar Broken | `solar` | 480 Design | <https://www.figma.com/community/file/1166831539721848736> | `@iconify-json/solar` 1.2.16 | CC BY 4.0 |
+| Solar Broken, Solar Bold Duotone | `solar` | 480 Design | <https://www.figma.com/community/file/1166831539721848736> | `@iconify-json/solar` 1.2.16 | CC BY 4.0 |
 | Streamline Kameleon | `streamline-kameleon-color` | Streamline | <https://streamlinehq.com>, <https://github.com/webalys-hq/streamline-vectors> | `@iconify-json/streamline-kameleon-color` 1.2.3 | CC BY 4.0 |
 | Streamline Plump | `streamline-plump` | Streamline | <https://streamlinehq.com>, <https://github.com/webalys-hq/streamline-vectors> | `@iconify-json/streamline-plump` 1.2.0 | CC BY 4.0 |
 | Lucide | `lucide` | Lucide Contributors | <https://github.com/lucide-icons/lucide> | `@iconify-json/lucide` 1.2.169 | ISC |
 | Tabler | `tabler` | Paweł Kuna | <https://github.com/tabler/tabler-icons>, 3.61.0 | `@iconify-json/tabler` 1.2.54 | MIT |
-| Phosphor | `phosphor` | Phosphor Icons | <https://github.com/phosphor-icons/core>, 2.1.1 | `@iconify-json/ph` 1.2.2 | MIT |
+| Phosphor, Phosphor Fill, Phosphor Thin | `phosphor` | Phosphor Icons | <https://github.com/phosphor-icons/core>, 2.1.1 | `@iconify-json/ph` 1.2.2 | MIT |
 | Material Symbols | `material-symbols` | Google | <https://github.com/google/material-design-icons> | `@iconify-json/material-symbols` 1.2.103 | Apache 2.0 |
+| Picon | `picon` | Picon Contributors | <https://github.com/yne/picon> | `@iconify-json/picon` 1.2.0 | OFL 1.1 |
+| Glyphs Poly | `glyphs-poly` | Goran Spasojevic | <https://github.com/gorango/glyphs> | `@iconify-json/glyphs-poly` 1.2.0 | MIT |
+| Streamline Freehand | `streamline-freehand` | Streamline | <https://streamlinehq.com>, <https://github.com/webalys-hq/streamline-vectors> | `@iconify-json/streamline-freehand` 1.2.1 | CC BY 4.0 |
 
 `tonish` holds drawings made for tonish in a set's manner, for an icon the set lacks, named after the set's own as `memory-broken` is after Solar Broken's. They are tonish's own, as the rest of tonish is, and `fetch.py` doesn't write them.
 

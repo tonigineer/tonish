@@ -2038,12 +2038,23 @@ mod tests {
         }
     }
 
+    /// The sets drawn filled or in colour.
+    const FILLED: [IconSet; 7] = [
+        IconSet::GameIcons,
+        IconSet::FluentEmoji,
+        IconSet::Kameleon,
+        IconSet::PhosphorFill,
+        IconSet::SolarDuotone,
+        IconSet::Picon,
+        IconSet::GlyphsPoly,
+    ];
+
     /// The sets drawn filled or in colour have no line of their own, and
     /// take the style's, as tonish's own icons would be drawn in it; a set
     /// with a line keeps it in every style, in its drawing's units.
     #[test]
     fn a_set_without_a_line_takes_its_style_s() {
-        for set in [IconSet::GameIcons, IconSet::FluentEmoji, IconSet::Kameleon] {
+        for set in FILLED {
             for style in IconStyle::ALL {
                 assert_eq!(lines(set, style), lines(IconSet::Tonish, style), "{set:?}");
             }
@@ -2093,7 +2104,7 @@ mod tests {
 
     #[test]
     fn a_set_of_filled_shapes_has_filled_stand_ins() {
-        for set in [IconSet::GameIcons, IconSet::FluentEmoji, IconSet::Kameleon] {
+        for set in FILLED {
             let (symbol, stand_in) = stand_in(set, IconStyle::Thin);
             let filled = mask(tonish(symbol, IconStyle::Filled), Layer::Ink, 30).unwrap();
             assert!(stand_in == filled, "{set:?}");
