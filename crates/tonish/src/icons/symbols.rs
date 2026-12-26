@@ -20,7 +20,7 @@ use renderer::{Bitmap, Pixmap, Point, Rgba, Scene};
 use serde::Deserialize;
 
 use super::logos::Logo;
-use super::sets::{Drawing, IconSet};
+use super::sets::{Drawing, IconSet, StandIn};
 use crate::config::{BadgeColors, BadgeCorner, BadgeStyle, Config};
 use crate::sync::lock;
 use crate::theme::Theme;
@@ -896,13 +896,6 @@ impl IconStyle {
         IconStyle::ALL.into_iter().find(|s| s.value() == value)
     }
 
-    /// Whether it draws a symbol's shapes solid, so that what lies on one,
-    /// as an app's letter on its [`Symbol::Tile`], is cut out of it in the
-    /// bar's colour rather than written in the icon's.
-    pub fn fills(self) -> bool {
-        matches!(self.manner().fill, Fill::Solid { .. })
-    }
-
     fn manner(self) -> Manner {
         let line = |width| Manner {
             fill: Fill::None,
@@ -987,6 +980,48 @@ impl Icon {
         self.set.keeps_colours() && self.drawing() != Drawing::Own
     }
 
+    /// How tonish draws it for a set that lacks it, and none for a set's own
+    /// drawing or for tonish's own set.
+    fn stand_in(self) -> Option<StandIn> {
+        (self.drawing() == Drawing::Own)
+            .then(|| self.set.stand_in())
+            .flatten()
+    }
+
+    /// How its parts are drawn where tonish draws them: in the style, or as
+    /// its set's stand-in, whose line is the set's as it lands on tonish's
+    /// grid, since a stand-in isn't scaled by the set's fit.
+    fn manner(self) -> Manner {
+        let Some(stand_in) = self.stand_in() else {
+            return self.style.manner();
+        };
+        // A set without a line of its own is one of filled shapes, which
+        // take no line.
+        let Some(width) = self.set.line().filter(|_| stand_in != StandIn::Filled) else {
+            return IconStyle::Filled.manner();
+        };
+        let line = Manner {
+            fill: Fill::None,
+            width: width * self.set.fit(),
+            square: false,
+            round: 1.0,
+            glow: false,
+        };
+        match stand_in {
+            StandIn::Filled => IconStyle::Filled.manner(),
+            StandIn::Line => line,
+            StandIn::Square => Manner {
+                square: true,
+                round: 0.0,
+                ..line
+            },
+            StandIn::TwoTone => Manner {
+                fill: Fill::Faint,
+                ..line
+            },
+        }
+    }
+
     /// A set's drawing takes no style but Glow, whose halo is the drawing's
     /// own ink blurred, for every set drawn in one colour.
     fn glows(self) -> bool {
@@ -996,7 +1031,7 @@ impl Icon {
     /// The layers it draws, the lowest first.
     fn layers(self) -> &'static [Layer] {
         match self.drawing() {
-            Drawing::Own => self.style.layers(),
+            Drawing::Own if self.stand_in().is_none() => self.style.layers(),
             // tonish's slash takes the icon's colour, over the set's own.
             Drawing::Slash(_) if self.keeps_colours() => &[Layer::Ink],
             _ if self.keeps_colours() => &[],
@@ -1162,10 +1197,9 @@ fn fills(out: &mut String, parts: &[Part], m: Manner, ink: &str) {
 const HALO: f32 = 1.8;
 const BLUR: f32 = 1.3;
 
-/// `symbol`'s `layer` in `style`, in `ink`, as an SVG whose 24 units are
-/// `px` pixels, with `margin` pixels round them.
-fn svg(symbol: Symbol, style: IconStyle, layer: Layer, ink: &str, px: u32, margin: u32) -> String {
-    let m = style.manner();
+/// `symbol`'s `layer` in the manner `m`, in `ink`, as an SVG whose 24 units
+/// are `px` pixels, with `margin` pixels round them.
+fn svg(symbol: Symbol, m: Manner, layer: Layer, ink: &str, px: u32, margin: u32) -> String {
     let parts = symbol.parts();
     let (mut defs, mut body) = (String::new(), String::new());
     match layer {
@@ -1218,13 +1252,15 @@ fn mask(icon: Icon, layer: Layer, px: u32) -> Option<Arc<[u8]>> {
     RENDERED.with(|n| n.set(n.get() + 1));
     let margin = icon.margin(px);
     let whole = px + 2 * margin;
-    let mut mask = match (icon.drawing(), layer) {
-        (Drawing::Own, _) => {
-            let svg = svg(icon.symbol, icon.style, layer, WHITE, px, margin);
+    let own = icon.drawing() == Drawing::Own;
+    let mut mask = match layer {
+        // A stand-in's halo is its ink blurred, as its set's drawings' are.
+        Layer::Accent if !own || icon.stand_in().is_some() => mask(icon, Layer::Ink, px)?.to_vec(),
+        _ if own => {
+            let svg = svg(icon.symbol, icon.manner(), layer, WHITE, px, margin);
             super::mask(svg.as_bytes(), whole, whole as f32, false)?
         }
-        (_, Layer::Accent) => mask(icon, Layer::Ink, px)?.to_vec(),
-        (_, Layer::Ink) => inked(icon, px, margin)?,
+        _ => inked(icon, px, margin)?,
     };
     if layer == Layer::Accent && icon.glows() {
         blur(&mut mask, whole as usize, BLUR * px as f32 / 24.0);
@@ -1552,6 +1588,19 @@ impl Symbols {
         }
     }
 
+    /// Whether `symbol`'s shapes are drawn solid, so that what lies on one,
+    /// as an app's letter on its [`Symbol::Tile`], is cut out of it in the
+    /// bar's colour rather than written in the icon's. A stand-in follows
+    /// its set rather than the style.
+    pub fn fills(&self, symbol: Symbol) -> bool {
+        let icon = Icon {
+            set: self.set,
+            symbol,
+            style: self.style,
+        };
+        icon.drawing() == Drawing::Own && matches!(icon.manner().fill, Fill::Solid { .. })
+    }
+
     /// `symbol` in its box `side` logical pixels square round `center`, in
     /// `color`, and its accent, if its style has one, under it. A set that
     /// keeps its own colours keeps them, but fades with `color`'s alpha
@@ -1596,8 +1645,9 @@ impl Symbols {
 
     /// As [`Symbols::draw`], but tonish's own drawing filled whatever the
     /// style, so that it is solid and in one tone, for a symbol too small
-    /// for a style's lines and second tone, as one in a badge is. A set's
-    /// drawing takes no style, and is drawn as ever.
+    /// for a style's lines and second tone, as one in a badge is, and for a
+    /// stand-in's line too. A set's drawing takes no style, and is drawn as
+    /// ever.
     pub fn draw_filled(
         &self,
         scene: &mut Scene,
@@ -1608,7 +1658,11 @@ impl Symbols {
         color: Rgba,
     ) {
         let style = IconStyle::Filled;
-        self.draw_in(self.set, style, scene, pen, symbol, center, side, color);
+        let set = match self.set.drawing(symbol) {
+            Drawing::Own => IconSet::Tonish,
+            _ => self.set,
+        };
+        self.draw_in(set, style, scene, pen, symbol, center, side, color);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1877,7 +1931,7 @@ mod tests {
         for style in one_colour() {
             for symbol in Symbol::ALL {
                 let coloured = pixmap(tonish(symbol, style), 30, Layer::Ink, color).unwrap();
-                let svg = svg(symbol, style, Layer::Ink, "#3080c0", 30, 0);
+                let svg = svg(symbol, style.manner(), Layer::Ink, "#3080c0", 30, 0);
                 let drawn = super::super::svg_within(svg.as_bytes(), 30, 30.0).unwrap();
                 let pairs = coloured
                     .rgba()
@@ -2001,6 +2055,73 @@ mod tests {
         }
     }
 
+    // ── Stand-ins ────────────────────────────────────────────────────────────
+
+    /// The first of the symbols `set` lacks, as the set's stand-in draws it
+    /// in `style`, 30 pixels square.
+    fn stand_in(set: IconSet, style: IconStyle) -> (Symbol, Arc<[u8]>) {
+        let lacked = |s: &Symbol| set.drawing(*s) == Drawing::Own;
+        let symbol = Symbol::ALL.into_iter().find(lacked).unwrap();
+        let icon = Icon { set, symbol, style };
+        (symbol, mask(icon, Layer::Ink, 30).unwrap())
+    }
+
+    /// A set with a line has its stand-ins drawn with it, as wide as it
+    /// lands on tonish's grid: round for most, square for pixel art, and
+    /// over a faint fill for IconPark's two tones.
+    #[test]
+    fn a_stand_in_s_line_is_its_set_s() {
+        for set in IconSet::ALL.into_iter().skip(1) {
+            let Some(line) = set.line() else {
+                continue;
+            };
+            let like = match set {
+                IconSet::Pixelarticons => IconStyle::Square,
+                IconSet::IconPark => IconStyle::Duotone,
+                _ => IconStyle::Line,
+            };
+            let manner = Manner {
+                width: line * set.fit(),
+                ..like.manner()
+            };
+            let (symbol, stand_in) = stand_in(set, IconStyle::Bold);
+            let svg = svg(symbol, manner, Layer::Ink, WHITE, 30, 0);
+            let drawn = super::super::mask(svg.as_bytes(), 30, 30.0, false).unwrap();
+            assert!(stand_in[..] == drawn[..], "{set:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_of_filled_shapes_has_filled_stand_ins() {
+        for set in [IconSet::GameIcons, IconSet::FluentEmoji, IconSet::Kameleon] {
+            let (symbol, stand_in) = stand_in(set, IconStyle::Thin);
+            let filled = mask(tonish(symbol, IconStyle::Filled), Layer::Ink, 30).unwrap();
+            assert!(stand_in == filled, "{set:?}");
+        }
+    }
+
+    /// The tray writes an app's letter on its tile, and cuts it out of a
+    /// solid one. No set draws the tile, so a set's stand-in decides it.
+    #[test]
+    fn a_tile_is_solid_where_the_style_or_its_set_s_stand_in_fills_it() {
+        let fills = |set, style, symbol| {
+            let symbols = Symbols {
+                set,
+                style,
+                ..Symbols::from_config(&Config::default())
+            };
+            symbols.fills(symbol)
+        };
+        let tile = Symbol::Tile;
+        assert!(fills(IconSet::Tonish, IconStyle::Filled, tile));
+        assert!(fills(IconSet::Tonish, IconStyle::Soft, tile));
+        assert!(!fills(IconSet::Tonish, IconStyle::Line, tile));
+        assert!(fills(IconSet::GameIcons, IconStyle::Line, tile));
+        assert!(!fills(IconSet::Solar, IconStyle::Filled, tile));
+        // A set's own drawing is no shape of tonish's to cut a letter from.
+        assert!(!fills(IconSet::GameIcons, IconStyle::Filled, Symbol::Cpu));
+    }
+
     // ── Glow's halo ──────────────────────────────────────────────────────────
 
     /// Glow's halo, `px` across, blurred by resvg's own `feGaussianBlur`
@@ -2014,10 +2135,17 @@ mod tests {
             r#"<defs><filter id="halo" filterUnits="userSpaceOnUse" x="{}" y="{}" width="{side}" height="{side}"><feGaussianBlur stdDeviation="{BLUR}"/></filter>"#,
             -out, -out
         );
-        let svg = svg(symbol, IconStyle::Glow, Layer::Accent, WHITE, px, margin)
-            .replacen("<defs>", &filter, 1)
-            .replacen("</defs>", r#"</defs><g filter="url(#halo)">"#, 1)
-            .replacen("</svg>", "</g></svg>", 1);
+        let svg = svg(
+            symbol,
+            IconStyle::Glow.manner(),
+            Layer::Accent,
+            WHITE,
+            px,
+            margin,
+        )
+        .replacen("<defs>", &filter, 1)
+        .replacen("</defs>", r#"</defs><g filter="url(#halo)">"#, 1)
+        .replacen("</svg>", "</g></svg>", 1);
         let whole = px + 2 * margin;
         super::super::mask(svg.as_bytes(), whole, whole as f32, false).unwrap()
     }

@@ -336,7 +336,7 @@ pub(super) const BADGE_STYLE: [(&str, &str); 3] = [
 
 /// The global `IconSet`, as [`ORIENTATION`] is `Orientation`, for
 /// [`IconSet`](crate::icons::sets::IconSet).
-pub(super) const ICON_SET: [(&str, &str); 9] = [
+pub(super) const ICON_SET: [(&str, &str); 13] = [
     ("Tonish", "tonish"),
     ("Pixelarticons", "pixelarticons"),
     ("Pepicons", "pepicons"),
@@ -346,6 +346,10 @@ pub(super) const ICON_SET: [(&str, &str); 9] = [
     ("Solar", "solar"),
     ("Kameleon", "kameleon"),
     ("Plump", "plump"),
+    ("Lucide", "lucide"),
+    ("Tabler", "tabler"),
+    ("Phosphor", "phosphor"),
+    ("MaterialSymbols", "material_symbols"),
 ];
 
 /// Settings take a few lines of arithmetic at most, so a script that runs

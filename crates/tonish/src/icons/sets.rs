@@ -44,10 +44,18 @@ pub enum IconSet {
     Kameleon,
     /// Plump outlines, by Streamline.
     Plump,
+    /// Even round lines, by the Lucide contributors.
+    Lucide,
+    /// Even round lines, by Paweł Kuna.
+    Tabler,
+    /// Soft outlines, by Phosphor Icons.
+    Phosphor,
+    /// Google's rounded outlines.
+    MaterialSymbols,
 }
 
 impl IconSet {
-    pub const ALL: [IconSet; 9] = [
+    pub const ALL: [IconSet; 13] = [
         IconSet::Tonish,
         IconSet::Pixelarticons,
         IconSet::Pepicons,
@@ -57,6 +65,10 @@ impl IconSet {
         IconSet::Solar,
         IconSet::Kameleon,
         IconSet::Plump,
+        IconSet::Lucide,
+        IconSet::Tabler,
+        IconSet::Phosphor,
+        IconSet::MaterialSymbols,
     ];
 
     /// As its author names it, which the settings' window shows.
@@ -71,6 +83,10 @@ impl IconSet {
             IconSet::Solar => "Solar Broken",
             IconSet::Kameleon => "Streamline Kameleon",
             IconSet::Plump => "Streamline Plump",
+            IconSet::Lucide => "Lucide",
+            IconSet::Tabler => "Tabler",
+            IconSet::Phosphor => "Phosphor",
+            IconSet::MaterialSymbols => "Material Symbols",
         }
     }
 
@@ -86,6 +102,10 @@ impl IconSet {
             IconSet::Solar => "solar",
             IconSet::Kameleon => "kameleon",
             IconSet::Plump => "plump",
+            IconSet::Lucide => "lucide",
+            IconSet::Tabler => "tabler",
+            IconSet::Phosphor => "phosphor",
+            IconSet::MaterialSymbols => "material_symbols",
         }
     }
 
@@ -120,6 +140,10 @@ impl IconSet {
             IconSet::Solar => 0.856,
             IconSet::Kameleon => 0.77,
             IconSet::Plump => 0.819,
+            IconSet::Lucide => 0.838,
+            IconSet::Tabler => 0.918,
+            IconSet::Phosphor => 0.94,
+            IconSet::MaterialSymbols => 0.934,
         }
     }
 
@@ -127,13 +151,30 @@ impl IconSet {
     /// drawing's square, as the files in `assets/icons/` have them; none
     /// for tonish's own, whose style sets it, and for the sets that draw
     /// filled shapes or in colour. Pixelarticons and Pepicons fill their
-    /// lines rather than stroke them, two units of 24 and about one of 20.
+    /// lines rather than stroke them, two units of 24 and about one of 20,
+    /// and so do Phosphor, 16 units of 256, and Material Symbols, about
+    /// two of 24.
     pub(super) fn line(self) -> Option<f32> {
         match self {
-            IconSet::Solar | IconSet::Plump => Some(1.5),
+            IconSet::Solar | IconSet::Plump | IconSet::Phosphor => Some(1.5),
             IconSet::IconPark | IconSet::Pixelarticons => Some(2.0),
+            IconSet::Lucide | IconSet::Tabler | IconSet::MaterialSymbols => Some(2.0),
             IconSet::Pepicons => Some(1.2),
             IconSet::Tonish | IconSet::GameIcons | IconSet::FluentEmoji | IconSet::Kameleon => None,
+        }
+    }
+
+    /// None for tonish's own, which the style draws.
+    pub(super) fn stand_in(self) -> Option<StandIn> {
+        match self {
+            IconSet::Tonish => None,
+            IconSet::Pixelarticons => Some(StandIn::Square),
+            IconSet::Pepicons | IconSet::Solar | IconSet::Plump => Some(StandIn::Line),
+            IconSet::Lucide | IconSet::Tabler | IconSet::Phosphor | IconSet::MaterialSymbols => {
+                Some(StandIn::Line)
+            }
+            IconSet::GameIcons | IconSet::FluentEmoji | IconSet::Kameleon => Some(StandIn::Filled),
+            IconSet::IconPark => Some(StandIn::TwoTone),
         }
     }
 
@@ -148,8 +189,27 @@ impl IconSet {
             IconSet::Solar => solar(symbol),
             IconSet::Kameleon => kameleon(symbol),
             IconSet::Plump => plump(symbol),
+            IconSet::Lucide => lucide(symbol),
+            IconSet::Tabler => tabler(symbol),
+            IconSet::Phosphor => phosphor(symbol),
+            IconSet::MaterialSymbols => material_symbols(symbol),
         }
     }
+}
+
+/// How tonish draws what a set lacks, so that it looks like the set's own
+/// whatever the style: a set's drawings take no style, and tonish's own in
+/// the style stood out among them, as a filled icon among Solar's lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StandIn {
+    /// Round lines as wide as the set's.
+    Line,
+    /// The same with square ends and corners, for pixel art.
+    Square,
+    /// The set's line over a faint fill of the same colour.
+    TwoTone,
+    /// Solid shapes, for a set of silhouettes or of coloured badges.
+    Filled,
 }
 
 /// How a set draws a symbol, each SVG a whole file of `assets/icons/`.
@@ -161,7 +221,8 @@ pub(super) enum Drawing {
     Slash(&'static str),
     /// Its drawing at this alpha, for a weaker Wi-Fi or a quieter speaker.
     Dim(&'static str, f32),
-    /// tonish's own symbol, in the style, where the set has nothing near.
+    /// tonish's own symbol where the set has nothing near, in the style for
+    /// tonish's own set and as the set's [`StandIn`] for any other.
     Own,
 }
 
@@ -980,6 +1041,402 @@ fn plump(symbol: Symbol) -> Drawing {
     })
 }
 
+fn lucide(symbol: Symbol) -> Drawing {
+    table!("lucide", symbol, {
+        Symbol::Cpu => File("cpu"),
+        Symbol::Memory => File("memory-stick"),
+        Symbol::Gpu => File("gpu"),
+        Symbol::Drive => File("hard-drive"),
+        Symbol::Activity => File("activity"),
+        Symbol::Package => File("package"),
+        Symbol::Search => File("search"),
+        Symbol::Bluetooth => File("bluetooth"),
+        Symbol::BluetoothOff => File("bluetooth-off"),
+        Symbol::Speaker(0) => File("volume"),
+        Symbol::Speaker(1) => File("volume-1"),
+        Symbol::Speaker(_) => File("volume-2"),
+        Symbol::Muted => File("volume-x"),
+        Symbol::Mic => File("mic"),
+        Symbol::MicMuted => File("mic-off"),
+        Symbol::Shield => File("shield"),
+        Symbol::Guarded => File("shield-check"),
+        Symbol::Unguarded => File("shield-off"),
+        Symbol::Wired => File("ethernet-port"),
+        Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
+        Symbol::Wifi(0) => File("wifi-zero"),
+        Symbol::Wifi(1) => File("wifi-low"),
+        Symbol::Wifi(2) => File("wifi-high"),
+        Symbol::Wifi(_) => File("wifi"),
+        Symbol::Offline => File("wifi-off"),
+        Symbol::Gear => File("settings"),
+        Symbol::Clock => File("clock"),
+        Symbol::Calendar => File("calendar"),
+        Symbol::Thermometer => File("thermometer"),
+        Symbol::Droplet => File("droplet"),
+        Symbol::Ping => File("signal"),
+        Symbol::Upload => File("arrow-up"),
+        Symbol::Download => File("arrow-down"),
+        Symbol::Headphones => File("headphones"),
+        Symbol::Display => File("monitor"),
+        Symbol::Gamepad => File("gamepad"),
+        Symbol::Keyboard => File("keyboard"),
+        Symbol::Mouse => File("mouse"),
+        Symbol::Phone => File("smartphone"),
+        Symbol::Chat => File("message-circle"),
+        Symbol::Terminal => File("terminal"),
+        Symbol::Music => File("music"),
+        Symbol::Layers => File("layers"),
+        Symbol::Bolt => File("zap"),
+        Symbol::Leaf => File("leaf"),
+        Symbol::Gauge => File("gauge"),
+        Symbol::GaugeOff => Slash("gauge"),
+        Symbol::BoltOff => Slash("zap"),
+        Symbol::LeafOff => Slash("leaf"),
+        Symbol::Battery => File("battery"),
+        Symbol::BatteryOff => Slash("battery"),
+        Symbol::Refresh => File("refresh-cw"),
+        Symbol::Install => File("download"),
+        Symbol::News => File("newspaper"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("moon"),
+        Symbol::Sun => File("sun"),
+        Symbol::Stop => File("square"),
+        Symbol::Exclude => File("ban"),
+        Symbol::Include => File("plus-circle"),
+        Symbol::External => File("external-link"),
+        Symbol::Lock => File("lock"),
+        Symbol::Bridge => File("git-commit"),
+        Symbol::Container => File("container"),
+        Symbol::Loopback => File("corner-down-left"),
+        Symbol::Virtual => File("cloud"),
+        Symbol::Close => File("x"),
+        Symbol::Pin => File("pin"),
+        Symbol::ChevronLeft => File("chevron-left"),
+        Symbol::ChevronRight => File("chevron-right"),
+        Symbol::ChevronDown => File("chevron-down"),
+        Symbol::ChevronsUpDown => File("chevrons-up-down"),
+        Symbol::Check => File("check"),
+        Symbol::Plus => File("plus"),
+        Symbol::Undo => File("undo"),
+        Symbol::Power => File("power"),
+        Symbol::LogOut => File("log-out"),
+        Symbol::Restart => File("rotate-ccw"),
+        Symbol::Hibernate => File("snowflake"),
+        Symbol::Firmware => File("microchip"),
+        Symbol::HybridSleep => File("moon-star"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee"),
+        Symbol::Film => Own,
+        Symbol::Play => File("play"),
+        Symbol::Pause => File("pause"),
+        Symbol::Fullscreen => File("maximize"),
+        Symbol::Windowed => File("minimize"),
+        Symbol::Palette => File("palette"),
+        Symbol::Bar => File("panel-top"),
+        Symbol::Info => File("info"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
+    })
+}
+
+fn tabler(symbol: Symbol) -> Drawing {
+    table!("tabler", symbol, {
+        Symbol::Cpu => File("cpu"),
+        Symbol::Memory => File("memory"),
+        Symbol::Gpu => File("gpu"),
+        Symbol::Drive => File("database"),
+        Symbol::Activity => File("activity"),
+        Symbol::Package => File("package"),
+        Symbol::Search => File("search"),
+        Symbol::Bluetooth => File("bluetooth"),
+        Symbol::BluetoothOff => File("bluetooth-off"),
+        Symbol::Speaker(0) => Dim("volume-2", 0.5),
+        Symbol::Speaker(1) => File("volume-2"),
+        Symbol::Speaker(_) => File("volume"),
+        Symbol::Muted => File("volume-off"),
+        Symbol::Mic => File("microphone"),
+        Symbol::MicMuted => File("microphone-off"),
+        Symbol::Shield => File("shield"),
+        Symbol::Guarded => File("shield-check"),
+        Symbol::Unguarded => File("shield-off"),
+        Symbol::Wired => File("plug"),
+        Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
+        Symbol::Wifi(0) => File("wifi-0"),
+        Symbol::Wifi(1) => File("wifi-1"),
+        Symbol::Wifi(2) => File("wifi-2"),
+        Symbol::Wifi(_) => File("wifi"),
+        Symbol::Offline => File("wifi-off"),
+        Symbol::Gear => File("settings"),
+        Symbol::Clock => File("clock"),
+        Symbol::Calendar => File("calendar"),
+        Symbol::Thermometer => File("temperature"),
+        Symbol::Droplet => File("droplet"),
+        Symbol::Ping => File("chart-bar"),
+        Symbol::Upload => File("arrow-up"),
+        Symbol::Download => File("arrow-down"),
+        Symbol::Headphones => File("headphones"),
+        Symbol::Display => File("device-desktop"),
+        Symbol::Gamepad => File("device-gamepad"),
+        Symbol::Keyboard => File("keyboard"),
+        Symbol::Mouse => File("mouse"),
+        Symbol::Phone => File("device-mobile"),
+        Symbol::Chat => File("message-circle"),
+        Symbol::Terminal => File("terminal"),
+        Symbol::Music => File("music"),
+        Symbol::Layers => File("stack"),
+        Symbol::Bolt => File("bolt"),
+        Symbol::Leaf => File("leaf"),
+        Symbol::Gauge => File("gauge"),
+        Symbol::GaugeOff => Slash("gauge"),
+        Symbol::BoltOff => Slash("bolt"),
+        Symbol::LeafOff => Slash("leaf"),
+        Symbol::Battery => File("battery"),
+        Symbol::BatteryOff => Slash("battery"),
+        Symbol::Refresh => File("refresh"),
+        Symbol::Install => File("download"),
+        Symbol::News => File("news"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("moon"),
+        Symbol::Sun => File("sun"),
+        Symbol::Stop => File("square"),
+        Symbol::Exclude => File("ban"),
+        Symbol::Include => File("circle-plus"),
+        Symbol::External => File("external-link"),
+        Symbol::Lock => File("lock"),
+        Symbol::Bridge => File("git-commit"),
+        Symbol::Container => File("container"),
+        Symbol::Loopback => File("corner-down-left"),
+        Symbol::Virtual => File("cloud"),
+        Symbol::Close => File("x"),
+        Symbol::Pin => File("pin"),
+        Symbol::ChevronLeft => File("chevron-left"),
+        Symbol::ChevronRight => File("chevron-right"),
+        Symbol::ChevronDown => File("chevron-down"),
+        Symbol::ChevronsUpDown => File("selector"),
+        Symbol::Check => File("check"),
+        Symbol::Plus => File("plus"),
+        Symbol::Undo => File("arrow-back-up"),
+        Symbol::Power => File("power"),
+        Symbol::LogOut => File("logout"),
+        Symbol::Restart => File("rotate"),
+        Symbol::Hibernate => File("snowflake"),
+        Symbol::Firmware => File("cpu"),
+        Symbol::HybridSleep => File("moon-stars"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee"),
+        Symbol::Film => Own,
+        Symbol::Play => File("play"),
+        Symbol::Pause => File("pause"),
+        Symbol::Fullscreen => File("maximize"),
+        Symbol::Windowed => File("minimize"),
+        Symbol::Palette => File("palette"),
+        Symbol::Bar => File("layout-navbar"),
+        Symbol::Info => File("info-circle"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
+    })
+}
+
+fn phosphor(symbol: Symbol) -> Drawing {
+    table!("phosphor", symbol, {
+        Symbol::Cpu => File("cpu"),
+        Symbol::Memory => File("memory"),
+        Symbol::Gpu => File("graphics-card"),
+        Symbol::Drive => File("hard-drive"),
+        Symbol::Activity => File("activity"),
+        Symbol::Package => File("package"),
+        Symbol::Search => File("magnifying-glass"),
+        Symbol::Bluetooth => File("bluetooth"),
+        Symbol::BluetoothOff => File("bluetooth-slash"),
+        Symbol::Speaker(0) => File("speaker-none"),
+        Symbol::Speaker(1) => File("speaker-low"),
+        Symbol::Speaker(_) => File("speaker-high"),
+        Symbol::Muted => File("speaker-x"),
+        Symbol::Mic => File("microphone"),
+        Symbol::MicMuted => File("microphone-slash"),
+        Symbol::Shield => File("shield"),
+        Symbol::Guarded => File("shield-check"),
+        Symbol::Unguarded => File("shield-slash"),
+        Symbol::Wired => File("plug"),
+        Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
+        Symbol::Wifi(0) => File("wifi-none"),
+        Symbol::Wifi(1) => File("wifi-low"),
+        Symbol::Wifi(2) => File("wifi-medium"),
+        Symbol::Wifi(_) => File("wifi-high"),
+        Symbol::Offline => File("wifi-slash"),
+        Symbol::Gear => File("gear"),
+        Symbol::Clock => File("clock"),
+        Symbol::Calendar => File("calendar"),
+        Symbol::Thermometer => File("thermometer-simple"),
+        Symbol::Droplet => File("drop"),
+        Symbol::Ping => File("chart-bar"),
+        Symbol::Upload => File("arrow-up"),
+        Symbol::Download => File("arrow-down"),
+        Symbol::Headphones => File("headphones"),
+        Symbol::Display => File("monitor"),
+        Symbol::Gamepad => File("game-controller"),
+        Symbol::Keyboard => File("keyboard"),
+        Symbol::Mouse => File("mouse"),
+        Symbol::Phone => File("device-mobile"),
+        Symbol::Chat => File("chat"),
+        Symbol::Terminal => File("terminal"),
+        Symbol::Music => File("music-note"),
+        Symbol::Layers => File("stack"),
+        Symbol::Bolt => File("lightning"),
+        Symbol::Leaf => File("leaf"),
+        Symbol::Gauge => File("gauge"),
+        Symbol::GaugeOff => Slash("gauge"),
+        Symbol::BoltOff => Slash("lightning"),
+        Symbol::LeafOff => Slash("leaf"),
+        Symbol::Battery => File("battery-empty"),
+        Symbol::BatteryOff => Slash("battery-empty"),
+        Symbol::Refresh => File("arrows-clockwise"),
+        Symbol::Install => File("download"),
+        Symbol::News => File("newspaper"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("moon"),
+        Symbol::Sun => File("sun"),
+        Symbol::Stop => File("square"),
+        Symbol::Exclude => File("prohibit"),
+        Symbol::Include => File("plus-circle"),
+        Symbol::External => File("arrow-square-out"),
+        Symbol::Lock => File("lock"),
+        Symbol::Bridge => File("git-commit"),
+        Symbol::Container => File("shipping-container"),
+        Symbol::Loopback => File("arrow-u-down-left"),
+        Symbol::Virtual => File("cloud"),
+        Symbol::Close => File("x"),
+        Symbol::Pin => File("push-pin"),
+        Symbol::ChevronLeft => File("caret-left"),
+        Symbol::ChevronRight => File("caret-right"),
+        Symbol::ChevronDown => File("caret-down"),
+        Symbol::ChevronsUpDown => File("caret-up-down"),
+        Symbol::Check => File("check"),
+        Symbol::Plus => File("plus"),
+        Symbol::Undo => File("arrow-u-up-left"),
+        Symbol::Power => File("power"),
+        Symbol::LogOut => File("sign-out"),
+        Symbol::Restart => File("arrow-counter-clockwise"),
+        Symbol::Hibernate => File("snowflake"),
+        Symbol::Firmware => File("cpu"),
+        Symbol::HybridSleep => File("moon-stars"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee"),
+        Symbol::Film => Own,
+        Symbol::Play => File("play"),
+        Symbol::Pause => File("pause"),
+        Symbol::Fullscreen => File("arrows-out"),
+        Symbol::Windowed => File("arrows-in"),
+        Symbol::Palette => File("palette"),
+        Symbol::Bar => File("browser"),
+        Symbol::Info => File("info"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
+    })
+}
+
+fn material_symbols(symbol: Symbol) -> Drawing {
+    table!("material-symbols", symbol, {
+        Symbol::Cpu => File("memory-outline-rounded"),
+        Symbol::Memory => File("memory-alt-outline-rounded"),
+        Symbol::Gpu => File("developer-board-outline-rounded"),
+        Symbol::Drive => File("hard-drive-outline-rounded"),
+        Symbol::Activity => File("ecg-outline-rounded"),
+        Symbol::Package => File("package-2-outline-rounded"),
+        Symbol::Search => File("search-outline-rounded"),
+        Symbol::Bluetooth => File("bluetooth-outline-rounded"),
+        Symbol::BluetoothOff => File("bluetooth-disabled-outline-rounded"),
+        Symbol::Speaker(0) => File("volume-mute-outline-rounded"),
+        Symbol::Speaker(1) => File("volume-down-outline-rounded"),
+        Symbol::Speaker(_) => File("volume-up-outline-rounded"),
+        Symbol::Muted => File("volume-off-outline-rounded"),
+        Symbol::Mic => File("mic-outline-rounded"),
+        Symbol::MicMuted => File("mic-off-outline-rounded"),
+        Symbol::Shield => File("shield-outline-rounded"),
+        Symbol::Guarded => File("safety-check-outline-rounded"),
+        Symbol::Unguarded => File("remove-moderator-outline-rounded"),
+        Symbol::Wired => File("lan-outline-rounded"),
+        Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
+        Symbol::Wifi(0) => File("signal-wifi-0-bar-outline-rounded"),
+        Symbol::Wifi(1) => File("network-wifi-1-bar-outline-rounded"),
+        Symbol::Wifi(2) => File("network-wifi-2-bar-outline-rounded"),
+        Symbol::Wifi(_) => File("signal-wifi-4-bar-outline-rounded"),
+        Symbol::Offline => File("signal-wifi-off-outline-rounded"),
+        Symbol::Gear => File("settings-outline-rounded"),
+        Symbol::Clock => File("schedule-outline-rounded"),
+        Symbol::Calendar => File("calendar-month-outline-rounded"),
+        Symbol::Thermometer => File("thermometer-outline-rounded"),
+        Symbol::Droplet => File("water-drop-outline-rounded"),
+        Symbol::Ping => File("signal-cellular-alt-outline-rounded"),
+        Symbol::Upload => File("upload-outline-rounded"),
+        Symbol::Download => File("download-outline-rounded"),
+        Symbol::Headphones => File("headphones-outline-rounded"),
+        Symbol::Display => File("monitor-outline-rounded"),
+        Symbol::Gamepad => File("gamepad-outline-rounded"),
+        Symbol::Keyboard => File("keyboard-outline-rounded"),
+        Symbol::Mouse => File("mouse-outline-rounded"),
+        Symbol::Phone => File("mobile-outline-rounded"),
+        Symbol::Chat => File("chat-outline-rounded"),
+        Symbol::Terminal => File("terminal-outline-rounded"),
+        Symbol::Music => File("music-note-outline-rounded"),
+        Symbol::Layers => File("layers-outline-rounded"),
+        Symbol::Bolt => File("bolt-outline-rounded"),
+        Symbol::Leaf => File("eco-outline-rounded"),
+        Symbol::Gauge => File("speed-outline-rounded"),
+        Symbol::GaugeOff => Slash("speed-outline-rounded"),
+        Symbol::BoltOff => Slash("bolt-outline-rounded"),
+        Symbol::LeafOff => Slash("eco-outline-rounded"),
+        Symbol::Battery => File("battery-horiz-000-outline-rounded"),
+        Symbol::BatteryOff => Slash("battery-horiz-000-outline-rounded"),
+        Symbol::Refresh => File("refresh-outline-rounded"),
+        Symbol::Install => File("download-outline-rounded"),
+        Symbol::News => File("newspaper-outline-rounded"),
+        Symbol::Bell => File("notifications-outline-rounded"),
+        Symbol::Moon => File("dark-mode-outline-rounded"),
+        Symbol::Sun => File("sunny-outline-rounded"),
+        Symbol::Stop => File("square-outline-rounded"),
+        Symbol::Exclude => File("block-outline-rounded"),
+        Symbol::Include => File("add-circle-outline-rounded"),
+        Symbol::External => File("open-in-new-outline-rounded"),
+        Symbol::Lock => File("lock-outline-rounded"),
+        Symbol::Bridge => File("commit-outline-rounded"),
+        Symbol::Container => File("box-outline-rounded"),
+        Symbol::Loopback => File("repeat-outline-rounded"),
+        Symbol::Virtual => File("cloud-outline-rounded"),
+        Symbol::Close => File("close-outline-rounded"),
+        Symbol::Pin => File("keep-outline-rounded"),
+        Symbol::ChevronLeft => File("chevron-left-outline-rounded"),
+        Symbol::ChevronRight => File("chevron-right-outline-rounded"),
+        Symbol::ChevronDown => File("keyboard-arrow-down-outline-rounded"),
+        Symbol::ChevronsUpDown => File("unfold-more-outline-rounded"),
+        Symbol::Check => File("check-outline-rounded"),
+        Symbol::Plus => File("add-outline-rounded"),
+        Symbol::Undo => File("undo-outline-rounded"),
+        Symbol::Power => File("power-settings-new-outline-rounded"),
+        Symbol::LogOut => File("logout-outline-rounded"),
+        Symbol::Restart => File("rotate-left-outline-rounded"),
+        Symbol::Hibernate => File("snowflake-outline-rounded"),
+        Symbol::Firmware => File("memory-outline-rounded"),
+        Symbol::HybridSleep => File("moon-stars-outline-rounded"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee-outline-rounded"),
+        Symbol::Film => Own,
+        Symbol::Play => File("play-arrow-outline-rounded"),
+        Symbol::Pause => File("pause-outline-rounded"),
+        Symbol::Fullscreen => File("fullscreen-outline-rounded"),
+        Symbol::Windowed => File("fullscreen-exit-outline-rounded"),
+        Symbol::Palette => File("palette-outline-rounded"),
+        Symbol::Bar => File("toolbar-outline-rounded"),
+        Symbol::Info => File("info-outline-rounded"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -991,6 +1448,7 @@ mod tests {
     use crate::icons::symbols::{IconStyle, Symbols};
     use crate::testing::with_pen;
     use crate::theme::Theme;
+    use crate::widgets::Pen;
 
     /// A bitmap on a scene, its pixels straight RGBA.
     struct Laid {
@@ -1021,11 +1479,25 @@ mod tests {
     /// The bitmaps `symbol` puts on a scene, the lowest first, drawn by
     /// `set` in `style` in a box `px` pixels square on a whole pixel.
     fn laid(set: IconSet, style: IconStyle, symbol: Symbol, px: f32, color: Rgba) -> Vec<Laid> {
+        laid_by(set, style, px, |pen, scene, center| {
+            pen.icon(scene, symbol, center, px, color);
+        })
+    }
+
+    /// The bitmaps `draw` puts on a scene, the lowest first, with `set` and
+    /// `style` the pen's, round the middle of a box `px` pixels square on a
+    /// whole pixel.
+    fn laid_by(
+        set: IconSet,
+        style: IconStyle,
+        px: f32,
+        draw: impl FnOnce(&Pen, &mut Scene, Point),
+    ) -> Vec<Laid> {
         with_pen(|pen| {
             (pen.icons.set, pen.icons.style) = (set, style);
             let mut scene = Scene::new();
             let center = Point::new(100.0 + px / 2.0, 100.0 + px / 2.0);
-            pen.icon(&mut scene, symbol, center, px, color);
+            draw(pen, &mut scene, center);
             (scene.shapes.iter().filter_map(|s| s.pixels()))
                 .map(|p| Laid {
                     rgba: p.rgba.to_vec(),
@@ -1044,6 +1516,11 @@ mod tests {
     /// The symbols `set` draws from a file of its own, whole.
     fn its_own(set: IconSet) -> impl Iterator<Item = Symbol> {
         (Symbol::ALL.into_iter()).filter(move |&s| matches!(set.drawing(s), File(_)))
+    }
+
+    /// The symbols `set` lacks, which tonish draws as the set's stand-in.
+    fn stand_ins(set: IconSet) -> impl Iterator<Item = Symbol> {
+        (Symbol::ALL.into_iter()).filter(move |&s| set.drawing(s) == Own)
     }
 
     #[test]
@@ -1152,6 +1629,110 @@ mod tests {
                 [primary.r, primary.g, primary.b],
                 "{set:?}"
             );
+        }
+    }
+
+    /// Glow is apart: its halo needs a margin round the box, so its ink is
+    /// a larger bitmap, which `glow_lays_a_halo_under_a_stand_in_too` reads.
+    #[test]
+    fn a_stand_in_is_drawn_alike_in_every_style_but_glow() {
+        let styles = || IconStyle::ALL.into_iter().filter(|&s| s != IconStyle::Glow);
+        for set in IconSet::ALL.into_iter().skip(1) {
+            for symbol in stand_ins(set) {
+                let mut drawn = styles().map(|style| laid(set, style, symbol, 24.0, white()));
+                let first = drawn.next().unwrap();
+                assert_eq!(first.len(), 1, "{symbol:?} by {set:?}");
+                for other in drawn {
+                    assert_eq!(other.len(), 1, "{symbol:?} by {set:?}");
+                    assert!(other[0].rgba == first[0].rgba, "{symbol:?} by {set:?}");
+                }
+            }
+        }
+    }
+
+    /// The halo lies under the stand-in as every other style draws it,
+    /// rather than under Glow's own thinner line.
+    #[test]
+    fn glow_lays_a_halo_under_a_stand_in_too() {
+        let primary = Theme::builtin().primary;
+        for set in IconSet::ALL.into_iter().skip(1) {
+            let symbol = stand_ins(set).next().unwrap();
+            let plain = &laid(set, IconStyle::Thin, symbol, 30.0, white())[0];
+            let glow = laid(set, IconStyle::Glow, symbol, 30.0, white());
+            assert_eq!(glow.len(), 2, "{set:?}");
+            let halo = glow[0].rgba.as_chunks::<4>().0.iter().find(|p| p[3] > 0);
+            assert_eq!(
+                halo.unwrap()[..3],
+                [primary.r, primary.g, primary.b],
+                "{set:?}"
+            );
+            let ink = &glow[1];
+            let margin = (ink.side - plain.side) / 2;
+            assert!(margin > 0, "{set:?}");
+            for y in 0..plain.side {
+                let from = 4 * ((y + margin) * ink.side + margin);
+                let row = 4 * y * plain.side..4 * (y + 1) * plain.side;
+                assert!(
+                    ink.rgba[from..from + 4 * plain.side] == plain.rgba[row],
+                    "{set:?}, row {y}"
+                );
+            }
+        }
+    }
+
+    /// A badge is too small for a stand-in's line, as it is for a style's.
+    /// The tile is the symbol, since no set draws it and its outline and
+    /// its filled shape differ, as the tailnet's dots don't.
+    #[test]
+    fn a_stand_in_in_a_badge_stays_filled() {
+        let symbol = Symbol::Tile;
+        for set in IconSet::ALL.into_iter().skip(1) {
+            assert_eq!(set.drawing(symbol), Own, "{set:?}");
+            let badge = laid_by(set, IconStyle::Line, 24.0, |pen, scene, center| {
+                pen.filled_icon(scene, symbol, center, 24.0, white());
+            });
+            let filled = laid(IconSet::Tonish, IconStyle::Filled, symbol, 24.0, white());
+            assert_eq!(badge.len(), 1, "{set:?}");
+            assert!(badge[0].rgba == filled[0].rgba, "{set:?}");
+            if set.line().is_some() {
+                let lined = laid(set, IconStyle::Line, symbol, 24.0, white());
+                assert!(badge[0].rgba != lined[0].rgba, "{set:?}");
+            }
+        }
+    }
+
+    /// What stays tonish's own in a set that draws the rest are the icons
+    /// no set has: the tailnet, Hyprland's layouts, "sleep, then
+    /// hibernate", the film, the apps' logos and their tile.
+    #[test]
+    fn a_complete_set_draws_all_but_what_no_set_can() {
+        let complete = [
+            IconSet::Lucide,
+            IconSet::Tabler,
+            IconSet::Phosphor,
+            IconSet::MaterialSymbols,
+        ];
+        for set in complete {
+            for symbol in Symbol::ALL {
+                let tonish_s = matches!(
+                    symbol,
+                    Symbol::Tailnet
+                        | Symbol::LayoutMaster
+                        | Symbol::LayoutScrolling
+                        | Symbol::LayoutDwindle
+                        | Symbol::LayoutMonocle
+                        | Symbol::LayoutOther
+                        | Symbol::SleepThenHibernate
+                        | Symbol::Film
+                        | Symbol::Logo(_)
+                        | Symbol::Tile
+                );
+                assert_eq!(
+                    set.drawing(symbol) == Own,
+                    tonish_s,
+                    "{symbol:?} by {set:?}"
+                );
+            }
         }
     }
 
@@ -1301,7 +1882,14 @@ mod tests {
                     stroked += 1;
                 }
             }
-            let strokes = matches!(set, IconSet::Solar | IconSet::Plump | IconSet::IconPark);
+            let strokes = matches!(
+                set,
+                IconSet::Solar
+                    | IconSet::Plump
+                    | IconSet::IconPark
+                    | IconSet::Lucide
+                    | IconSet::Tabler
+            );
             assert_eq!(stroked > 0, strokes, "{set:?}");
         }
     }

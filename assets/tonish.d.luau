@@ -139,6 +139,10 @@ export type IconSet =
     | "solar"
     | "kameleon"
     | "plump"
+    | "lucide"
+    | "tabler"
+    | "phosphor"
+    | "material_symbols"
 
 export type Radius = number | {
     top_left: number?,
@@ -793,6 +797,10 @@ declare IconSet: {
     Solar: IconSet,
     Kameleon: IconSet,
     Plump: IconSet,
+    Lucide: IconSet,
+    Tabler: IconSet,
+    Phosphor: IconSet,
+    MaterialSymbols: IconSet,
     Shell: "shell",
 }
 

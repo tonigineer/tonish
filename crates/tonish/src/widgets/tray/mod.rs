@@ -361,7 +361,7 @@ impl Tray {
         // bar's where the style fills its shapes.
         pen.icon(scene, Symbol::Tile, c, side, rest);
         let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
-        let ink = if pen.icons.style.fills() {
+        let ink = if pen.icons.fills(Symbol::Tile) {
             theme.surface.faded(fade)
         } else {
             rest

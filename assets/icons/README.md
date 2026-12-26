@@ -16,6 +16,10 @@ tonish scales each set round its middle so that its drawings stand as high as to
 | Solar Broken | `solar` | 480 Design | <https://www.figma.com/community/file/1166831539721848736> | `@iconify-json/solar` 1.2.16 | CC BY 4.0 |
 | Streamline Kameleon | `streamline-kameleon-color` | Streamline | <https://streamlinehq.com>, <https://github.com/webalys-hq/streamline-vectors> | `@iconify-json/streamline-kameleon-color` 1.2.3 | CC BY 4.0 |
 | Streamline Plump | `streamline-plump` | Streamline | <https://streamlinehq.com>, <https://github.com/webalys-hq/streamline-vectors> | `@iconify-json/streamline-plump` 1.2.0 | CC BY 4.0 |
+| Lucide | `lucide` | Lucide Contributors | <https://github.com/lucide-icons/lucide> | `@iconify-json/lucide` 1.2.169 | ISC |
+| Tabler | `tabler` | Paweł Kuna | <https://github.com/tabler/tabler-icons>, 3.61.0 | `@iconify-json/tabler` 1.2.54 | MIT |
+| Phosphor | `phosphor` | Phosphor Icons | <https://github.com/phosphor-icons/core>, 2.1.1 | `@iconify-json/ph` 1.2.2 | MIT |
+| Material Symbols | `material-symbols` | Google | <https://github.com/google/material-design-icons> | `@iconify-json/material-symbols` 1.2.103 | Apache 2.0 |
 
 `tonish` holds drawings made for tonish in a set's manner, for an icon the set lacks, named after the set's own as `memory-broken` is after Solar Broken's. They are tonish's own, as the rest of tonish is, and `fetch.py` doesn't write them.
 
