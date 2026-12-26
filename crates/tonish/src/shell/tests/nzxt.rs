@@ -17,7 +17,7 @@ use crate::widgets::powermode::{self, Mode};
 const NZXT: &str = r#"return { widgets = { right = { "nzxt", "clock" } } }"#;
 
 /// A Kraken read at `liquid` °C, running the NZXT mode balanced names.
-fn read_at(liquid: f32) -> State {
+pub(super) fn read_at(liquid: f32) -> State {
     State {
         looked: true,
         kraken: Some(KrakenState {

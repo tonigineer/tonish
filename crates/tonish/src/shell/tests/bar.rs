@@ -103,6 +103,24 @@ fn a_badge_near_the_bar_s_end_keeps_its_inverse_corners_on_the_bar() {
     );
 }
 
+/// The clock at the end of the shipped bar, which spans the monitor and
+/// draws itself: its badge in the corner, its side on the monitor's edge,
+/// as a panel that opens there lies.
+#[test]
+fn at_the_end_of_a_bar_that_spans_the_monitor_a_hover_lies_against_the_monitor_s_edge() {
+    let source = r#"return { widgets = { left = {}, center = {}, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    let at = rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    let line = hover_line(&shell);
+    let p = shell.popup.as_ref().unwrap();
+    let [a, b] = p.rect();
+    assert!((b.x + line - 1920.0).abs() < 0.01, "{b:?}");
+    assert!(a.x < at.0 && at.0 < b.x, "under the clock at {at:?}");
+    let flush = place::hover_flush(p, line).map(|(end, c)| (end, c.edge));
+    assert_eq!(flush, Some((1, 1920.0)));
+}
+
 /// The bar a little longer than the badge, shorter than it with its
 /// concave corners: the bar grows into it, from its middle, rather than
 /// the badge's corners shrinking to the room left either side.
@@ -184,6 +202,35 @@ fn resting_on_the_clock_shows_its_hover_in_its_own_form_over_the_shell_s() {
     );
     assert_eq!(own, line);
     assert!(line < card, "{line} {card}");
+}
+
+/// The clock's line, its day and its week: side by side under a bar along
+/// the top, and beside a bar down a side one over the other, on a badge
+/// narrower and taller for it, which what it says is laid out on as the
+/// badge is sized.
+#[test]
+fn on_a_side_bar_a_hover_s_room_is_its_stacked_line_s() {
+    let held = |bar: &str| {
+        let fields = format!("{bar} hover = {{ form = HoverForm.Line }}");
+        let mut shell = shell_on_dp1(&clock_and(&fields));
+        rested_on_clock(&mut shell);
+        let scene = play(&mut shell, 1.0);
+        let [a, b] = shell.popup.as_ref().unwrap().rect();
+        let mut written: Vec<f32> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| s.bounds())
+            .filter(|[p, q]| a.x <= p.x && q.x <= b.x && a.y <= p.y && q.y <= b.y)
+            .map(|[p, q]| (p.y + q.y) / 2.0)
+            .collect();
+        written.sort_by(f32::total_cmp);
+        let rows = 1 + written.windows(2).filter(|w| w[1] - w[0] > 8.0).count();
+        ((b.x - a.x, b.y - a.y), rows)
+    };
+    let (line, on_line) = held("");
+    let (stack, stacked) = held("bar = { orientation = Orientation.Vertical },");
+    assert_eq!((on_line, stacked), (1, 2));
+    assert!(stack.0 < line.0, "{stack:?} {line:?}");
+    assert!(stack.1 > line.1 + 10.0, "{stack:?} {line:?}");
 }
 
 /// A widget with nothing in the form asked for shows no hover: the

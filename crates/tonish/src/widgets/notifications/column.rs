@@ -28,7 +28,7 @@ use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::landing;
-use crate::liquid::badge::{self, Badge, into_edge};
+use crate::liquid::badge::{self, Badge, Joined, into_edge};
 use crate::liquid::{self, Bar, Edge, ISLAND_SHOWS};
 use crate::motion::{Spring, smoothstep};
 use crate::units::ago;
@@ -1044,60 +1044,19 @@ impl Hang {
 
     /// In a corner, its box `deep` down its stack as a badge on each of the
     /// two edges it lies against, its own first, with the corners `e` of
-    /// the whole shape ([`Edges::outside`]): one box, which reaches into
-    /// both edges, so that the two badges together are the column melted
-    /// into both, curving out into its own edge at its side and into the
-    /// edge across at its far side. Each edge runs on straight past the
-    /// corner, where a frame's turns in a curve the box takes the place of.
-    fn joined(&self, look: &Look, deep: f32, e: &Edges) -> Option<[(Badge, Edge); 2]> {
+    /// the whole shape ([`Edges::outside`]), as [`badge::joined`] has them.
+    fn joined(&self, look: &Look, deep: f32, e: &Edges) -> Option<Joined> {
         let (end, c) = self.corner_end()?;
         let (s, w, b) = (self.start, look.width(), e.border);
-        let own = self.edge;
         let radius = e.radii[0];
         let out = badge::out(deep, b);
-        // Into the edge across as deep as that one's line, which may be
-        // wider than its own.
-        let (into, into_c) = (into_edge(radius, b), into_edge(radius, b.max(c.overlap)));
-        let past = own.screen.0 + own.screen.1;
-        let (along, straight) = if end == 0 {
-            (
-                (c.edge - into_c, s + w + b),
-                (c.edge - past, own.straight.1),
-            )
-        } else {
-            ((s - b, c.edge + into_c), (own.straight.0, c.edge + past))
+        let badge = Badge {
+            along: (s - b, s + w + b),
+            across: (-into_edge(radius, b), out),
+            radius,
+            blend: e.inverse_radius.min(out),
         };
-        let blend = e.inverse_radius.min(out);
-        let [p0, p1] = own.rect((along.0, -into), (along.1, out));
-        let (u, v) = (c.local((p0.x, p0.y)), c.local((p1.x, p1.y)));
-        let c_straight = if own.edge < (c.straight.0 + c.straight.1) / 2.0 {
-            (own.edge - past, c.straight.1)
-        } else {
-            (c.straight.0, own.edge + past)
-        };
-        Some([
-            (
-                Badge {
-                    along,
-                    across: (-into, out),
-                    radius,
-                    blend,
-                },
-                Edge { straight, ..own },
-            ),
-            (
-                Badge {
-                    along: (u.0.min(v.0), u.0.max(v.0)),
-                    across: (u.1.min(v.1), u.1.max(v.1)),
-                    radius,
-                    blend,
-                },
-                Edge {
-                    straight: c_straight,
-                    ..c
-                },
-            ),
-        ])
+        Some(badge::joined(&badge, &self.edge, end, &c, b))
     }
 
     /// The card round `fill`, with the corners `e` of the whole shape
@@ -1656,49 +1615,20 @@ fn draw_island(
 
 /// The column in a corner, as [`Hang::joined`] has it on the two edges it
 /// lies against, as one shape with both. Every shadow goes under every line,
-/// and every line under every fill, as for the bar's island. Each badge is
-/// cut at the other's edge, as deep into it as that badge shows there: past
-/// it, its box and the concave corner at its hidden end would lie over what
-/// the edge belongs to.
+/// and every line under every fill, as for the bar's island.
 fn draw_joined(
     scene: &mut Scene,
     look: &Look,
-    joined: &[(Badge, Edge); 2],
+    joined: &Joined,
     line: f32,
     fill: Rgba,
     outline: Rgba,
 ) {
-    let within = |scene: &mut Scene, other: &Edge, deep: f32| {
-        let far = other.screen.0 + other.screen.1;
-        clip(scene, other.rect((-far, -deep), (far, far)), [0.0; 4])
-    };
-    let others = [&joined[1].1, &joined[0].1];
-    // Its own badge's alone: the two hold the same box, whose shadow both
-    // would cast, one over the other.
-    let (badge, edge) = &joined[0];
-    let before = within(scene, others[0], 0.0);
-    badge.shadow(scene, edge, &look.shadow);
-    scene.set_window(before);
+    badge::joined_shadow(scene, joined, &look.shadow);
     if line > 0.0 {
-        for ((badge, edge), other) in joined.iter().zip(others) {
-            let before = within(scene, other, line);
-            scene.push(badge.liquid(edge, 0.0, -line, outline));
-            scene.set_window(before);
-        }
+        badge::joined_line(scene, joined, line, outline);
     }
-    // A pixel deeper into the other's edge than its shadow and its line are
-    // cut, as far as its box runs straight there (`into_edge`). The cut is
-    // antialiased, and falls inside a physical pixel wherever the column's
-    // surface, on whole logical pixels with a band that rounds by itself,
-    // lies off the frame's grid, as at a scale of 1.25: cut where they are,
-    // the fill would cover a part of that pixel alone, and its shadow, its
-    // line or what lies under the surface would show as a line along the
-    // frame.
-    for ((badge, edge), other) in joined.iter().zip(others) {
-        let before = within(scene, other, other.overlap + 1.0);
-        scene.push(badge.liquid(edge, line, -edge.overlap, fill));
-        scene.set_window(before);
-    }
+    badge::joined_fill(scene, joined, line, fill);
 }
 
 /// The faint rule between two sections, across the top of the one at

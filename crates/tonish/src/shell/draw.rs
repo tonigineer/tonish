@@ -239,6 +239,7 @@ impl Shell {
         let look = m.config.hover;
         let mut on_islands = Vec::new();
         let em = m.config.font.size * look.size;
+        let orientation = m.config.bar.orientation;
         let open = (self.others.iter().map(|o| (&o.card, o.content)))
             .chain((self.popup.iter()).map(|p| (p, self.content)));
         for (p, content) in open {
@@ -271,8 +272,21 @@ impl Shell {
                     border_color: config::Paint::Own(bar.line_color(pen.theme)),
                     ..bar
                 };
+                let flush = super::place::hover_flush(p, hover::line(&look, bar));
                 Own::of(name, &m.config).on_card(&mut pen, |pen| {
-                    hover::draw_badge(&h, paint.scene, pen, &p.edge, rest, grow, em, &look, bar);
+                    hover::draw_badge(
+                        &h,
+                        paint.scene,
+                        pen,
+                        &p.edge,
+                        rest,
+                        grow,
+                        em,
+                        &look,
+                        bar,
+                        orientation,
+                        flush,
+                    );
                 });
             }
         }
@@ -297,7 +311,7 @@ impl Shell {
         // in as a drop's text is.
         for (p, name, h, shows) in on_islands {
             let own = Own::of(name, &m.config);
-            let held = own.measure(pen.fonts, |fonts| hover::size(&h, fonts, em));
+            let held = own.measure(pen.fonts, |fonts| hover::size(&h, fonts, em, orientation));
             let (length, depth) = liquid::along_across(p.edge.side, held);
             let [a, b] = p.rest_rect().map(|q| p.edge.local((q.x, q.y)));
             let (middle, far) = ((a.0 + b.0) / 2.0, a.1.max(b.1));
@@ -308,7 +322,7 @@ impl Shell {
             let fade = smoothstep(hover::DROP_TEXT.0, hover::DROP_TEXT.1, p.pose().grow);
             let before = paint.scene.set_window(Some(Window::new(shows)));
             own.on_card(&mut pen, |pen| {
-                hover::draw(&h, paint.scene, pen, holds, em, fade, &look);
+                hover::draw(&h, paint.scene, pen, holds, em, fade, &look, orientation);
             });
             paint.scene.set_window(before);
         }

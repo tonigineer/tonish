@@ -58,7 +58,9 @@ impl Shell {
     /// A hover's badge of `size`, its near side on the bar's inner edge,
     /// under `at`, but no nearer the bar's ends than its straight edge
     /// leaves room for the badge's line and concave corners: past that,
-    /// they would curve out of nothing. On a bar too short for that, the
+    /// they would curve out of nothing. Nearer an end with an edge across
+    /// it, it lies in the corner, its side on that edge, as a panel that
+    /// opens there does. On a bar too short for its corners, the
     /// bar grows into it as its island, as [`Shell::hover_island`] has it,
     /// or where the bar can't, as one merged into the frame, it hangs from
     /// the bar's middle, and its corners shrink to the room left beside it
@@ -80,16 +82,28 @@ impl Shell {
         }
         let place = self.place(at.output, at.surface, size)?;
         let (x, y) = place.spec.parent_at;
-        let bar = place.docks[0].edge;
+        let liquid::Dock {
+            edge: bar, corners, ..
+        } = place.docks[0];
         let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
         let (first, last) = self.hover_room(at.output, &bar, size, look)?;
-        let along = if first <= last {
-            along.clamp(first, last)
-        } else {
-            (bar.straight.0 + bar.straight.1) / 2.0
+        let (length, depth) = liquid::along_across(bar.side, size);
+        // Kept clear of the frame's curve by its concave corner, it hung
+        // that far along the bar from a widget at the bar's end. Only on a
+        // bar whose own surface draws it into the corner: the popup draws
+        // the others, and stretches them to a panel there, but to no badge.
+        let half = length / 2.0 + hover::line(look, bar_edges(&m.config));
+        let flush = match bar.bar {
+            None => liquid::flush_at(&corners, half),
+            Some(_) => [None, None],
+        };
+        let along = match flush {
+            _ if first > last => (bar.straight.0 + bar.straight.1) / 2.0,
+            [Some(flush), _] if along < first => flush,
+            [_, Some(flush)] if along > last => flush,
+            _ => along.clamp(first, last),
         };
         let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim, border);
-        let depth = liquid::along_across(bar.side, size).1;
         let middle = bar.at(along, depth / 2.0);
         // Passive first: floating that near the bar, a card that takes the
         // pointer is pulled onto it, as one let go there is.
@@ -1177,6 +1191,28 @@ impl Shell {
             }
         }
     }
+}
+
+/// How far the side of a hover's badge may be from the edge across and
+/// still lie on it, in tonish's pixels: the sums that put it there round.
+const FLUSH: f32 = 0.01;
+
+/// The end of its bar's edge, 0 for its start, at which the hover's badge
+/// on `card` comes to rest in the corner, with the edge across there, as
+/// [`Shell::hang_hover`] hangs it: where its side, its line `line` wide
+/// past what it holds, lies on that edge. Read from where the card is
+/// rather than kept beside it, so that the two can't come apart.
+pub(super) fn hover_flush(card: &liquid::Card, line: f32) -> Option<(usize, liquid::Edge)> {
+    if card.edge.bar.is_some() {
+        return None;
+    }
+    let [a, b] = card.rest_rect().map(|p| card.edge.local((p.x, p.y)));
+    let sides = [a.0.min(b.0) - line, a.0.max(b.0) + line];
+    let corners = card.pose().corners;
+    (0..2).find_map(|end| {
+        let c = corners[end].filter(|c| (sides[end] - c.edge).abs() <= FLUSH)?;
+        Some((end, c))
+    })
 }
 
 /// Whether the panel of the widget named `name` opens where `panel.opens`

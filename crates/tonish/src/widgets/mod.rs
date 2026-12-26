@@ -848,7 +848,8 @@ mod tests {
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
         let now = Zoned::now();
         let em = config.font.size * config.hover.size;
-        let height = |h: Hover| with_pen(|pen| hover::size(&h, pen.fonts, em).1);
+        let height =
+            |h: Hover| with_pen(|pen| hover::size(&h, pen.fonts, em, Orientation::Horizontal).1);
         let row = |c: Card, k| c.row(Mark::Dot, Tone::Second, format!("Row {k}"), "1");
         let meter = |c: Card, k| c.meter(Mark::Dot, Tone::Second, format!("Meter {k}"), "1", 0.5);
         let line = height(Hover::Line(Line::new().figure(

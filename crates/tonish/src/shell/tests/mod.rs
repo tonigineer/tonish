@@ -357,6 +357,12 @@ fn folding(shell: &Shell) -> bool {
     shell.popup().is_some_and(|p| !p.grab && p.input.is_empty())
 }
 
+/// How wide the line round a hover's badge is on DP-1.
+fn hover_line(shell: &Shell) -> f32 {
+    let config = &shell.monitors[&DP1].config;
+    crate::widgets::hover::line(&config.hover, crate::panel::bar_edges(config))
+}
+
 /// Where the card is on the monitor, which takes the pointer.
 fn card(shell: &Shell) -> (i32, i32, i32, i32) {
     shell.popup().unwrap().input[0]
