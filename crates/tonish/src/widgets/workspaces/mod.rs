@@ -40,8 +40,8 @@ const STRETCH: Duration = Duration::from_millis(440);
 /// How stiff the springs of the mark's edges are, each at a damping ratio
 /// of 1, which never passes its target: the glide's two, the stretch's
 /// leading one, and its trailing one with what it follows. Set by eye, so
-/// that a switch from rest looks as the eased motions over [`GLIDE`] and
-/// [`STRETCH`] did, which the slots' lengths still keep to.
+/// that from rest the mark moves as one eased over [`GLIDE`] or
+/// [`STRETCH`] would, the times the slots' lengths ease over.
 const GLIDING: f32 = 576.0;
 const LEADING: f32 = 900.0;
 const TRAILING: f32 = 529.0;

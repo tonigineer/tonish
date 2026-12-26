@@ -1678,8 +1678,9 @@ local settings: Settings = {
         -- each workspace, or a "list" with the window last used on each.
         panel = "list",
 
-        -- How the mark of the workspace in use moves to the next: "glide",
-        -- "stretch", as a drop reaching over, or "none".
+        -- How a switch of workspace moves the widget: "glide", the mark of
+        -- the workspace in use slides to the next; "stretch", it reaches
+        -- over as a drop; or "none", everything is there at once.
         motion = "stretch",
     },
 

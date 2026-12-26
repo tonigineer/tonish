@@ -660,8 +660,10 @@ pub trait Widget {
     /// In messages, as in `tonish msg clock`.
     fn name(&self) -> &'static str;
 
-    /// Along the bar, in logical pixels, measured as the widget is made
-    /// from the settings, so that laying out the bar needs no font.
+    /// Along the bar, in logical pixels, worked out without a font, so that
+    /// laying out the bar needs none. Most measure it once, as they are
+    /// made from the settings; the workspaces, the tray and the updates
+    /// change theirs as they run.
     fn length(&self) -> f32;
 
     /// On the bar, its middle at `center`.
