@@ -45,6 +45,7 @@ use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::theme::Theme;
+use crate::units::Span;
 
 pub use clock::Clock;
 pub use hover::{Card, Facts, Hover, Line};
@@ -174,6 +175,35 @@ pub struct Pen<'a> {
     pub shadow: crate::config::Shadow,
 }
 
+/// A duration's unit letters, as [`Pen::write_span`] sets them against
+/// their numbers: their share of the numbers' size and of their colour's
+/// opacity, so that the numbers lead and the whole still reads as one
+/// figure; and the room between its two pieces, in shares of a space, less
+/// than a word's, for the same reason.
+const UNIT_SIZE: f32 = 0.8;
+const UNIT_INK: f32 = 0.55;
+const SPAN_GAP: f32 = 0.45;
+
+/// How long `span` is in `face` with its numbers at `size`, as
+/// [`Pen::write_span`] sets it. Without the font, a guess, as
+/// [`Fonts::measure`] makes it.
+pub(crate) fn span_width<'f>(
+    fonts: &mut Fonts,
+    face: impl Into<Face<'f>>,
+    span: &Span,
+    size: f32,
+) -> f32 {
+    let face = face.into();
+    let gap = SPAN_GAP * fonts.measure(face, " ", size);
+    let pieces: f32 = (span.pieces())
+        .map(|(number, unit)| {
+            fonts.measure(face, &number.to_string(), size)
+                + fonts.measure(face, unit, UNIT_SIZE * size)
+        })
+        .sum();
+    pieces + gap * (span.pieces().count() - 1) as f32
+}
+
 /// Where a line of text is set from, along it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
@@ -260,6 +290,57 @@ impl Pen<'_> {
             Align::End => at.x - w,
         };
         scene.push(font.text(text, Point::new(x, at.y - h / 2.0), size, scale, color));
+    }
+
+    /// `span` in `face` as one figure, where [`Pen::write_in`] would set
+    /// its text: its numbers at `size` in `color`, and against each its
+    /// unit, smaller and fainter, on the numbers' baseline.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_span<'f>(
+        &mut self,
+        face: impl Into<Face<'f>>,
+        scene: &mut Scene,
+        span: &Span,
+        at: Point,
+        align: Align,
+        size: f32,
+        color: Rgba,
+    ) {
+        let (face, scale) = (face.into(), self.scale);
+        let w = span_width(self.fonts, face, span, size);
+        let Some(font) = self.fonts.face(face) else {
+            return;
+        };
+        let small = UNIT_SIZE * size;
+        let gap = SPAN_GAP * font.width(" ", size);
+        let top = at.y - font.height(size) / 2.0;
+        let lower = font.ascent(size, scale) - font.ascent(small, scale);
+        let faint = color.faded(UNIT_INK);
+        let mut x = match align {
+            Align::Start => at.x,
+            Align::Middle => at.x - w / 2.0,
+            Align::End => at.x - w,
+        };
+        for (k, (number, unit)) in span.pieces().enumerate() {
+            if k > 0 {
+                x += gap;
+            }
+            let number = number.to_string();
+            scene.push(font.text(&number, Point::new(x, top), size, scale, color));
+            x += font.width(&number, size);
+            scene.push(font.text(unit, Point::new(x, top + lower), small, scale, faint));
+            x += font.width(unit, small);
+        }
+    }
+
+    /// As [`Pen::width_in`], of `span` as [`Pen::write_span`] sets it.
+    pub(crate) fn span_width<'f>(
+        &mut self,
+        face: impl Into<Face<'f>>,
+        span: &Span,
+        size: f32,
+    ) -> f32 {
+        span_width(self.fonts, face, span, size)
     }
 
     /// Where the middle of the capitals of a line [`Pen::write`] sets with
@@ -984,6 +1065,106 @@ mod tests {
         assert_eq!(twice.inner(), fit.inner());
         let filled = 30.0 * twice.scale(30.0);
         assert!((filled - twice.inner()).abs() < 1e-3, "{filled}");
+    }
+
+    /// The lines of text a span of 2h 7min is written as in `color`, its
+    /// numbers 20 to the em, from `at`: each by its box and its colour, in
+    /// the order written.
+    fn span_written(at: Point, align: Align, color: Rgba) -> (Scene, Vec<[Point; 2]>) {
+        let span = Span::of(2 * 3600 + 7 * 60);
+        let mut scene = Scene::new();
+        crate::testing::with_pen(|pen| {
+            pen.write_span(Family::Sans, &mut scene, &span, at, align, 20.0, color);
+        });
+        let boxes = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| s.bounds())
+            .collect();
+        (scene, boxes)
+    }
+
+    /// Each number in the colour and its unit after it in a share of the
+    /// colour's opacity, at a share of the numbers' size, the two on one
+    /// baseline.
+    #[test]
+    fn a_span_s_units_are_fainter_and_smaller_than_its_numbers() {
+        use crate::testing::{with_pen, written_in};
+        let color = Theme::builtin().primary;
+        let faint = color.faded(UNIT_INK);
+        assert!(faint.a < color.a);
+        let (size, small) = (20.0, UNIT_SIZE * 20.0);
+        let (scene, boxes) = span_written(Point::new(10.0, 40.0), Align::Start, color);
+        let inks: Vec<Rgba> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| s.color())
+            .collect();
+        assert_eq!(inks, [color, faint, color, faint]);
+        let at = |text: &str, size: f32| {
+            let lines = written_in(&scene, Family::Sans, text, size).expect("a font");
+            assert_eq!(lines.len(), 1, "{text} at {size}");
+            lines[0]
+        };
+        let written = [
+            at("2", size),
+            at("h", small),
+            at("7", size),
+            at("min", small),
+        ];
+        assert_eq!(written[..], boxes[..]);
+        let ascent =
+            |size: f32| with_pen(|pen| pen.fonts.get(Family::Sans).unwrap().ascent(size, 1.0));
+        let baseline = boxes[0][0].y + ascent(size);
+        for unit in [boxes[1], boxes[3]] {
+            assert!(
+                (unit[0].y + ascent(small) - baseline).abs() < 0.01,
+                "{unit:?}"
+            );
+            assert!(unit[0].y > boxes[0][0].y, "{unit:?} under {:?}", boxes[0]);
+        }
+    }
+
+    /// From where it is set, to its start, its middle or its end, with
+    /// less than a word's space between its two pieces, and none in one
+    /// piece alone.
+    #[test]
+    fn a_span_is_as_wide_as_it_is_drawn() {
+        use crate::testing::{OVERHANG, with_pen};
+        let (size, small) = (20.0, UNIT_SIZE * 20.0);
+        let span = Span::of(2 * 3600 + 7 * 60);
+        let width = with_pen(|pen| pen.span_width(Family::Sans, &span, size));
+        let aligned = [
+            (Align::Start, 100.0),
+            (Align::Middle, 100.0 - width / 2.0),
+            (Align::End, 100.0 - width),
+        ];
+        for (align, start) in aligned {
+            let (_, boxes) = span_written(Point::new(100.0, 40.0), align, Rgba::from_hex(0, 1.0));
+            let (first, last) = (boxes[0][0].x, boxes[3][1].x);
+            assert!(
+                (first - start).abs() <= 1.0,
+                "{align:?}: {first} for {start}"
+            );
+            let end = start + width;
+            assert!(
+                (end - 1.0..=end + OVERHANG).contains(&last),
+                "{align:?}: {last} for {end}"
+            );
+            for pair in boxes.windows(2) {
+                assert!(pair[0][1].x <= pair[1][0].x + 1.0, "{pair:?}");
+            }
+        }
+        let (parts, space, text, one) = with_pen(|pen| {
+            let parts = pen.width("2", size)
+                + pen.width("h", small)
+                + pen.width("7", size)
+                + pen.width("min", small);
+            let one = pen.width("42", size) + pen.width("s", small);
+            (parts, pen.width(" ", size), pen.width("2h 7min", size), one)
+        });
+        assert!((width - parts - SPAN_GAP * space).abs() < 0.01, "{width}");
+        assert!(width < text, "{width} for {text}");
+        let alone = with_pen(|pen| pen.span_width(Family::Sans, &Span::of(42), size));
+        assert!((alone - one).abs() < 0.01, "{alone} for {one}");
     }
 
     #[test]

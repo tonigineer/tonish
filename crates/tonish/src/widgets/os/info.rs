@@ -504,7 +504,7 @@ mod tests {
         let facts = info.facts();
         let fact = |name| facts.iter().find(|(n, ..)| *n == name).unwrap().clone();
         assert_eq!(fact("Kernel").1, "6.17.7-arch1-1");
-        assert_eq!(fact("Uptime").1, "3 h 30 min");
+        assert_eq!(fact("Uptime").1, "3h 30min");
         let packages = fact("Packages");
         assert_eq!(packages.1, "3", "the folders, not the version file");
         assert_eq!(packages.2, "pacman · paru", "with the helpers installed");
@@ -537,7 +537,7 @@ mod tests {
         let info = Info::read(folder.path(), &|_| None);
         assert_eq!(info.name, "Linux");
         let values: Vec<_> = info.facts().into_iter().map(|(_, v, _)| v).collect();
-        let want = ["–", "0 s", "–", "–", "–", "–", "none", "–"];
+        let want = ["–", "0s", "–", "–", "–", "–", "none", "–"];
         assert_eq!(
             values, want,
             "a session from a console has no display manager"

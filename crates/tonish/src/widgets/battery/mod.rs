@@ -34,7 +34,7 @@ use crate::config;
 use crate::fonts::{Family, Fonts};
 use crate::icons::symbols::{BATTERY_INSIDE, Symbol, Symbols};
 use crate::panel::Orientation;
-use crate::units::{minutes, percent};
+use crate::units::{Span, minutes, percent};
 #[cfg(test)]
 pub(crate) use upower::history_wanted;
 use upower::{Battery as Read, Missing, State};
@@ -118,7 +118,7 @@ fn time_left(b: &Read) -> Option<(u64, &'static str)> {
     }
 }
 
-/// The level and what it is doing, in words: "79% · 3 h 42 min left",
+/// The level and what it is doing, in words: "79% · 3h 42min left",
 /// or "Held at 80% to save the battery" while the limit holds it.
 fn words(b: &Read) -> String {
     let level = percent(b.percentage / 100.0);
@@ -368,11 +368,11 @@ impl Widget for Battery {
         Some(match (time_left(&b), b.state, b.limit) {
             (Some((secs, which)), ..) => {
                 let label = if which == "left" { "Left" } else { "To full" };
-                h.fact(
+                h.lasting(
                     Mark::Symbol(Symbol::Clock),
                     Tone::Second,
                     label,
-                    minutes(secs),
+                    Span::minutes(secs),
                 )
             }
             (None, State::PendingCharge, Some(l)) if l.on => h.fact(

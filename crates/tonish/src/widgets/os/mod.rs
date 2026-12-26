@@ -24,7 +24,7 @@ use renderer::{Bitmap, Circle, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::graph::{self, Graph, Series, Under};
 use super::hover::{Mark, Tone};
-use super::sheet::{self, PAD, SPACE, Sheet};
+use super::sheet::{self, PAD, PairValue, SPACE, Sheet};
 use super::{Align, Card, Fit, Line, Pen, Widget};
 use crate::about;
 use crate::config;
@@ -33,7 +33,7 @@ use crate::icons::symbols::{Symbol, Symbols};
 use crate::icons::{self, Icon};
 use crate::sync::lock;
 use crate::theme::Theme;
-use crate::units::{duration, minutes};
+use crate::units::Span;
 use info::{Fact, Info, os_release};
 
 pub(crate) use info::monitor_row;
@@ -483,11 +483,11 @@ impl Os {
         let since = since(info.uptime, s.pen.now);
         // In minutes, as what the panel tells is read only every few
         // seconds, and its seconds would stand still between.
-        let uptime = minutes(info.uptime);
+        let uptime = PairValue::Span(Span::minutes(info.uptime));
         let (packages, managers) = fact("Packages");
         let pair = [
-            ("Uptime", uptime.as_str(), since.as_str(), color),
-            ("Packages", packages, managers, second),
+            ("Uptime", uptime, since.as_str(), color),
+            ("Packages", PairValue::Text(packages), managers, second),
         ];
         let mark = |scene: &mut Scene, pen: &mut Pen, centre: Point, side: f32| {
             self.draw_logo(scene, centre, side * 1.1, (pen.scale, pen.theme), fade);
@@ -865,15 +865,22 @@ fn uptime_stats(
     } else {
         color
     };
-    graph::readout(
-        s,
-        frame,
-        &said,
-        &[],
-        &[(value, ink)],
-        Family::Sans.into(),
-        false,
-    );
+    // A day's time up is drawn from its pieces, where the readout would
+    // set it as text.
+    let up = up_on(&stats, lit);
+    let values = match up {
+        Some(_) => vec![],
+        None => vec![(value, ink)],
+    };
+    graph::readout(s, frame, &said, &[], &values, Family::Sans.into(), false);
+    if let Some(up) = up {
+        let (at, small, ink) = (
+            graph::readout_end(s, frame),
+            s.g(graph::SMALL),
+            s.faded(ink),
+        );
+        (s.pen).write_span(Family::Sans, s.scene, &up, at, Align::End, small, ink);
+    }
 
     // Three figures side by side, each its value large and bold over what
     // it is, small, with a faint rule between two; the longest uptime, the
@@ -882,26 +889,26 @@ fn uptime_stats(
     let face = crate::fonts::Face::Named(&bold);
     let (longest, day) = &stats.longest;
     let (since, boots) = &stats.since;
+    let lasting = |secs: u64| {
+        let span = Span::of(secs);
+        (span.to_string(), Some(span))
+    };
     let figures = [
         (
-            duration(stats.average),
+            lasting(stats.average),
             "a boot on average".to_owned(),
             s.ink(0.95),
         ),
+        (lasting(*longest), format!("longest, {day}"), s.faded(color)),
         (
-            duration(*longest),
-            format!("longest, {day}"),
-            s.faded(color),
-        ),
-        (
-            format!("{boots} boots"),
+            (format!("{boots} boots"), None),
             format!("since {since}"),
             s.ink(0.95),
         ),
     ];
     let third = (x1 - x0) / 3.0;
     let (big, caption) = (s.g(14.0), s.g(8.5));
-    for (k, (value, what, ink)) in figures.iter().enumerate() {
+    for (k, ((value, span), what, ink)) in figures.iter().enumerate() {
         let x = x0 + k as f32 * third;
         let pad = if k == 0 { 0.0 } else { s.g(12.0) };
         if k > 0 {
@@ -914,10 +921,19 @@ fn uptime_stats(
             });
         }
         let room = third - pad - s.g(6.0);
-        let value = s.pen.fit_in(face, value, room, big);
         let at = s.at(x + pad, top + FIGURES.0);
-        s.pen
-            .write_in(face, s.scene, &value, at, Align::Start, big, *ink);
+        // A duration too long for its room is cut as its text is, which an
+        // ellipsis can end.
+        match span.filter(|span| s.pen.span_width(face, span, big) <= room) {
+            Some(span) => {
+                (s.pen).write_span(face, s.scene, &span, at, Align::Start, big, *ink);
+            }
+            None => {
+                let value = s.pen.fit_in(face, value, room, big);
+                s.pen
+                    .write_in(face, s.scene, &value, at, Align::Start, big, *ink);
+            }
+        }
         let what = s.pen.fit_in(Family::Sans, what, room, caption);
         let (at, faint) = (s.at(x + pad, top + FIGURES.1), s.ink(0.45));
         s.pen
@@ -929,14 +945,20 @@ fn uptime_stats(
 /// how long the machine was up then, or without one, the days and the
 /// share of them it was up.
 fn readout(stats: &boots::Stats, lit: Option<usize>) -> (String, String) {
-    match lit.and_then(|k| stats.days.get(k)) {
-        Some((_, hours, date)) if *hours > 0.0 => (date.clone(), duration((hours * 3600.0) as u64)),
-        Some((_, _, date)) => (date.clone(), "off".into()),
-        None => (
+    match (lit.and_then(|k| stats.days.get(k)), up_on(stats, lit)) {
+        (Some((_, _, date)), Some(up)) => (date.clone(), up.to_string()),
+        (Some((_, _, date)), None) => (date.clone(), "off".into()),
+        (None, _) => (
             format!("last {} days", stats.days.len()),
             format!("{:.0}% up", stats.up * 100.0),
         ),
     }
+}
+
+/// How long the machine was up on day `lit`, where it was up at all.
+fn up_on(stats: &boots::Stats, lit: Option<usize>) -> Option<Span> {
+    let (_, hours, _) = stats.days.get(lit?)?;
+    (*hours > 0.0).then(|| Span::of((hours * 3600.0) as u64))
 }
 
 impl Widget for Os {
@@ -969,11 +991,11 @@ impl Widget for Os {
     /// The system's name by a dot in the logo's colour, and how long it
     /// has been up.
     fn hover_line(&self, _now: &Zoned) -> Option<Line> {
-        let (info, fact) = self.hover_facts();
+        let (info, _) = self.hover_facts();
         Some(
             Line::new()
                 .figure(Mark::Dot, self.hover_tone(), "", or_os(&info.name))
-                .figure(None, Tone::Second, "Up", fact("Uptime")),
+                .lasting(None, Tone::Second, "Up", Span::of(info.uptime)),
         )
     }
 
@@ -986,7 +1008,12 @@ impl Widget for Os {
         let release = kernel.split('-').next().unwrap_or_default();
         Some(
             Card::new(or_os(&info.name))
-                .row(Mark::Symbol(Symbol::Clock), tone, "Up", fact("Uptime"))
+                .lasting(
+                    Mark::Symbol(Symbol::Clock),
+                    tone,
+                    "Up",
+                    Span::of(info.uptime),
+                )
                 .row(Mark::Dot, tone, "Kernel", release)
                 .row(
                     Mark::Symbol(Symbol::Package),
@@ -1006,7 +1033,12 @@ impl Widget for Os {
         Some(
             Card::new(or_os(&info.name))
                 .aside(fact("Compositor"))
-                .row(Mark::Symbol(Symbol::Clock), tone, up.trim(), fact("Uptime"))
+                .lasting(
+                    Mark::Symbol(Symbol::Clock),
+                    tone,
+                    up.trim(),
+                    Span::of(info.uptime),
+                )
                 .row(Mark::Dot, tone, "Kernel", fact("Kernel"))
                 .row(
                     Mark::Symbol(Symbol::Package),
@@ -1107,7 +1139,7 @@ mod tests {
     }
 
     /// The OS as it has read a made-up machine: Arch Linux on Hyprland, up
-    /// 4 h 58 min, its kernel a release of Arch's own build, with three
+    /// 4h 58min, its kernel a release of Arch's own build, with three
     /// packages.
     fn read_arch() -> Os {
         let folder = crate::testing::Folder::new("os-hover");
@@ -1144,18 +1176,54 @@ mod tests {
         let now = Zoned::now();
         let card = os.hover_card(&now).unwrap();
         assert_eq!(card.heading(), ("Arch Linux", ""));
-        let rows = [
-            ("Up", "4 h 58 min"),
-            ("Kernel", "6.17.9"),
-            ("Packages", "3"),
-        ];
+        let rows = [("Up", "4h 58min"), ("Kernel", "6.17.9"), ("Packages", "3")];
         assert_eq!(card.rows(), rows);
         let pictures = os.hover_pictures(&now).unwrap();
         assert_eq!(pictures.heading(), ("Arch Linux", "Hyprland"));
         assert_eq!(pictures.rows()[1], ("Kernel", "6.17.9-arch1-1"));
         assert_eq!(pictures.rows()[3], ("Shell", "zsh"));
         let line = os.hover_line(&now).unwrap();
-        assert_eq!(line.figures(), [("", "Arch Linux"), ("Up", "4 h 58 min")]);
+        assert_eq!(line.figures(), [("", "Arch Linux"), ("Up", "4h 58min")]);
+        // A duration in every form, which a hover draws from its pieces.
+        let up = Some(Span::of(17880));
+        assert_eq!(line.spans(), [None, up]);
+        assert_eq!(card.spans(), [up, None, None]);
+        assert_eq!(pictures.spans()[0], up);
+    }
+
+    /// In minutes, each number in the logo's colour and its unit after it,
+    /// fainter, in the uptime's column, where its text is not written.
+    #[test]
+    fn the_band_s_uptime_draws_its_units_faint() {
+        let os = read_arch();
+        let (w, h) = os.panel_size();
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        let mut scene = Scene::new();
+        let color = with_pen(|pen| {
+            os.draw_panel(&mut scene, rect, 1.0, None, pen);
+            os.hue(pen.theme)
+        });
+        let unit = color.faded(crate::widgets::UNIT_INK);
+        let [x0, x1] = sheet::pair_figure_across(0);
+        let mut figure: Vec<([Point; 2], Rgba)> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| (s.bounds(), s.color()))
+            .collect();
+        let units: Vec<[Point; 2]> = (figure.iter())
+            .filter(|(_, ink)| *ink == unit)
+            .map(|(b, _)| *b)
+            .collect();
+        assert_eq!(units.len(), 2, "h and min");
+        // What is written on the units' line, from the left.
+        let line = (units[0][0].y + units[0][1].y) / 2.0;
+        figure.retain(|([a, b], _)| a.y < line && line < b.y && a.x >= x0 - 1.0);
+        figure.retain(|([a, _], _)| a.x < x1);
+        figure.sort_by(|a, b| a.0[0].x.total_cmp(&b.0[0].x));
+        let inks: Vec<Rgba> = figure.iter().map(|f| f.1).collect();
+        assert_eq!(inks, [color, unit, color, unit]);
+        assert!(figure[3].0[1].x <= x1 + 1.0, "{figure:?}");
+        let text = crate::testing::written_in(&scene, Family::Sans, "4h 58min", sheet::PAIR_BIG);
+        assert!(text.is_none_or(|lines| lines.is_empty()));
     }
 
     /// The time it started, the uptime before now: at 22:52:40, 17:54.
@@ -1167,7 +1235,7 @@ mod tests {
             .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap();
         let pictures = os.hover_pictures(&now).unwrap();
-        assert_eq!(pictures.rows()[0], ("Up since 17:54", "4 h 58 min"));
+        assert_eq!(pictures.rows()[0], ("Up since 17:54", "4h 58min"));
     }
 
     #[test]
@@ -1590,7 +1658,7 @@ mod tests {
             since: (String::new(), 0),
         };
         let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
-        assert_eq!(readout(&stats, Some(0)), pair("Thu 5 Nov", "16 h 51 min"));
+        assert_eq!(readout(&stats, Some(0)), pair("Thu 5 Nov", "16h 51min"));
         assert_eq!(readout(&stats, Some(1)), pair("Fri 6 Nov", "off"));
         assert_eq!(readout(&stats, None), pair("last 2 days", "79% up"));
     }

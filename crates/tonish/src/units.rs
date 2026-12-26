@@ -97,16 +97,63 @@ pub(crate) fn speed(mbps: u32) -> String {
     }
 }
 
-/// How long `secs` is, in its two largest units: "42 s", "3 min 5 s",
-/// "2 h 7 min", "3 d 4 h".
-pub(crate) fn duration(secs: u64) -> String {
-    let (d, h, m, s) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
-    match (d, h, m) {
-        (0, 0, 0) => format!("{s} s"),
-        (0, 0, m) => format!("{m} min {s} s"),
-        (0, h, m) => format!("{h} h {m} min"),
-        (d, h, _) => format!("{d} d {h} h"),
+/// A duration in its two largest units, each a number and the unit that
+/// stands against it. As text it is one figure, "2h 7min"; kept in its
+/// pieces, it is drawn with its units fainter and smaller than its
+/// numbers, as [`Pen::write_span`](crate::widgets::Pen::write_span) does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    first: (u64, &'static str),
+    second: Option<(u64, &'static str)>,
+}
+
+impl Span {
+    /// How long `secs` is: "42s", "3min 5s", "2h 7min", "3d 4h".
+    pub(crate) fn of(secs: u64) -> Self {
+        let (d, h, m, s) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
+        let (first, second) = match (d, h, m) {
+            (0, 0, 0) => ((s, "s"), None),
+            (0, 0, m) => ((m, "min"), Some((s, "s"))),
+            (0, h, m) => ((h, "h"), Some((m, "min"))),
+            (d, h, _) => ((d, "d"), Some((h, "h"))),
+        };
+        Self { first, second }
     }
+
+    /// How long `secs` is, rounded up to the minute: "1min", "47min",
+    /// "1h", "2h 7min", "3d 4h". Rounded up, what is left of a span never
+    /// reads 0 before it ends.
+    pub(crate) fn minutes(secs: u64) -> Self {
+        let m = secs.div_ceil(60);
+        let (first, second) = match (m / 1440, m / 60 % 24, m % 60) {
+            (0, 0, m) => ((m, "min"), None),
+            (0, h, 0) => ((h, "h"), None),
+            (0, h, m) => ((h, "h"), Some((m, "min"))),
+            (d, h, _) => ((d, "d"), Some((h, "h"))),
+        };
+        Self { first, second }
+    }
+
+    /// Its numbers and their units, the larger first.
+    pub(crate) fn pieces(&self) -> impl Iterator<Item = (u64, &'static str)> {
+        std::iter::once(self.first).chain(self.second)
+    }
+}
+
+impl std::fmt::Display for Span {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let (number, unit) = self.first;
+        write!(f, "{number}{unit}")?;
+        match self.second {
+            Some((number, unit)) => write!(f, " {number}{unit}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// [`Span::of`] as text, for a sentence or a message.
+pub(crate) fn duration(secs: u64) -> String {
+    Span::of(secs).to_string()
 }
 
 /// A time into a video or its length, as players write it: "1:42",
@@ -126,17 +173,9 @@ pub(crate) fn play_speed(factor: f64) -> String {
     format!("{}×", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
-/// How long `secs` is, rounded up to the minute, in its two largest units:
-/// "1 min", "47 min", "1 h", "2 h 7 min", "3 d 4 h". Rounded up, what is
-/// left of a span never reads 0 before it ends.
+/// [`Span::minutes`] as text, for a sentence or a message.
 pub(crate) fn minutes(secs: u64) -> String {
-    let m = secs.div_ceil(60);
-    match (m / 1440, m / 60 % 24, m % 60) {
-        (0, 0, m) => format!("{m} min"),
-        (0, h, 0) => format!("{h} h"),
-        (0, h, m) => format!("{h} h {m} min"),
-        (d, h, _) => format!("{d} d {h} h"),
-    }
+    Span::minutes(secs).to_string()
 }
 
 /// How long ago something was, `secs` before now, in its largest unit:
@@ -219,10 +258,53 @@ mod tests {
         assert_eq!(percent(1.7), "100%");
         assert_eq!(millis(4.25), "4.2 ms");
         assert_eq!(millis(33.4), "33 ms");
-        assert_eq!(duration(42), "42 s");
-        assert_eq!(duration(3 * 60 + 5), "3 min 5 s");
-        assert_eq!(duration(2 * 3600 + 7 * 60 + 9), "2 h 7 min");
-        assert_eq!(duration(3 * 86400 + 4 * 3600 + 59), "3 d 4 h");
+    }
+
+    /// One figure: no space before a unit, and one between the two pieces.
+    #[test]
+    fn a_duration_stands_each_unit_against_its_number() {
+        assert_eq!(duration(0), "0s");
+        assert_eq!(duration(42), "42s");
+        assert_eq!(duration(3 * 60 + 5), "3min 5s");
+        assert_eq!(duration(2 * 3600 + 7 * 60 + 9), "2h 7min");
+        assert_eq!(duration(3 * 86400 + 4 * 3600 + 59), "3d 4h");
+        assert_eq!(Span::of(3600).to_string(), "1h 0min");
+        assert_eq!(minutes(2 * 3600 + 7 * 60), "2h 7min");
+    }
+
+    /// What is smaller than the second is left out, not rounded into it.
+    #[test]
+    fn a_span_is_its_two_largest_units() {
+        let pieces = |span: Span| span.pieces().collect::<Vec<_>>();
+        assert_eq!(pieces(Span::of(59)), [(59, "s")]);
+        assert_eq!(pieces(Span::of(60)), [(1, "min"), (0, "s")]);
+        assert_eq!(pieces(Span::of(3599)), [(59, "min"), (59, "s")]);
+        assert_eq!(
+            pieces(Span::of(2 * 3600 + 59 * 60 + 59)),
+            [(2, "h"), (59, "min")]
+        );
+        assert_eq!(
+            pieces(Span::of(86400 + 23 * 3600 + 3599)),
+            [(1, "d"), (23, "h")]
+        );
+        assert_eq!(
+            pieces(Span::minutes(3 * 86400 + 4 * 3600 + 5 * 60)),
+            [(3, "d"), (4, "h")]
+        );
+    }
+
+    /// A whole hour has no minutes to name, and the last second of a span
+    /// still reads a minute.
+    #[test]
+    fn minutes_round_up_and_never_read_zero() {
+        assert_eq!(minutes(1), "1min");
+        assert_eq!(minutes(60), "1min");
+        assert_eq!(minutes(61), "2min");
+        assert_eq!(minutes(46 * 60 + 1), "47min");
+        assert_eq!(minutes(59 * 60 + 1), "1h");
+        assert_eq!(minutes(3600), "1h");
+        assert_eq!(minutes(2 * 3600 + 6 * 60 + 1), "2h 7min");
+        assert_eq!(minutes(3 * 86400 + 4 * 3600), "3d 4h");
     }
 
     /// As players write it, the hours only once there are any.

@@ -474,14 +474,17 @@ fn words(secs: u64) -> Vec<(f32, f32, Rgba)> {
 fn the_line_at_the_top_says_up_faintly_and_how_long_in_the_primary() {
     let (_, primary) = uptime_line(0);
     let words = words(2 * DAY + 4 * 3600);
-    let [(_, up_ends, up), (figure_starts, _, figure)] = words[..] else {
+    let [(_, up_ends, up), ref figure @ ..] = words[..] else {
         panic!("{words:?}");
     };
     // Each word's coverage is in whole pixels, so two that meet inside a
     // pixel both take it.
-    assert!(up_ends <= figure_starts + 1.0, "{words:?}");
+    assert!(up_ends <= figure[0].0 + 1.0, "{words:?}");
     assert!(up != primary && up.a < 255, "{up:?}");
-    assert_eq!(figure, primary);
+    // 2d 4h, a number and its unit after it twice.
+    let unit = primary.faded(crate::widgets::UNIT_INK);
+    let inks: Vec<Rgba> = figure.iter().map(|word| word.2).collect();
+    assert_eq!(inks, [primary, unit, primary, unit]);
 }
 
 /// A week of ticks at the line's right end, a tick filled for each whole

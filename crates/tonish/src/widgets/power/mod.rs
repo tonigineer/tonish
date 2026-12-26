@@ -33,7 +33,7 @@ use super::icon_badge::{self, Inside};
 use super::sheet::Sheet;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config::{Config, PowerSettings};
-use crate::fonts::Fonts;
+use crate::fonts::{Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::motion::Spring;
 use crate::panel::Orientation;
@@ -673,8 +673,9 @@ fn draw_uptime(s: &mut Sheet, secs: u64, (left, right): (f32, f32), middle: f32,
         faint,
     );
     let after = left + s.pen.width("up ", small);
-    let figure = crate::units::duration(secs);
-    s.pen.write(
+    let figure = crate::units::Span::of(secs);
+    s.pen.write_span(
+        Family::Sans,
         s.scene,
         &figure,
         Point::new(after, y),
