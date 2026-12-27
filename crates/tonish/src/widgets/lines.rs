@@ -142,7 +142,7 @@ pub(crate) fn draw_switch(s: &mut Sheet, top: f32, on: bool, lit: bool) {
     let [a, _] = switch_rect(s, top);
     let ink = crate::looks::Ink::new(s.pen.theme, s.fade);
     let look = s.pen.controls.toggle;
-    crate::looks::toggle(s.scene, s.pen, look, a, on, lit, ink);
+    crate::looks::toggle(s.scene, look, a, on, lit, ink);
 }
 
 /// The switch on the title line of a tile from `top` down.

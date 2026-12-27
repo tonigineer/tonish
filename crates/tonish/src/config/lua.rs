@@ -259,25 +259,35 @@ pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light")
 
 /// The global `Look`, as [`ORIENTATION`] is `Orientation`, for
 /// [`Look`](crate::looks::Look): its constants are the looks' names.
-pub(super) const LOOK: [(&str, &str); 18] = [
+pub(super) const LOOK: [(&str, &str); 12] = [
     ("Soft", "soft"),
-    ("Bold", "bold"),
-    ("Material", "material"),
-    ("Square", "square"),
+    ("Wave", "wave"),
+    ("Glass", "glass"),
     ("Line", "line"),
+    ("Tuner", "tuner"),
     ("Field", "field"),
-    ("Dots", "dots"),
-    ("Labels", "labels"),
-    ("Glow", "glow"),
     ("Hardware", "hardware"),
-    ("Outline", "outline"),
     ("Brutal", "brutal"),
     ("Retro", "retro"),
+    ("Pixel", "pixel"),
+    ("Matrix", "matrix"),
     ("Terminal", "terminal"),
-    ("Neumorph", "neumorph"),
-    ("Bars", "bars"),
-    ("Capsule", "capsule"),
-    ("Minimal", "minimal"),
+];
+
+/// The constants of the looks that went, each with the value of the look
+/// that took its place, so that a settings file that names one still reads.
+pub(super) const OLD_LOOK: [(&str, &str); 11] = [
+    ("Bold", "soft"),
+    ("Capsule", "soft"),
+    ("Labels", "soft"),
+    ("Material", "wave"),
+    ("Outline", "wave"),
+    ("Neumorph", "glass"),
+    ("Glow", "hardware"),
+    ("Square", "pixel"),
+    ("Dots", "matrix"),
+    ("Bars", "matrix"),
+    ("Minimal", "line"),
 ];
 
 /// The global `IconStyle`, as [`ORIENTATION`] is `Orientation`, for
@@ -336,7 +346,7 @@ pub(super) const BADGE_STYLE: [(&str, &str); 3] = [
 
 /// The global `IconSet`, as [`ORIENTATION`] is `Orientation`, for
 /// [`IconSet`](crate::icons::sets::IconSet).
-pub(super) const ICON_SET: [(&str, &str); 9] = [
+pub(super) const ICON_SET: [(&str, &str); 19] = [
     ("Tonish", "tonish"),
     ("Pixelarticons", "pixelarticons"),
     ("Pepicons", "pepicons"),
@@ -346,6 +356,16 @@ pub(super) const ICON_SET: [(&str, &str); 9] = [
     ("Solar", "solar"),
     ("Kameleon", "kameleon"),
     ("Plump", "plump"),
+    ("Lucide", "lucide"),
+    ("Tabler", "tabler"),
+    ("Phosphor", "phosphor"),
+    ("MaterialSymbols", "material_symbols"),
+    ("PhosphorFill", "phosphor_fill"),
+    ("PhosphorThin", "phosphor_thin"),
+    ("SolarDuotone", "solar_duotone"),
+    ("Picon", "picon"),
+    ("GlyphsPoly", "glyphs_poly"),
+    ("Freehand", "freehand"),
 ];
 
 /// Settings take a few lines of arithmetic at most, so a script that runs
@@ -450,6 +470,12 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Opens", &OPENS)?;
     constants(&lua, "Along", &ALONG)?;
     constants(&lua, "Look", &LOOK)?;
+    // Set after the table has its guard, so that a misspelt look is told
+    // the looks there are and not the old names beside them.
+    let looks: mlua::Table = lua.globals().get("Look")?;
+    for (constant, value) in OLD_LOOK {
+        looks.set(constant, value)?;
+    }
     // `Shell` among them for a widget's look, which takes the shell's set,
     // style or form for it, and which `icons.set`, `icons.style` and
     // `hover.form` don't take.

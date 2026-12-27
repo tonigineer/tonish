@@ -171,7 +171,8 @@ impl Settings {
             let label = format!("{} {}", i + 1, kind.option_name(i));
             let top = card.at(r0.x + 10.0, r0.y + 12.0);
             // The icons' boxes are as narrow as their samples, which the
-            // longest names, Streamline Kameleon's in a wide font, outgrow.
+            // longest names, Streamline Kameleon's and Streamline Freehand's
+            // in a wide font, outgrow.
             let (size, room) = (self.m.small(), r1.x - r0.x - 20.0);
             let size = size * (room / card.pen.width(&label, size)).min(1.0);
             card.write(&label, top, Align::Start, size, card.ink(0.8));
@@ -243,17 +244,10 @@ pub(super) fn preview(
             let (w, h) = looks::TOGGLE;
             let both = 2.0 * w + 8.0;
             let start = x(both);
-            looks::toggle(
-                scene,
-                pen,
-                look(),
-                Point::new(start, at.y - h / 2.0),
-                true,
-                false,
-                c,
-            );
+            let on = Point::new(start, at.y - h / 2.0);
+            looks::toggle(scene, look(), on, true, false, c);
             let off = Point::new(start + w + 8.0, at.y - h / 2.0);
-            looks::toggle(scene, pen, look(), off, false, false, c);
+            looks::toggle(scene, look(), off, false, false, c);
         }
         Kind::Choice => {
             let w = width.min(140.0);
@@ -274,15 +268,8 @@ pub(super) fn preview(
             let (tw, th) = looks::TOGGLE;
             let w = (width - tw - 10.0).clamp(0.0, 110.0);
             let start = x(tw + 10.0 + w);
-            looks::toggle(
-                scene,
-                pen,
-                look(),
-                Point::new(start, at.y - th / 2.0),
-                true,
-                false,
-                c,
-            );
+            let on = Point::new(start, at.y - th / 2.0);
+            looks::toggle(scene, look(), on, true, false, c);
             let origin = Point::new(start + tw + 10.0, at.y - looks::SLIDER / 2.0);
             looks::slider(scene, look(), origin, w, 0.6, false, false, c);
         }

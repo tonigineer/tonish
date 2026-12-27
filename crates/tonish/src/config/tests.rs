@@ -1126,6 +1126,9 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: Look")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, _) in OLD_LOOK {
+        assert!(TYPES.contains(&format!("{constant}: Look")), "{constant}");
+    }
     for (constant, value) in ICON_STYLE {
         assert!(TYPES.contains(&format!("{constant}: IconStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -1280,6 +1283,47 @@ fn every_look_has_a_constant() {
         let look = settings(&text).unwrap().controls.slider;
         assert_eq!(look.value(), value);
     }
+}
+
+/// As its constant and as its string, in the file and in the window's.
+#[test]
+fn an_old_look_s_name_reads_as_the_family_that_took_its_place() {
+    let old = [
+        ("Bold", Look::Soft),
+        ("Capsule", Look::Soft),
+        ("Labels", Look::Soft),
+        ("Material", Look::Wave),
+        ("Outline", Look::Wave),
+        ("Neumorph", Look::Glass),
+        ("Glow", Look::Hardware),
+        ("Square", Look::Pixel),
+        ("Dots", Look::Matrix),
+        ("Bars", Look::Matrix),
+        ("Minimal", Look::Line),
+    ];
+    assert_eq!(OLD_LOOK.len(), old.len());
+    for (constant, look) in old {
+        let string = format!("\"{}\"", constant.to_lowercase());
+        for value in [format!("Look.{constant}"), string] {
+            let text = format!("return {{ controls = {{ slider = {value} }} }}");
+            assert_eq!(settings(&text).unwrap().controls.slider, look, "{value}");
+            let window = over("return {}", Some(&text));
+            assert_eq!(window.controls.slider, look, "{value} in the window's");
+        }
+    }
+}
+
+#[test]
+fn a_misspelt_look_names_the_families_there_are_and_none_that_went() {
+    let err = settings("return { controls = { slider = Look.Mixed } }").unwrap_err();
+    assert!(err.contains("Look has no Mixed, only Soft, Wave"), "{err}");
+    assert!(err.ends_with("Matrix, Terminal"), "{err}");
+    let err = settings(r#"return { controls = { slider = "mixed" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: controls.slider: "), "{err}");
+    assert!(
+        err.contains("`soft`, `wave`") && !err.contains("bold"),
+        "{err}"
+    );
 }
 
 #[test]

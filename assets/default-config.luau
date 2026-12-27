@@ -2111,11 +2111,10 @@ local settings: Settings = {
     },
 
     -- How the settings' sliders, toggles and choices look, each in one of
-    -- eighteen families, the same for all three giving one design:
-    -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,
-    -- Hardware, Outline, Brutal, Retro, Terminal, Neumorph, Bars, Capsule
-    -- or Minimal. The settings' Appearance area shows them all, under
-    -- Controls.
+    -- twelve families, the same for all three giving one design:
+    -- Look.Soft, Wave, Glass, Line, Tuner, Field, Hardware, Brutal, Retro,
+    -- Pixel, Matrix or Terminal. The settings' Appearance area shows them
+    -- all, under Controls.
     controls = {
         slider = Look.Soft,
         toggle = Look.Soft,
@@ -2128,16 +2127,26 @@ local settings: Settings = {
     -- their headings, rows and buttons, with the buttons that close and
     -- pin them.
     icons = {
-        -- Who draws them all: IconSet.Tonish, tonish itself, or one of eight
+        -- Who draws them all: IconSet.Tonish, tonish itself, or one of eighteen
         -- open sets, each in a hand of its own: IconSet.Pixelarticons,
         -- pixel art by Gerrit Halfmann; IconSet.Pepicons, a pencil's line
         -- by CyCraft; IconSet.GameIcons, silhouettes from game-icons.net;
         -- IconSet.FluentEmoji, Microsoft's emoji in their own colours;
         -- IconSet.IconPark, a line over a fill by ByteDance;
         -- IconSet.Solar, broken lines by 480 Design; IconSet.Kameleon,
-        -- badges in their own colours by Streamline; or IconSet.Plump,
-        -- plump outlines by Streamline. Where a set lacks an icon, tonish
-        -- makes one from the set's others, or uses its own.
+        -- badges in their own colours by Streamline; IconSet.Plump, plump
+        -- outlines by Streamline; IconSet.Lucide, even round lines by the
+        -- Lucide contributors; IconSet.Tabler, even round lines by Paweł
+        -- Kuna; IconSet.Phosphor, soft outlines by Phosphor Icons;
+        -- IconSet.MaterialSymbols, Google's rounded outlines;
+        -- IconSet.PhosphorFill, Phosphor's filled shapes;
+        -- IconSet.PhosphorThin, Phosphor's hairlines; IconSet.SolarDuotone,
+        -- filled shapes in two strengths of one colour by 480 Design;
+        -- IconSet.Picon, heavy blocky shapes by the Picon contributors;
+        -- IconSet.GlyphsPoly, flat shapes in their own colours by Goran
+        -- Spasojevic; or IconSet.Freehand, a pen's wobbly line by
+        -- Streamline. Where a set lacks an icon, tonish makes one from the
+        -- set's others, or draws its own in the set's manner.
         set = IconSet.Tonish,
 
         -- IconStyle.Thin, Line, Bold or Square, lines of four weights;
@@ -2146,8 +2155,9 @@ local settings: Settings = {
         -- Soft, solid shapes, Soft's with every corner rounded off; or
         -- IconStyle.Glow, a thin line with a halo in the accent. A set
         -- keeps its own drawing, but takes Glow's halo unless it keeps its
-        -- own colours. The settings' Appearance area shows them all, under
-        -- Icons.
+        -- own colours, and what tonish draws for a set that lacks an icon
+        -- follows the set, not the style. The settings' Appearance area
+        -- shows them all, under Icons.
         style = IconStyle.Line,
 
         -- The box the icons on the bar fit, in pixels, from 0 to 48: 0
@@ -2160,7 +2170,8 @@ local settings: Settings = {
         -- "dimmed", the text's but fainter, "accent", "second" or "alert"
         -- from the colour scheme, or one of your own as #rrggbb. A muted
         -- speaker, a connected device, updates waiting and the workspaces
-        -- keep their own, and IconSet.FluentEmoji and Kameleon keep theirs.
+        -- keep their own, and IconSet.FluentEmoji, Kameleon and GlyphsPoly
+        -- keep theirs.
         color = "text",
 
         -- The badges on the corners of the icons on the bar: the apps that

@@ -566,12 +566,12 @@ def test_a_family_picked_on_the_settings_sets_all_three_looks(desktop):
     # row of Controls, its second group, under Opening's one row, which
     # the card beside the page describes, so that no words stand under it.
     # It is 247 down, its button ending the row, 1120 to 1324 across. The
-    # picker hangs below it across the page, three looks to a line: Bold,
+    # picker hangs below it across the page, three looks to a line: Wave,
     # the second, 837 to 1079 across and 297 to 381 down.
     show(desktop, "Settings & Drawing")
     click(desktop, 1222, 247)
     click(desktop, 958, 339)
-    wait_for_changes(desktop, '= "bold"', count=3)
+    wait_for_changes(desktop, '= "wave"', count=3)
 
 
 def test_the_wheel_scrolls_the_page_down_to_its_last_part(desktop):

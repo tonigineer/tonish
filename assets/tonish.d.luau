@@ -100,23 +100,17 @@ export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_rig
 export type BadgeStyle = "filled" | "outlined" | "symbol"
 export type Look =
     "soft"
-    | "bold"
-    | "material"
-    | "square"
+    | "wave"
+    | "glass"
     | "line"
+    | "tuner"
     | "field"
-    | "dots"
-    | "labels"
-    | "glow"
     | "hardware"
-    | "outline"
     | "brutal"
     | "retro"
+    | "pixel"
+    | "matrix"
     | "terminal"
-    | "neumorph"
-    | "bars"
-    | "capsule"
-    | "minimal"
 
 export type IconStyle =
     "thin"
@@ -139,6 +133,16 @@ export type IconSet =
     | "solar"
     | "kameleon"
     | "plump"
+    | "lucide"
+    | "tabler"
+    | "phosphor"
+    | "material_symbols"
+    | "phosphor_fill"
+    | "phosphor_thin"
+    | "solar_duotone"
+    | "picon"
+    | "glyphs_poly"
+    | "freehand"
 
 export type Radius = number | {
     top_left: number?,
@@ -751,22 +755,31 @@ declare profile: string
 
 declare Look: {
     Soft: Look,
-    Bold: Look,
-    Material: Look,
-    Square: Look,
+    Wave: Look,
+    Glass: Look,
     Line: Look,
+    Tuner: Look,
     Field: Look,
-    Dots: Look,
-    Labels: Look,
-    Glow: Look,
     Hardware: Look,
-    Outline: Look,
     Brutal: Look,
     Retro: Look,
+    Pixel: Look,
+    Matrix: Look,
     Terminal: Look,
-    Neumorph: Look,
-    Bars: Look,
+    -- Old names, of families that went. Each reads as the nearest family
+    -- that stays: Bold, Capsule and Labels as Soft, Material and Outline as
+    -- Wave, Neumorph as Glass, Glow as Hardware, Square as Pixel, Dots and
+    -- Bars as Matrix, and Minimal as Line.
+    Bold: Look,
     Capsule: Look,
+    Labels: Look,
+    Material: Look,
+    Outline: Look,
+    Neumorph: Look,
+    Glow: Look,
+    Square: Look,
+    Dots: Look,
+    Bars: Look,
     Minimal: Look,
 }
 
@@ -793,6 +806,16 @@ declare IconSet: {
     Solar: IconSet,
     Kameleon: IconSet,
     Plump: IconSet,
+    Lucide: IconSet,
+    Tabler: IconSet,
+    Phosphor: IconSet,
+    MaterialSymbols: IconSet,
+    PhosphorFill: IconSet,
+    PhosphorThin: IconSet,
+    SolarDuotone: IconSet,
+    Picon: IconSet,
+    GlyphsPoly: IconSet,
+    Freehand: IconSet,
     Shell: "shell",
 }
 
