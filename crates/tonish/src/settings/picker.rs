@@ -171,7 +171,8 @@ impl Settings {
             let label = format!("{} {}", i + 1, kind.option_name(i));
             let top = card.at(r0.x + 10.0, r0.y + 12.0);
             // The icons' boxes are as narrow as their samples, which the
-            // longest names, Streamline Kameleon's in a wide font, outgrow.
+            // longest names, Streamline Kameleon's and Streamline Freehand's
+            // in a wide font, outgrow.
             let (size, room) = (self.m.small(), r1.x - r0.x - 20.0);
             let size = size * (room / card.pen.width(&label, size)).min(1.0);
             card.write(&label, top, Align::Start, size, card.ink(0.8));

@@ -187,13 +187,11 @@ pub enum Symbol {
     Info,
     /// A cup with steam over it, for staying awake.
     Cup,
-    /// A play mark on a screen, for the video. No set draws one tonish's
-    /// own wouldn't say better, so every set takes it.
+    /// A play mark on a screen, for the video.
     Film,
     /// A video's controls: the play arrow and the pause's two bars, and a
     /// box's four corners pointing out, to fill the monitor, and in, back
-    /// to its card. No set in `assets/icons/` holds them, so every set
-    /// takes tonish's own.
+    /// to its card.
     Play,
     Pause,
     Fullscreen,
@@ -1620,7 +1618,7 @@ impl Symbols {
     }
 
     /// As [`Symbols::draw`], but tonish's own drawing in the style whatever
-    /// the set, as `Drawing::Own` draws it, for a widget that draws over
+    /// the set, as tonish's own set draws it, for a widget that draws over
     /// its parts where tonish put them.
     pub fn draw_own(
         &self,

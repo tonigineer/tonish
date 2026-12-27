@@ -11,11 +11,13 @@
 //! it in the same way for every set, rather than leaving the icon out: an
 //! "off" is the set's own icon faded, with a slash over it; a weaker Wi-Fi
 //! or a quieter speaker is its strongest, dimmed; and where it has nothing
-//! near, tonish's own icon stands in, or a drawing of tonish's in the set's
-//! manner, where tonish's own would stand out among the set's: Solar's
-//! memory, which the user asked to look like a memory module, and its GPU,
-//! whose only chip with a bolt read as the CPU at the bar's size. The user
-//! chose the sets with each of these in view.
+//! near, tonish's own symbol stands in, drawn as the set's `StandIn`
+//! rather than in the style, in which it would stand out among the set's.
+//! Two are drawings made by hand in the set's manner instead, in
+//! `assets/icons/tonish/`: Solar's memory, which the user asked to look
+//! like a memory module, and its GPU, whose only chip with a bolt read as
+//! the CPU at the bar's size. The user chose the sets with each of these in
+//! view.
 
 use serde::Deserialize;
 
@@ -32,7 +34,8 @@ pub enum IconSet {
     Pixelarticons,
     /// A pencil's line, by CyCraft.
     Pepicons,
-    /// Silhouettes, by Lorc, Delapouite, Sbed, Skoll and Lord Berandas.
+    /// Silhouettes, by Lorc, Delapouite, Sbed, Skoll, Lord Berandas and
+    /// PriorBlue.
     GameIcons,
     /// Microsoft's emoji, in their own colours.
     FluentEmoji,
@@ -2349,8 +2352,8 @@ mod tests {
     }
 
     /// What stays tonish's own in a set that draws the rest are the icons
-    /// no set has: the tailnet, Hyprland's layouts, "sleep, then
-    /// hibernate", the film, the apps' logos and their tile.
+    /// none of these sets has: the tailnet, Hyprland's layouts, "sleep,
+    /// then hibernate", the film, the apps' logos and their tile.
     #[test]
     fn a_complete_set_draws_all_but_what_no_set_can() {
         let complete = [

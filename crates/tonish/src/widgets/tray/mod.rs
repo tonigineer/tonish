@@ -358,7 +358,7 @@ impl Tray {
             return;
         }
         // Written on the tile in the icon's colour, or cut out of it in the
-        // bar's where the style fills its shapes.
+        // bar's where the style, or for a set its stand-in, fills the tile.
         pen.icon(scene, Symbol::Tile, c, side, rest);
         let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
         let ink = if pen.icons.fills(Symbol::Tile) {

@@ -127,7 +127,7 @@ impl Look {
 }
 
 /// Read by hand rather than derived with an alias for each old value, so
-/// that the old values have one home, [`Look::OLD`], and a misspelt value is
+/// that the old values have one home, `Look::OLD`, and a misspelt value is
 /// told the families there are and none that went.
 impl<'de> Deserialize<'de> for Look {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -446,8 +446,9 @@ fn level(on: bool) -> f32 {
 
 /// A toggle's box.
 pub const TOGGLE: (f32, f32) = (36.0, 20.0);
-/// A slider's and a choice's height.
+/// A slider's height.
 pub const SLIDER: f32 = 20.0;
+/// A choice's and a button's height.
 pub const CHOICE: f32 = 22.0;
 /// The size of a choice's words.
 pub const WORD: f32 = 10.5;
@@ -1415,7 +1416,7 @@ mod tests {
     }
 
     /// Every look of every control draws something, on and off, and
-    /// nothing out of its box but a glow or a handle's overhang.
+    /// nothing out of its box but a handle's overhang.
     #[test]
     fn every_look_draws_in_its_box() {
         with_pen(|pen| {
