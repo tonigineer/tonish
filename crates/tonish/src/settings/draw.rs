@@ -401,15 +401,7 @@ impl Settings {
                 let [a, _] = toggle_rect(p);
                 let (at, c) = (card.at(a.x, a.y), card.looks());
                 let (on, hover) = (value == Value::Bool(true), self.lit(Hit::Toggle(path)));
-                looks::toggle(
-                    card.scene,
-                    card.pen,
-                    config.controls.toggle,
-                    at,
-                    on,
-                    hover,
-                    c,
-                );
+                looks::toggle(card.scene, config.controls.toggle, at, on, hover, c);
             }
             Control::Choice(_) | Control::Presets(_) | Control::Place(_) | Control::Offers(..) => {
                 let (words, values): (Vec<&str>, Vec<&str>) =
@@ -533,7 +525,7 @@ impl Settings {
         let arrow = card.at(b1.x - 12.0, p.middle);
         let ink = card.ink(0.5);
         card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
-        // Clear of the longest look's name, Hardware or Material, so that
+        // Clear of the longest look's name, Hardware or Terminal, so that
         // the looks' samples line up from row to row, and of a set's name,
         // which is longer.
         if let Some(i) = chosen {

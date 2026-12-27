@@ -640,7 +640,7 @@ fn draw_awake(s: &mut Sheet, a: &SwitchMotion, top: f32) {
     let ink = crate::looks::Ink::new(s.pen.theme, s.fade * rise);
     let look = s.pen.controls.toggle;
     let at = Point::new(x1 - w, middle - h / 2.0);
-    crate::looks::toggle(s.scene, s.pen, look, at, awake::on(), lit > 0.5, ink);
+    crate::looks::toggle(s.scene, look, at, awake::on(), lit > 0.5, ink);
 
     let icon = Point::new(right - s.g(ICON) / 2.0, middle);
     let primary = s.faded(t.primary).faded(rise);

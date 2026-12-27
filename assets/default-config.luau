@@ -2111,11 +2111,10 @@ local settings: Settings = {
     },
 
     -- How the settings' sliders, toggles and choices look, each in one of
-    -- eighteen families, the same for all three giving one design:
-    -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,
-    -- Hardware, Outline, Brutal, Retro, Terminal, Neumorph, Bars, Capsule
-    -- or Minimal. The settings' Appearance area shows them all, under
-    -- Controls.
+    -- twelve families, the same for all three giving one design:
+    -- Look.Soft, Wave, Glass, Line, Tuner, Field, Hardware, Brutal, Retro,
+    -- Pixel, Matrix or Terminal. The settings' Appearance area shows them
+    -- all, under Controls.
     controls = {
         slider = Look.Soft,
         toggle = Look.Soft,

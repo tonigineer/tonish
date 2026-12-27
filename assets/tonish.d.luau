@@ -100,23 +100,17 @@ export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_rig
 export type BadgeStyle = "filled" | "outlined" | "symbol"
 export type Look =
     "soft"
-    | "bold"
-    | "material"
-    | "square"
+    | "wave"
+    | "glass"
     | "line"
+    | "tuner"
     | "field"
-    | "dots"
-    | "labels"
-    | "glow"
     | "hardware"
-    | "outline"
     | "brutal"
     | "retro"
+    | "pixel"
+    | "matrix"
     | "terminal"
-    | "neumorph"
-    | "bars"
-    | "capsule"
-    | "minimal"
 
 export type IconStyle =
     "thin"
@@ -761,22 +755,31 @@ declare profile: string
 
 declare Look: {
     Soft: Look,
-    Bold: Look,
-    Material: Look,
-    Square: Look,
+    Wave: Look,
+    Glass: Look,
     Line: Look,
+    Tuner: Look,
     Field: Look,
-    Dots: Look,
-    Labels: Look,
-    Glow: Look,
     Hardware: Look,
-    Outline: Look,
     Brutal: Look,
     Retro: Look,
+    Pixel: Look,
+    Matrix: Look,
     Terminal: Look,
-    Neumorph: Look,
-    Bars: Look,
+    -- Old names, of families that went. Each reads as the nearest family
+    -- that stays: Bold, Capsule and Labels as Soft, Material and Outline as
+    -- Wave, Neumorph as Glass, Glow as Hardware, Square as Pixel, Dots and
+    -- Bars as Matrix, and Minimal as Line.
+    Bold: Look,
     Capsule: Look,
+    Labels: Look,
+    Material: Look,
+    Outline: Look,
+    Neumorph: Look,
+    Glow: Look,
+    Square: Look,
+    Dots: Look,
+    Bars: Look,
     Minimal: Look,
 }
 

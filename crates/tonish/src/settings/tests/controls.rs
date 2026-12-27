@@ -382,10 +382,10 @@ fn a_picker_opens_over_the_page_and_a_look_in_it_is_picked() {
     let at = control(&mut s, "controls");
     assert_eq!(press(&mut s, at, &config), Response::Redraw);
     assert_eq!(s.picking, Some(Kind::Family));
-    // The second look, Bold, for all three.
+    // The second look, Wave, for all three.
     let [p0, _] = card();
-    let bold = middle(look_rect(s.sheet(size()), Kind::Family, 1));
-    let Response::Change(changes) = press(&mut s, bold, &config) else {
+    let wave = middle(look_rect(s.sheet(size()), Kind::Family, 1));
+    let Response::Change(changes) = press(&mut s, wave, &config) else {
         panic!("no change");
     };
     let paths: Vec<_> = changes.iter().map(|(p, _)| *p).collect();
@@ -396,7 +396,7 @@ fn a_picker_opens_over_the_page_and_a_look_in_it_is_picked() {
     assert!(
         changes
             .iter()
-            .all(|(_, v)| *v == Value::Text("bold".into()))
+            .all(|(_, v)| *v == Value::Text("wave".into()))
     );
     assert_eq!(s.picking, None);
     // Open again, a press beside the picker closes it.

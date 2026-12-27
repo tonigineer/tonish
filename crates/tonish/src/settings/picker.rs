@@ -243,17 +243,10 @@ pub(super) fn preview(
             let (w, h) = looks::TOGGLE;
             let both = 2.0 * w + 8.0;
             let start = x(both);
-            looks::toggle(
-                scene,
-                pen,
-                look(),
-                Point::new(start, at.y - h / 2.0),
-                true,
-                false,
-                c,
-            );
+            let on = Point::new(start, at.y - h / 2.0);
+            looks::toggle(scene, look(), on, true, false, c);
             let off = Point::new(start + w + 8.0, at.y - h / 2.0);
-            looks::toggle(scene, pen, look(), off, false, false, c);
+            looks::toggle(scene, look(), off, false, false, c);
         }
         Kind::Choice => {
             let w = width.min(140.0);
@@ -274,15 +267,8 @@ pub(super) fn preview(
             let (tw, th) = looks::TOGGLE;
             let w = (width - tw - 10.0).clamp(0.0, 110.0);
             let start = x(tw + 10.0 + w);
-            looks::toggle(
-                scene,
-                pen,
-                look(),
-                Point::new(start, at.y - th / 2.0),
-                true,
-                false,
-                c,
-            );
+            let on = Point::new(start, at.y - th / 2.0);
+            looks::toggle(scene, look(), on, true, false, c);
             let origin = Point::new(start + tw + 10.0, at.y - looks::SLIDER / 2.0);
             looks::slider(scene, look(), origin, w, 0.6, false, false, c);
         }

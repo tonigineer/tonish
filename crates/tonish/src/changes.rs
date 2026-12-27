@@ -501,8 +501,8 @@ mod tests {
     #[test]
     fn a_setting_is_set_and_dropped_with_what_is_inside_it() {
         let mut c = Changes::default();
-        c.set("controls.slider", Value::Text("bold".into()));
-        c.set("controls.toggle", Value::Text("bold".into()));
+        c.set("controls.slider", Value::Text("wave".into()));
+        c.set("controls.toggle", Value::Text("wave".into()));
         c.set("bar.radius", Value::Number(8.0));
         assert!(c.sets("controls") && c.sets("controls.slider") && c.sets("bar.radius"));
         assert!(c.sets("bar"));

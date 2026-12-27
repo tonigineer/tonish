@@ -401,7 +401,7 @@ impl Tray {
                 let ink = crate::looks::Ink::new(theme, fade);
                 let look = pen.controls.toggle;
                 let hover = lit == Some(row) && e.enabled;
-                crate::looks::toggle(scene, pen, look, at, checked, hover, ink);
+                crate::looks::toggle(scene, look, at, checked, hover, ink);
                 room -= w;
             }
             let label = pen.fit_in(Family::Sans, &e.label, room, size);
@@ -443,7 +443,7 @@ impl Tray {
         let at = Point::new(x1 - self.g(10.0) - w, middle - th / 2.0);
         let look = pen.controls.toggle;
         let toggle_ink = crate::looks::Ink::new(theme, fade);
-        crate::looks::toggle(scene, pen, look, at, kept, lit, toggle_ink);
+        crate::looks::toggle(scene, look, at, kept, lit, toggle_ink);
         let size = self.g(11.5);
         let at = Point::new(x0 + self.g(14.0), middle - pen.capitals(0.0, size));
         pen.write(scene, KEEP, at, Align::Start, size, ink(0.9));
