@@ -1,10 +1,11 @@
 //! The checks a setting's value goes through as it is read, which make a
 //! wrong one an error that names it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 
 use renderer::Rgba;
-use serde::de::Error;
+use serde::de::{Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::panel::Orientation;
@@ -174,6 +175,30 @@ numbers! {
     fn shadow_softness = within("softness", 0.0, 32.0);
     fn shadow_direction = within("direction", -180.0, 180.0);
     fn shadow_distance = within("distance", 0.0, 16.0);
+    fn glow_width = within("width", 0.0, 32.0);
+    fn glow_strength = within("strength", 0.0, 1.0);
+    fn gradient_angle = within("angle", -180.0, 180.0);
+    /// Shorter, and the line would flash rather than swell and fade.
+    fn pulse_duration = within("duration", 0.2, 5.0);
+    fn pulse_width = within("width", 0.0, 32.0);
+    fn light_length = within("length", 20.0, 600.0);
+    fn light_speed = within("speed", 50.0, 3000.0);
+    fn light_width = within("width", 0.0, 8.0);
+    fn light_glow = within("glow", 0.0, 32.0);
+    fn light_fps = within("fps", 10.0, 160.0);
+}
+
+/// Lights are whole, and more than four leave no stretch of the line
+/// without one.
+pub(super) fn light_count<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let count = within("count", 0.0, 4.0, f32::deserialize(d)?)?;
+    if count.fract() == 0.0 {
+        Ok(count)
+    } else {
+        Err(D::Error::custom(format!(
+            "count {count} is not a whole number"
+        )))
+    }
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be
@@ -233,21 +258,66 @@ fn parsed_color<E: Error>(text: &str) -> Result<Rgba, E> {
         .ok_or_else(|| E::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
-/// The most colours of their own the settings keep, one line of the sheet
-/// of colours in the settings' window, which a longer list would make
-/// taller than a column.
+/// The most colours of their own the settings keep for a scheme, one line
+/// of the sheet of colours in the settings' window, which a longer list
+/// would make taller than a column.
 pub const PALETTE: usize = 12;
 
-/// At most [`PALETTE`], each as [`color`] reads one.
-pub(super) fn palette<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Rgba>, D::Error> {
-    let texts = Vec::<String>::deserialize(d)?;
-    if texts.len() > PALETTE {
-        return Err(D::Error::custom(format!(
-            "palette has {} colours, more than {PALETTE}",
-            texts.len()
-        )));
+/// What `theme.palette` takes, for the error of a value that is neither.
+const PALETTES: &str = "a list of colours for each scheme by its name, such as \
+                        { Nord = { \"#d9665a\" } }, or one list of colours";
+
+/// Reads [`Palette`] by the table's own kind rather than as an untagged
+/// enum, which is handed a scheme's empty table as a table of names, not
+/// as a list, and so would refuse the scheme whose last colour the window
+/// took out.
+struct Palettes;
+
+impl Palettes {
+    /// At most [`PALETTE`], each as [`color`] reads one.
+    fn list<E: Error>(texts: Vec<String>) -> Result<Vec<Rgba>, E> {
+        if texts.len() > PALETTE {
+            return Err(E::custom(format!(
+                "palette has {} colours, more than {PALETTE}",
+                texts.len()
+            )));
+        }
+        colors(&texts)
     }
-    colors(&texts)
+
+    fn neither<E: Error>(_: E) -> E {
+        E::custom(format!("palette takes {PALETTES}"))
+    }
+}
+
+impl<'de> Visitor<'de> for Palettes {
+    type Value = Palette;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(PALETTES)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Palette, A::Error> {
+        let mut texts = Vec::new();
+        while let Some(text) = seq.next_element().map_err(Self::neither)? {
+            texts.push(text);
+        }
+        Ok(Palette::Every(Self::list(texts)?))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Palette, A::Error> {
+        let mut named = BTreeMap::new();
+        while let Some((scheme, texts)) = map.next_entry().map_err(Self::neither)? {
+            named.insert(scheme, Self::list(texts)?);
+        }
+        Ok(Palette::Each(named))
+    }
+}
+
+/// A list for each scheme by its name, or one list, each of at most
+/// [`PALETTE`] colours as [`color`] reads one.
+pub(super) fn palette<'de, D: Deserializer<'de>>(d: D) -> Result<Palette, D::Error> {
+    d.deserialize_any(Palettes)
 }
 
 /// The words `icons.color` takes besides a colour of its own, which

@@ -8,7 +8,7 @@ use super::edge::Bar;
 use super::pose::{BREAKS, GRIP, GRIP_IN, nearing, wet};
 use super::{Dock, Edge, Pose};
 use crate::config::{self, Animation, Config, Ripples};
-use crate::hang::{self, Edges};
+use crate::hang::{self, Edges, Line, Place, Pulse};
 use crate::motion::smoothstep;
 use crate::theme::Theme;
 
@@ -40,6 +40,10 @@ impl Look {
                 inverse_radius: c.panel.inverse_radius,
                 border: c.border,
                 border_color: c.border_color,
+                glow: c.border_glow,
+                gradient: c.border_gradient,
+                pulse: Pulse::of(&c.border_pulse),
+                reach: c.line_reach(),
             },
             shadow: c.shadow,
             thickness: anim.detaching.thickness,
@@ -363,7 +367,8 @@ fn free(side: Side, radii: [f32; 4]) -> [f32; 4] {
 /// the grip, in the bar's colour and as one shape with the edge, with the
 /// body of `bar`, the bar's edge, where it has one. Early in its opening the
 /// card is narrow along the edge and reaches out like a drop leaving it, as
-/// pleama-rs's cards do.
+/// pleama-rs's cards do. Off a monitor, as in a picture of one, so that its
+/// line has no gradient to lie in.
 pub fn draw(
     scene: &mut Scene,
     edge: &Edge,
@@ -373,26 +378,34 @@ pub fn draw(
     t: &Theme,
 ) {
     let mut layers = Layers::default();
-    add(&mut layers, edge, bar, look, card, t);
+    add(&mut layers, edge, bar, look, card, t, None);
     layers.draw(scene);
 }
 
 /// Several cards drawn on one surface, as the surface draws them: every
-/// shadow, under them all, so that no card's shadow falls on another card,
-/// then every line, then every fill, so that where cards melt together, as
+/// shadow and every glow, under them all, so that no card's shadow or glow
+/// falls on another card, then every line, then every fill, so that where cards melt together, as
 /// one docked to another, no card's line crosses another's fill, and then
 /// every grip and pin, over them all.
 #[derive(Default)]
 pub struct Layers {
     shadows: Vec<Box<dyn Shape>>,
+    glows: Vec<Box<dyn Shape>>,
     lines: Vec<Box<dyn Shape>>,
     fills: Vec<Box<dyn Shape>>,
     marks: Scene,
 }
 
 impl Layers {
+    /// The whole shape of every card added, line and all, with the bars
+    /// drawn with them, for what follows their outline.
+    pub fn lines(&self) -> &[Box<dyn Shape>] {
+        &self.lines
+    }
+
     pub fn draw(self, scene: &mut Scene) {
         scene.shapes.extend(self.shadows);
+        scene.shapes.extend(self.glows);
         scene.shapes.extend(self.lines);
         scene.shapes.extend(self.fills);
         scene.shapes.extend(self.marks.shapes);
@@ -409,7 +422,9 @@ impl Layers {
 /// that none of it falls on what it hangs from, and the bar's falls whole,
 /// as on the bar's own surface. Each is cast from the whole shape, line and
 /// all, and where the two lie over each other, in the card's concave
-/// corners at the bar, the shade is deeper.
+/// corners at the bar, the shade is deeper. The glow round its line is cut
+/// and cast the same way. The line's gradient is laid for a surface at
+/// `place`.
 pub fn add(
     layers: &mut Layers,
     edge: &Edge,
@@ -417,6 +432,7 @@ pub fn add(
     look: &Look,
     card: &Pose,
     t: &Theme,
+    place: Option<Place>,
 ) {
     let own = *edge;
     let Laid {
@@ -570,9 +586,10 @@ pub fn add(
         let deep = match pass {
             Pass::Fill => f32::INFINITY,
             Pass::Line => b,
-            Pass::Shadow => 0.0,
+            Pass::Shadow | Pass::Glow => 0.0,
         };
-        if let Some((be, s, body)) = body.as_ref().filter(|_| pass != Pass::Shadow) {
+        let cast = matches!(pass, Pass::Shadow | Pass::Glow);
+        if let Some((be, s, body)) = body.as_ref().filter(|_| !cast) {
             bar_pass(be, s, body, (inset, deep), fill, b, color, shapes);
         }
         // The fill's concave corners grow by the inset, but only where
@@ -588,8 +605,8 @@ pub fn add(
             },
             straight: (extent[0], extent[1]),
             // What they cast is cast apart, below.
-            wave: wave.filter(|_| pass != Pass::Shadow),
-            bulge: bulge.filter(|_| pass != Pass::Shadow),
+            wave: wave.filter(|_| !cast),
+            bulge: bulge.filter(|_| !cast),
             corners: card.corners,
             deep,
             give,
@@ -688,8 +705,23 @@ pub fn add(
             Box::new(shape.shadow(offset, softness, color).clip(window)) as Box<dyn Shape>
         }));
     }
+    let line = look.edges.line(t, place);
+    if let Some(glow) = look.edges.glow(t, place) {
+        if let Some((be, s, body)) = body.as_ref().filter(|(_, s, _)| s.casts) {
+            let whole = bar_body(be, s, body, 0.0, f32::INFINITY, false, glow.line.color);
+            layers.glows.push(glow.round(whole));
+        }
+        let mut round = Vec::new();
+        layer(Pass::Glow, glow.line.color, &mut round);
+        // Cut at its edge as its shadow is, but square: what it hangs from
+        // glows along that edge itself.
+        let lit = (joins.iter()).fold(edge.beyond(0.0), |w, j| w.within(j.edge.beyond(0.0)));
+        (layers.glows).extend((round.into_iter()).map(|shape| glow.round(shape.clip(lit))));
+    }
     if b > 0.0 {
-        layer(Pass::Line, look.edges.line_color(t), &mut layers.lines);
+        let from = layers.lines.len();
+        layer(Pass::Line, line.color, &mut layers.lines);
+        line.over(&mut layers.lines, from);
     }
     layer(Pass::Fill, t.surface, &mut layers.fills);
 
@@ -726,12 +758,14 @@ pub fn add(
 
 /// What a pass over a card's shapes draws: its line, the whole shape in the
 /// line's colour; its fill, a border in; or the whole shape again, which its
-/// shadow is cast from, without the frame's curves, which cast none.
+/// shadow is cast from and its glow lies round, without the frame's curves,
+/// which cast none and glow with the frame.
 #[derive(Clone, Copy, PartialEq)]
 enum Pass {
     Line,
     Fill,
     Shadow,
+    Glow,
 }
 
 // ── Laying a card out ────────────────────────────────────────────────────────
@@ -1249,7 +1283,7 @@ pub(crate) fn bar_shapes(
     line: f32,
     shadow: &config::Shadow,
     fill: Rgba,
-    outline: Rgba,
+    outline: Line,
 ) -> Option<BarShapes> {
     let s = edge.bar?;
     let body = Body {
@@ -1267,9 +1301,10 @@ pub(crate) fn bar_shapes(
             (0.0, line),
             false,
             line,
-            outline,
+            outline.color,
             &mut lines,
         );
+        outline.over(&mut lines, 0);
     }
     let mut fills = Vec::new();
     bar_pass(
@@ -1893,7 +1928,7 @@ mod tests {
                 grow: 1.0,
                 ..Pose::hanging(along, SIZE, Side::Below)
             };
-            add(&mut layers, &bar(), None, &look, &card, &t);
+            add(&mut layers, &bar(), None, &look, &card, &t, None);
         }
         let mut scene = Scene::new();
         layers.draw(&mut scene);

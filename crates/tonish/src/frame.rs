@@ -20,10 +20,10 @@
 
 use engine::{Side, SurfaceSpec};
 use renderer::shapes::Joined;
-use renderer::{Fillet, Point, Rgba, Rim, Scene};
+use renderer::{Fillet, Point, Rgba, Rim, Scene, Shape, Window};
 
 use crate::config;
-use crate::hang;
+use crate::hang::{self, Glow, Line, Place};
 use crate::landing;
 use crate::liquid;
 use crate::panel::Panel;
@@ -40,6 +40,13 @@ pub struct Frame {
     pub color: Rgba,
     pub border: f32,
     pub border_color: config::Paint,
+    pub glow: config::BorderGlow,
+    pub gradient: config::BorderGradient,
+    pub pulse: hang::Pulse,
+    /// How far past its line anything round it shows, as
+    /// [`config::Config::line_reach`] gives it, which the tiles beside it
+    /// have room for.
+    pub reach: f32,
     /// The logical pixels each of the app's takes, `scale`, at which the
     /// engine lands every surface's edges.
     pub zoom: f32,
@@ -72,10 +79,23 @@ impl Frame {
             color: f.color,
             border: c.border,
             border_color: c.border_color,
+            glow: c.border_glow,
+            gradient: c.border_gradient,
+            pulse: hang::Pulse::of(&c.border_pulse),
+            reach: c.line_reach() as f32,
             zoom: c.scale,
             scale,
             grid: grid(scale),
         })
+    }
+
+    /// Lit by its line's pulse as far as `lit`, as
+    /// [`Edges::lit`](hang::Edges::lit) is.
+    pub fn lit(self, lit: f32) -> Self {
+        Self {
+            pulse: hang::Pulse { lit, ..self.pulse },
+            ..self
+        }
     }
 
     /// Whether its surfaces keep to a [grid](Self::grid) coarser than the
@@ -204,6 +224,10 @@ pub struct Tile {
     /// asked for, rather than whole pixels of the app's, which the engine
     /// lands.
     pub logical: Option<f32>,
+    /// Beside the frame rather than a part of it: it holds only the glow
+    /// round the frame's line, which falls past the tiles the frame is
+    /// drawn in.
+    pub glow: bool,
 }
 
 impl Tile {
@@ -279,6 +303,7 @@ impl Layout {
                     rect: surface,
                     bar: true,
                     logical,
+                    glow: false,
                 });
             } else if p.spans() {
                 // Inside the frame, the gap away from it, curving into its
@@ -307,6 +332,7 @@ impl Layout {
                     rect: surface,
                     bar: true,
                     logical,
+                    glow: false,
                 });
             } else {
                 // Shorter than its edge: its body joined into the frame,
@@ -344,6 +370,7 @@ impl Layout {
                             rect: rect((from, c0), (to, c1)),
                             bar,
                             logical,
+                            glow: false,
                         });
                     }
                 }
@@ -371,6 +398,7 @@ impl Layout {
                 rect,
                 bar: false,
                 logical,
+                glow: false,
             })
             .collect();
         let bar = parts
@@ -400,20 +428,269 @@ impl Layout {
             p1: land(j.p1),
             ..j
         });
+        let rim = Rim {
+            outer: [Point::new(-past, -past), Point::new(sw + past, sh + past)],
+            inner: rect((w, inner_near), (length - w, depth - w)).map(land),
+            radii,
+            joined: joined.map(|j| reach_past(j, screen, past)),
+            inset: 0.0,
+            stroke: 0.0,
+            soft: 0.0,
+            clip: [Point::new(0.0, 0.0), Point::new(sw, sh)],
+            color: f.color,
+        };
+        let mut tiles: Vec<Tile> = tiles;
+        let bar: Vec<Tile> = bar;
+        let beside = glow_tiles(f, &rim, &snap, tiles.iter().chain(&bar));
+        tiles.extend(beside.into_iter().map(|rect| Tile {
+            rect,
+            bar: false,
+            logical,
+            glow: true,
+        }));
+        Self { rim, tiles, bar }
+    }
+}
+
+/// Where the glow round the line of `rim` falls past the tiles `frame` is
+/// drawn in, as more tiles, each a surface of its own as they are: what lies
+/// within the glow's reach of a tile, in no tile, and near enough to the
+/// frame's shape for any of the glow to fall there. None overlap, since a
+/// glow drawn twice would show twice as strong there. Without a glow, a
+/// pulse or a light, none: they reach as far as the furthest of the three,
+/// which the pulse and the lights draw into as the glow does.
+fn glow_tiles<'a>(
+    f: &Frame,
+    rim: &Rim,
+    snap: &Snap,
+    frame: impl Iterator<Item = &'a Tile>,
+) -> Vec<[Point; 2]> {
+    if f.border <= 0.0 || f.reach <= 0.0 {
+        return Vec::new();
+    }
+    let width = f.reach;
+    let band = Band::new(f, *rim, rim.clip, width);
+    // Out to the frame's grid, where it has one, as every tile's edges are.
+    let reach = match snap.grid {
+        Some(_) => snap.onto(width, To::Up),
+        None => width.ceil(),
+    };
+    let [s0, s1] = rim.clip;
+    let solid: Vec<[Point; 2]> = frame.map(|t| t.rect).collect();
+    let mut beside: Vec<[Point; 2]> = Vec::new();
+    for tile in &solid {
+        let [p0, p1] = hang::around(*tile, reach);
+        let mut left = vec![[
+            Point::new(p0.x.max(s0.x), p0.y.max(s0.y)),
+            Point::new(p1.x.min(s1.x), p1.y.min(s1.y)),
+        ]];
+        for taken in solid.iter().chain(&beside) {
+            left = (left.into_iter())
+                .flat_map(|r| minus(r, *taken))
+                .filter(|[p0, p1]| p1.x > p0.x && p1.y > p0.y)
+                .collect();
+        }
+        beside.extend(left.into_iter().filter(|r| glows(&band, *r)));
+    }
+    beside
+}
+
+/// Whether any of the glow `band` falls in `r`, by its distance on a
+/// lattice of points over it: at most [`LATTICE`] a side, which the
+/// stretches of a frame's edge, each far longer than the glow is wide,
+/// never fall between. The lattice starts half a pixel inside `r`, at the
+/// middle of its outermost pixels: on its very edge lies the centre of a
+/// corner's curve, from which every place on the curve is as near, though
+/// no pixel past it glows.
+fn glows(band: &Band, [p0, p1]: [Point; 2]) -> bool {
+    let inside = |from: f32, to: f32| {
+        let half = 0.5f32.min((to - from) / 2.0);
+        (from + half, to - half)
+    };
+    let ((x0, x1), (y0, y1)) = (inside(p0.x, p1.x), inside(p0.y, p1.y));
+    let steps = |length: f32| ((length / 2.0).ceil() as usize).clamp(1, LATTICE);
+    let (nx, ny) = (steps(p1.x - p0.x), steps(p1.y - p0.y));
+    (0..=ny).any(|j| {
+        let y = y0 + (y1 - y0) * j as f32 / ny as f32;
+        (0..=nx).any(|i| {
+            let x = x0 + (x1 - x0) * i as f32 / nx as f32;
+            band.distance(Point::new(x, y)) < band.rim.soft / 2.0
+        })
+    })
+}
+
+/// The most steps along a side of a rectangle that [`glows`] looks at.
+const LATTICE: usize = 8;
+
+/// The glow round the frame's line: a band along the shape's edge that
+/// fades out on either side of it, as [`Glow::round`] lays it round any
+/// other shape, and that ends with the line where the line leaves the
+/// monitor.
+///
+/// A frame without sides has its edge on the monitor's own, and its line
+/// past it: only the curves in its corners, and a bar joined into it, bring
+/// the line onto the monitor, and each curve runs out into the monitor's
+/// edge, the line thinner and thinner on the way. The band round the edge
+/// alone would run on along the monitor's edge, round a line that isn't
+/// there, so it is held to how much of the line's width is on the monitor
+/// at the nearest place on the edge: whole where the line is whole, and
+/// nothing where the line is gone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Band {
+    rim: Rim,
+    /// The line's width and the monitor it may leave, where the `rim` has
+    /// it, for a frame without sides. One with sides keeps its line on the
+    /// monitor everywhere.
+    ends: Option<(f32, [Point; 2])>,
+}
+
+/// How far inside the monitor's edge the line counts as on it, in the
+/// app's pixels. The nearest place on the edge is worked out from the
+/// distance's slope, which comes back a rounding error off, and would put
+/// a trace of a line that lies along the monitor's edge onto it.
+const ON_MONITOR: f32 = 1.0 / 16.0;
+
+/// How much further from a point than the shape's edge is a place on the
+/// edge may be and still count as the nearest to it, in the app's pixels.
+const NEAREST: f32 = 1.0 / 16.0;
+
+impl Band {
+    /// The band `width` wide round `rim`, which `f` draws, within the rim's
+    /// own clip, `screen` being the monitor where the `rim` has it.
+    fn new(f: &Frame, rim: Rim, screen: [Point; 2], width: f32) -> Self {
         Self {
             rim: Rim {
-                outer: [Point::new(-past, -past), Point::new(sw + past, sh + past)],
-                inner: rect((w, inner_near), (length - w, depth - w)).map(land),
-                radii,
-                joined: joined.map(|j| reach_past(j, screen, past)),
                 inset: 0.0,
-                stroke: 0.0,
-                clip: [Point::new(0.0, 0.0), Point::new(sw, sh)],
-                color: f.color,
+                stroke: width,
+                soft: width,
+                ..rim
             },
-            tiles,
-            bar,
+            ends: (f.inner_edge() <= 0.0).then_some((f.border, screen)),
         }
+    }
+
+    /// The shape the band lies round: soft, it is not clipped, and without
+    /// a stroke it is the whole shape.
+    fn edge(&self) -> Rim {
+        Rim {
+            stroke: 0.0,
+            ..self.rim
+        }
+    }
+
+    /// The place on the shape's edge down the slope from `p`, and the way
+    /// out of the shape there.
+    fn foot(&self, p: Point) -> (Point, (f32, f32)) {
+        let edge = self.edge();
+        // The distance at a point and the way it rises there, by half a
+        // pixel either way: a shorter step would be lost in the rounding
+        // of a distance worked out thousands of pixels from the monitor's
+        // far corner.
+        let rise = |p: Point| {
+            let slope = |dx: f32, dy: f32| {
+                edge.distance(Point::new(p.x + dx, p.y + dy))
+                    - edge.distance(Point::new(p.x - dx, p.y - dy))
+            };
+            let (gx, gy) = (slope(0.5, 0.0), slope(0.0, 0.5));
+            let length = gx.hypot(gy).max(1e-3);
+            (edge.distance(p), gx / length, gy / length)
+        };
+        // Once more from where the first step ends, which is beside the
+        // edge rather than on it where the slope is taken across a curve.
+        let (d, gx, gy) = rise(p);
+        let near = Point::new(p.x - d * gx, p.y - d * gy);
+        let (d, gx, gy) = rise(near);
+        (Point::new(near.x - d * gx, near.y - d * gy), (gx, gy))
+    }
+
+    /// How much of the `line`'s width lies on the monitor `[s0, s1]` at the
+    /// place on the shape's edge nearest `p`, from 0 to 1.
+    fn on_monitor(&self, p: Point, line: f32, [s0, s1]: [Point; 2]) -> f32 {
+        // The line runs from the edge into the shape.
+        let shown = |(at, (gx, gy)): (Point, (f32, f32))| {
+            let (mut from, mut to) = (0.0f32, 1.0f32);
+            for (at, step, low, high) in [
+                (at.x, -line * gx, s0.x, s1.x),
+                (at.y, -line * gy, s0.y, s1.y),
+            ] {
+                let (low, high) = (low + ON_MONITOR, high - ON_MONITOR);
+                if step.abs() < 1e-6 {
+                    if at < low || at > high {
+                        return 0.0;
+                    }
+                    continue;
+                }
+                let (a, b) = ((low - at) / step, (high - at) / step);
+                from = from.max(a.min(b));
+                to = to.min(a.max(b));
+            }
+            (to - from).max(0.0)
+        };
+        let apart = |(at, _): (Point, (f32, f32))| (at.x - p.x).hypot(at.y - p.y);
+        let own = self.foot(p);
+        if apart(own) <= self.edge().distance(p).abs() + NEAREST {
+            return shown(own);
+        }
+        // Midway between two stretches of the edge the slope points at
+        // neither, and the place down it is further than both. The points
+        // beside it each lie nearer one of them: the nearest of theirs,
+        // and of two as near, the one with less of the line, so that a
+        // stretch off the monitor draws no glow from one on it.
+        let beside = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
+            .map(|(dx, dy)| self.foot(Point::new(p.x + dx, p.y + dy)));
+        let nearest = beside.into_iter().map(apart).fold(f32::INFINITY, f32::min);
+        (beside.into_iter())
+            .filter(|&foot| apart(foot) <= nearest + NEAREST)
+            .map(shown)
+            .fold(1.0, f32::min)
+    }
+}
+
+impl Shape for Band {
+    fn bounds(&self) -> [Point; 2] {
+        self.rim.bounds()
+    }
+
+    fn color(&self) -> Rgba {
+        self.rim.color()
+    }
+
+    /// The fade across a soft edge is whole half its width inside and
+    /// nothing half its width outside, so a distance that falls from the
+    /// one to the other as the line leaves the monitor fades the glow out
+    /// with it, and the greater of the two distances shows the lesser of
+    /// the two fades.
+    fn distance(&self, p: Point) -> f32 {
+        let d = self.rim.distance(p);
+        let soft = self.rim.soft;
+        let Some((line, screen)) = self.ends else {
+            return d;
+        };
+        // Where the band shows, the edge is no further than the band's
+        // width, and the line no further than its own beyond that: deeper
+        // into the monitor than both, all of the line is on it, which
+        // leaves the slope to the pixels along the monitor's edges.
+        let [s0, s1] = screen;
+        let depth = (p.x - s0.x).min(s1.x - p.x).min(p.y - s0.y).min(s1.y - p.y);
+        if d >= soft / 2.0 || depth > soft + line + 1.0 {
+            return d;
+        }
+        // The line's width on the monitor grows with the square of the way
+        // along a curve from where the curve touches the monitor's edge,
+        // so its root fades evenly along the curve.
+        d.max(soft * (0.5 - self.on_monitor(p, line, screen).sqrt()))
+    }
+
+    fn hole(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
+        self.rim.hole(y, depth)
+    }
+
+    fn soft(&self) -> f32 {
+        self.rim.soft()
+    }
+
+    fn window(&self) -> Option<Window> {
+        self.rim.window()
     }
 }
 
@@ -725,6 +1002,12 @@ impl Axes {
 /// lands at `origin` on the monitor. With a border, a line inside the
 /// shape's edge and the fill inside that.
 pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Frame, t: &Theme) {
+    // The rim is clipped to its monitor, which the line's gradient is laid
+    // across.
+    let place = Place {
+        origin,
+        screen: (rim.clip[1].x, rim.clip[1].y),
+    };
     // Each tile is clipped where its surface's edges land rather than
     // where the shell asked for them, which differ at a zoom: clipped at
     // the shell's edges, a sliver of each surface would stay bare, and what
@@ -741,9 +1024,25 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
         joined,
         ..*rim
     };
-    let (b, line) = (f.border, hang::line_color(f.border_color, t));
+    let b = f.border;
+    let screen = rim.clip.map(shift);
+    let line = (f.pulse).line(Line::of(f.border_color, f.gradient, t, Some(place)), t);
+    let glow = (f.pulse).glow(b, Glow::of(b, f.glow, line, t), t);
     for tile in tiles {
         let clip = tile.landed(f.zoom).map(shift);
+        // Under the line and the fill.
+        if let Some(glow) = &glow {
+            let within = Rim {
+                clip,
+                color: glow.line.color,
+                ..base
+            };
+            glow.line
+                .push(scene, Band::new(f, within, screen, glow.width));
+        }
+        if tile.glow {
+            continue;
+        }
         let color = if tile.bar {
             t.surface
         } else {
@@ -761,13 +1060,14 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
             } else {
                 (b / 2.0, b)
             };
-            scene.push(Rim {
+            let band = Rim {
                 inset,
                 stroke,
                 clip,
-                color: line,
+                color: line.color,
                 ..base
-            });
+            };
+            line.push(scene, band);
         }
         scene.push(Rim {
             inset: b,

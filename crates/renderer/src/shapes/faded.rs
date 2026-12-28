@@ -1,4 +1,4 @@
-use super::{Coverage, Pixels, Sdf, Shape, Window};
+use super::{Coverage, Gradient, Pixels, Sdf, Shape, Window};
 use crate::scene::{Point, Rgba};
 
 /// A shape at a share of its own opacity, so that whatever drew it, in
@@ -25,6 +25,14 @@ impl<S: Shape> Shape for Faded<S> {
 
     fn color(&self) -> Rgba {
         self.shape.color().faded(self.share)
+    }
+
+    fn gradient(&self) -> Option<Gradient> {
+        let gradient = self.shape.gradient()?;
+        Some(Gradient {
+            to: gradient.to.faded(self.share),
+            ..gradient
+        })
     }
 
     fn distance(&self, p: Point) -> f32 {

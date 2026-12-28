@@ -188,6 +188,20 @@ fn the_gpu_draws_text_where_the_cpu_does_between_other_shapes() {
     }
 }
 
+/// Text's shader has one colour, so a scene with text across two goes to
+/// the CPU whole, as one with a shape the GPU has no form for does.
+#[test]
+fn text_painted_across_two_colours_is_left_to_the_cpu() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    let (p0, p1) = (Point::new(0.0, 0.0), Point::new(32.0, 0.0));
+    let across: Vec<Box<dyn Shape>> = vec![Box::new(text_at(1.0).across(white(), p0, p1))];
+    assert!(gpu.draw(1.0, &across).is_err());
+    let plain: Vec<Box<dyn Shape>> = vec![Box::new(text_at(1.0))];
+    assert!(gpu.draw(1.0, &plain).is_ok());
+}
+
 #[test]
 fn an_image_from_the_cpu_shows_unchanged() {
     let Some(mut gpu) = target((64, 48)) else {

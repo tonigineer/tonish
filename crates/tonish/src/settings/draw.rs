@@ -984,6 +984,24 @@ impl<'b> Card<'_, 'b> {
         });
     }
 
+    /// A plus at `c`, or without `plus` a minus, its arms `arm` long from
+    /// the middle.
+    pub(super) fn sign(&mut self, c: Point, arm: f32, plus: bool, color: Rgba) {
+        let half = 0.6;
+        self.fill(
+            rect(c.x - arm, c.y - half, c.x + arm, c.y + half),
+            half,
+            color,
+        );
+        if plus {
+            self.fill(
+                rect(c.x - half, c.y - arm, c.x + half, c.y + arm),
+                half,
+                color,
+            );
+        }
+    }
+
     pub(super) fn ring(&mut self, [a, b]: [Point; 2], radii: [f32; 4], width: f32, color: Rgba) {
         let (p0, p1) = (self.at(a.x, a.y), self.at(b.x, b.y));
         let r = RoundedRect {

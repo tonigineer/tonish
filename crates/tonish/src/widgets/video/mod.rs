@@ -1476,6 +1476,8 @@ impl Widget for Video {
             controls: pen.controls,
             icons: pen.icons.clone(),
             shadow: pen.shadow,
+            place: pen.place,
+            pulse: pen.pulse,
         };
         let mut s = Sheet::new(scene, &mut pen, r0, self.size, 1.0);
         draw_mark(&mut s, state, rect);

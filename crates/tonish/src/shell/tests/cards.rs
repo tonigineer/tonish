@@ -68,11 +68,7 @@ fn the_button_of_a_pinned_card_is_its_pin() {
 /// button has in every set, level with the title of the clock's band.
 #[test]
 fn a_card_s_close_button_is_the_set_s_close() {
-    let framed = FRAMED.replacen(
-        "return {",
-        "return { icons = { set = IconSet.GameIcons },",
-        1,
-    );
+    let framed = FRAMED.replacen("return {", "return { icons = { set = IconSet.Picon },", 1);
     let mut shell = shell_on_dp1(&framed);
     let bar = panel_on(&mut shell);
     let at = clock(&mut shell);
@@ -82,7 +78,7 @@ fn a_card_s_close_button_is_the_set_s_close() {
     let button = (p1.x - 26.0, 44.0 + 23.0);
     let (_, icons) = drawn(|| paint(&mut shell, POPUP));
     let close = (icons.iter()).find(|d| d.symbol == Symbol::Close).unwrap();
-    assert_eq!(close.set, IconSet::GameIcons);
+    assert_eq!(close.set, IconSet::Picon);
     assert!((close.center.x - button.0).abs() < 1.0 && (close.center.y - button.1).abs() < 1.0);
     assert_eq!(close.color, shell.theme.on_surface.alpha(0.6));
     assert_eq!(close.side, 18.0);

@@ -79,11 +79,12 @@ fn a_setting_s_values_are_those_that_go_on_from_what_is_typed() {
         (all[0].text.as_str(), all[0].about.as_str()),
         ("drop", "Drop · now")
     );
-    assert_eq!(texts(of("icons.set").values("Game I")), ["game_icons"]);
+    assert_eq!(texts(of("icons.set").values("Pico")), ["picon"]);
     assert_eq!(texts(of("sound.indicator").values("of")), ["off"]);
     // A badge's colour takes what any colour does, from its own row.
     let vpn = of("icons.badge_colors.vpn");
-    assert_eq!(texts(vpn.values("s")), ["scheme", "second"]);
+    let begun = ["scheme", "second", "surface", "shadow"];
+    assert_eq!(texts(vpn.values("s")), begun);
     assert_eq!(texts(vpn.values("#336699")), ["#336699"]);
     let corners = texts(of("icons.badge_corner").values("bottom"));
     assert_eq!(corners, ["bottom_left", "bottom_right"]);

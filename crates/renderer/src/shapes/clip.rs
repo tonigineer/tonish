@@ -111,6 +111,10 @@ impl<S: Shape> Shape for Clip<S> {
         self.shape.color()
     }
 
+    fn gradient(&self) -> Option<super::Gradient> {
+        self.shape.gradient()
+    }
+
     fn distance(&self, p: Point) -> f32 {
         self.shape.distance(p)
     }

@@ -6,7 +6,7 @@ use renderer::{Liquid, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::Edge;
 use crate::config::Shadow;
-use crate::hang::{self, Edges};
+use crate::hang::{self, Edges, Glow, Line};
 
 /// A badge's box, along and across its edge, rounded `radius`, and the
 /// radius of the concave corners that join it to the edge.
@@ -90,10 +90,10 @@ impl Badge {
         line: f32,
         cover: f32,
         fill: Rgba,
-        outline: Rgba,
+        outline: Line,
     ) {
         if line > 0.0 {
-            scene.push(self.liquid(edge, 0.0, -line, outline));
+            outline.push(scene, self.liquid(edge, 0.0, -line, outline.color));
         }
         scene.push(self.liquid(edge, line, cover, fill));
     }
@@ -117,6 +117,17 @@ impl Badge {
         let [a, b] = cast.bounds().map(|p| edge.local((p.x, p.y)));
         let past = edge.rect((a.0, 0.0), (b.0, a.1.max(b.1).max(0.0)));
         scene.push(cast.clip(Window::new(past)));
+    }
+
+    /// The glow round its line, round the whole shape as its shadow is
+    /// cast from it, and cut at the edge as its shadow is: what it hangs
+    /// from glows along that edge itself. Drawn before the badge.
+    pub fn glow(&self, scene: &mut Scene, edge: &Edge, glow: &Glow) {
+        let whole = self.liquid(edge, 0.0, 0.0, glow.line.color);
+        let [a, b] = whole.bounds().map(|p| edge.local((p.x, p.y)));
+        let (w, far) = (glow.width, a.1.max(b.1).max(0.0));
+        let past = edge.rect((a.0 - w, 0.0), (b.0 + w, far + w));
+        glow.push(scene, whole.clip(Window::new(past)));
     }
 }
 
@@ -191,13 +202,22 @@ pub(crate) fn joined_shadow(scene: &mut Scene, joined: &Joined, shadow: &Shadow)
     scene.set_window(before);
 }
 
-/// The whole shape of a badge in a corner in its line's colour, which shows
-/// `reach` into both edges, under its fill ([`joined_fill`]).
-pub(crate) fn joined_line(scene: &mut Scene, joined: &Joined, reach: f32, color: Rgba) {
+/// The glow of a badge in a corner: its own badge's alone, as its shadow
+/// is ([`joined_shadow`]).
+pub(crate) fn joined_glow(scene: &mut Scene, joined: &Joined, glow: &Glow) {
+    let [(badge, edge), (_, other)] = joined;
+    let before = within(scene, other, 0.0);
+    badge.glow(scene, edge, glow);
+    scene.set_window(before);
+}
+
+/// The whole shape of a badge in a corner in its line's colours, which
+/// shows `reach` into both edges, under its fill ([`joined_fill`]).
+pub(crate) fn joined_line(scene: &mut Scene, joined: &Joined, reach: f32, line: Line) {
     let others = [&joined[1].1, &joined[0].1];
     for ((badge, edge), other) in joined.iter().zip(others) {
         let before = within(scene, other, reach);
-        scene.push(badge.liquid(edge, 0.0, -reach, color));
+        line.push(scene, badge.liquid(edge, 0.0, -reach, line.color));
         scene.set_window(before);
     }
 }

@@ -292,7 +292,7 @@ pub(super) const OLD_LOOK: [(&str, &str); 11] = [
 
 /// The global `IconStyle`, as [`ORIENTATION`] is `Orientation`, for
 /// [`IconStyle`](crate::icons::symbols::IconStyle).
-pub(super) const ICON_STYLE: [(&str, &str); 9] = [
+pub(super) const ICON_STYLE: [(&str, &str); 8] = [
     ("Thin", "thin"),
     ("Line", "line"),
     ("Bold", "bold"),
@@ -300,9 +300,12 @@ pub(super) const ICON_STYLE: [(&str, &str); 9] = [
     ("Duotone", "duotone"),
     ("AccentDuotone", "accent_duotone"),
     ("Filled", "filled"),
-    ("Soft", "soft"),
     ("Glow", "glow"),
 ];
+
+/// The constant of the style that went, with the value of the style that
+/// took its place, so that a settings file that names it still reads.
+pub(super) const OLD_ICON_STYLE: [(&str, &str); 1] = [("Soft", "filled")];
 
 /// The global `HoverStyle`, as [`ORIENTATION`] is `Orientation`, for
 /// [`HoverStyle`].
@@ -346,26 +349,31 @@ pub(super) const BADGE_STYLE: [(&str, &str); 3] = [
 
 /// The global `IconSet`, as [`ORIENTATION`] is `Orientation`, for
 /// [`IconSet`](crate::icons::sets::IconSet).
-pub(super) const ICON_SET: [(&str, &str); 19] = [
+pub(super) const ICON_SET: [(&str, &str); 8] = [
     ("Tonish", "tonish"),
-    ("Pixelarticons", "pixelarticons"),
-    ("Pepicons", "pepicons"),
-    ("GameIcons", "game_icons"),
-    ("FluentEmoji", "fluent_emoji"),
-    ("IconPark", "icon_park"),
-    ("Solar", "solar"),
-    ("Kameleon", "kameleon"),
-    ("Plump", "plump"),
     ("Lucide", "lucide"),
-    ("Tabler", "tabler"),
-    ("Phosphor", "phosphor"),
-    ("MaterialSymbols", "material_symbols"),
-    ("PhosphorFill", "phosphor_fill"),
     ("PhosphorThin", "phosphor_thin"),
-    ("SolarDuotone", "solar_duotone"),
+    ("PhosphorFill", "phosphor_fill"),
     ("Picon", "picon"),
+    ("SolarDuotone", "solar_duotone"),
+    ("Pixelarticons", "pixelarticons"),
     ("GlyphsPoly", "glyphs_poly"),
-    ("Freehand", "freehand"),
+];
+
+/// The constants of the sets that went, each with the value of the set
+/// that took its place, so that a settings file that names one still reads.
+pub(super) const OLD_ICON_SET: [(&str, &str); 11] = [
+    ("Tabler", "lucide"),
+    ("Phosphor", "lucide"),
+    ("MaterialSymbols", "lucide"),
+    ("Solar", "lucide"),
+    ("Plump", "lucide"),
+    ("IconPark", "lucide"),
+    ("Pepicons", "lucide"),
+    ("Freehand", "phosphor_thin"),
+    ("GameIcons", "picon"),
+    ("FluentEmoji", "glyphs_poly"),
+    ("Kameleon", "glyphs_poly"),
 ];
 
 /// Settings take a few lines of arithmetic at most, so a script that runs
@@ -482,6 +490,15 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     let shell = [("Shell", SHELL)];
     constants(&lua, "IconStyle", &[&ICON_STYLE[..], &shell].concat())?;
     constants(&lua, "IconSet", &[&ICON_SET[..], &shell].concat())?;
+    // After the guard, as the old looks are.
+    let styles: mlua::Table = lua.globals().get("IconStyle")?;
+    for (constant, value) in OLD_ICON_STYLE {
+        styles.set(constant, value)?;
+    }
+    let sets: mlua::Table = lua.globals().get("IconSet")?;
+    for (constant, value) in OLD_ICON_SET {
+        sets.set(constant, value)?;
+    }
     constants(&lua, "HoverForm", &[&HOVER_FORM[..], &shell].concat())?;
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
     constants(&lua, "PanelShape", &PANEL_SHAPE)?;
@@ -805,6 +822,11 @@ pub const RETIRED: &[&str] = &[
 /// are names, which may hold any character, rather than settings to read as
 /// a section, and an empty one is a table rather than an empty list.
 pub const MAPS: &[&str] = &["sound.ceilings"];
+
+/// The settings that are tables of lists by name, which `changes.luau`
+/// holds whole, as [`Value::Lists`](crate::changes::Value::Lists), for
+/// the reason [`MAPS`] are. One that is a plain list there is read as one.
+pub const LISTS: &[&str] = &["theme.palette"];
 
 /// Widgets an older tonish had and this one doesn't, which a part of the
 /// bar may still name: left out of it, as [`RETIRED`] are, rather than an

@@ -484,6 +484,7 @@ fn draw_pull(ctx: &mut Ctx, pull: Pull, below: f32, p: f32) {
     look.edges.radii = look.edges.radii.map(|r| r * s);
     look.edges.inverse_radius *= s;
     look.edges.border *= s;
+    look.edges.glow.width *= s;
     look.edges.border_color = Paint::Own(hang::line_color(ctx.c.border_color, &ctx.t));
     look.shadow = Shadow {
         softness: look.shadow.softness * s,

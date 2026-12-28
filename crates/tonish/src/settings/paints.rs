@@ -1,8 +1,9 @@
 //! A colour that may follow the scheme: on its row, the scheme's colour
 //! first, which a press goes back to, and a button with the colour it has
 //! instead, which opens a sheet of colours to pick one from: the scheme's,
-//! which follow it, the same made stronger, hues that sit with it, and the
-//! user's own, with the picker of any colour under them, in `mixer.rs`.
+//! which follow it, its backgrounds, which follow it too, and the user's
+//! own for this scheme, with the picker of any colour under them, in
+//! `mixer.rs`.
 //!
 //! A badge's colour is one too, on a row of its own: a tile with the badge
 //! on its icon in that colour, and one button that names the colour and
@@ -31,17 +32,6 @@ use crate::widgets::icon_badge::{self, Inside};
 /// follows the scheme: the role's, or a colour of its own.
 pub(super) fn scheme_colour(theme: &Theme, role: &str) -> Rgba {
     theme.role(role).unwrap_or(theme.on_surface)
-}
-
-/// Whether a paint row whose scheme's colour is `role` colours what lies
-/// behind, as a tile or a track does. Only such a row is offered
-/// [`BACKGROUNDS`]: a text or a mark set to the bar's own colour would not
-/// show on it.
-pub(super) fn behind(role: &str) -> bool {
-    matches!(
-        Role::named(role),
-        Some(Role::Surface | Role::Raised | Role::Shadow)
-    )
 }
 
 /// The button's width, beside the scheme's swatch.
@@ -112,62 +102,34 @@ const ROLES: [Role; 5] = [
     Role::Bad,
 ];
 
-/// The scheme's colours the sheet offers a row that colours what lies
-/// behind, the outline with them, which a tile's edge takes.
-pub(super) const BACKGROUNDS: [Role; 4] =
-    [Role::Surface, Role::Raised, Role::Shadow, Role::Outline];
+/// The scheme's backgrounds the sheet offers, the outline with them, which
+/// a tile's edge takes.
+const BACKGROUNDS: [Role; 4] = [Role::Surface, Role::Raised, Role::Shadow, Role::Outline];
 
-/// The sheet's sections, in order, made from the scheme `theme` as it is
-/// drawn, so that a new scheme offers its own at once: for a badge,
-/// tonish's colour for it, `shipped`; the scheme's colours, which follow
-/// it; its backgrounds, which follow it too, for a row that colours what
-/// lies `behind`; the same colours made stronger, which a scheme of faint
-/// or alike colours, as gta-vi's, needs; twelve hues at the accent's
-/// lightness and twelve deeper, which sit with it; and the user's own,
-/// `palette`.
-fn sections(theme: &Theme, palette: &[Rgba], shipped: Option<Paint>, behind: bool) -> Vec<Section> {
-    let stronger = ROLES.map(|r| {
-        let (h, s, l) = Hsv::of(r.of(theme)).hsl();
-        Paint::Own(Hsv::from_hsl(h, (s * 2.6 + 0.15).min(1.0), l).rgba())
-    });
-    // Kept off the ends, where the hues fade into white or black, so that
-    // they show on any panel, whatever the accent.
-    let (_, _, light) = Hsv::of(theme.primary).hsl();
-    let light = light.clamp(0.35, 0.75);
-    let hue = |i: usize, s: f32, l: f32| Paint::Own(Hsv::from_hsl(i as f32 * 30.0, s, l).rgba());
-    let hues = move |s: f32, l: f32| (0..COLUMNS).map(move |i| hue(i, s, l));
+/// The sheet's sections, in order: for a badge, tonish's colour for it,
+/// `shipped`; the scheme's colours, which follow it; its backgrounds, which
+/// follow it too; and the user's own for the scheme, `palette`.
+fn sections(palette: &[Rgba], shipped: Option<Paint>) -> Vec<Section> {
     let tonish = shipped.map(|paint| Section {
         title: "tonish's",
         note: "as it ships",
         paints: vec![paint],
     });
-    let scheme = Section {
-        title: "Scheme",
-        note: "follows it",
-        paints: ROLES.map(Paint::Role).to_vec(),
-    };
-    let backgrounds = behind.then(|| Section {
-        title: "Backgrounds",
-        note: "follows it",
-        paints: BACKGROUNDS.map(Paint::Role).to_vec(),
-    });
     tonish
         .into_iter()
-        .chain([scheme])
-        .chain(backgrounds)
         .chain([
             Section {
-                title: "Stronger",
-                note: "",
-                paints: stronger.to_vec(),
+                title: "Scheme",
+                note: "follows it",
+                paints: ROLES.map(Paint::Role).to_vec(),
             },
             Section {
-                title: "At the accent's lightness",
-                note: "",
-                paints: hues(0.5, light).chain(hues(0.55, light - 0.14)).collect(),
+                title: "Backgrounds",
+                note: "follows it",
+                paints: BACKGROUNDS.map(Paint::Role).to_vec(),
             },
             Section {
-                title: "Yours",
+                title: "Yours, for this scheme",
                 note: "",
                 paints: palette.iter().copied().map(Paint::Own).collect(),
             },
@@ -190,30 +152,20 @@ pub(super) struct Sheet {
     pub(super) height: f32,
 }
 
-/// The sheet in `theme` with the user's `palette`, tonish's colour first
-/// for a badge, `shipped`, and the scheme's backgrounds for a row that
-/// colours what lies `behind`, laid out in the box `[s0, s1]`, with the
+/// The sheet with the user's `palette` for the scheme, and tonish's colour
+/// first for a badge, `shipped`, laid out in the box `[s0, s1]`, with the
 /// picker of any colour where `mixing`.
 pub(super) fn sheet_cells(
-    theme: &Theme,
     palette: &[Rgba],
     shipped: Option<Paint>,
-    behind: bool,
     mixing: bool,
     [s0, s1]: [Point; 2],
 ) -> Sheet {
-    let mut laid = Sheet {
-        titles: Vec::new(),
-        cells: Vec::new(),
-        yours: 0..0,
-        plus: [s0; 2],
-        picker: None,
-        height: 0.0,
-    };
+    let (mut titles, mut cells) = (Vec::new(), Vec::new());
     let mut y = s0.y + PAD;
-    for section in sections(theme, palette, shipped, behind) {
+    for section in sections(palette, shipped) {
         let middle = y + TITLE.0;
-        laid.titles.push((
+        titles.push((
             section.title,
             section.note,
             Point::new(s0.x + SIDE.1, middle),
@@ -223,26 +175,31 @@ pub(super) fn sheet_cells(
         for (i, paint) in section.paints.into_iter().enumerate() {
             let x = s0.x + SIDE.0 + (i % COLUMNS) as f32 * CELL;
             let y = top + (i / COLUMNS) as f32 * CELL;
-            laid.cells.push((paint, rect(x, y, x + CELL, y + CELL)));
+            cells.push((paint, rect(x, y, x + CELL, y + CELL)));
         }
         y = top + rows as f32 * CELL;
     }
-    // Yours, the last section.
-    laid.yours = laid.cells.len() - palette.len()..laid.cells.len();
     // Over the last column, where the user's colours end once there are
     // as many as are kept.
-    if let Some(&(_, _, at)) = laid.titles.last() {
+    let plus = titles.last().map_or([s0; 2], |&(_, _, at)| {
         let x = s0.x.max(s1.x - SIDE.0 - CELL);
-        laid.plus = rect(x, at.y - CELL / 2.0, x + CELL, at.y + CELL / 2.0);
-    }
-    if mixing {
+        rect(x, at.y - CELL / 2.0, x + CELL, at.y + CELL / 2.0)
+    });
+    let picker = mixing.then(|| {
         // In line with the dots and the titles rather than the cells.
         let (picker, bottom) = mixer::lay(s0.x + SIDE.1, s1.x - SIDE.1, y + GAP);
-        laid.picker = Some(picker);
         y = bottom;
+        picker
+    });
+    Sheet {
+        titles,
+        // Yours, the last section.
+        yours: cells.len() - palette.len()..cells.len(),
+        cells,
+        plus,
+        picker,
+        height: y + FOOT - s0.y,
     }
-    laid.height = y + FOOT - s0.y;
-    laid
 }
 
 pub(super) fn sheet_width() -> f32 {
@@ -294,14 +251,7 @@ impl Settings {
     /// The open sheet laid out in its box `sheet`.
     pub(super) fn laid_sheet(&self, sheet: [Point; 2]) -> Sheet {
         let mixing = self.mixing.is_some();
-        sheet_cells(
-            &self.sheet_colours(),
-            &self.palette,
-            self.badge_open().map(shipped),
-            self.behind_open(),
-            mixing,
-            sheet,
-        )
+        sheet_cells(&self.palette, self.badge_open().map(shipped), mixing, sheet)
     }
 
     /// The badge whose row's sheet is open; none for any other row's.
@@ -310,15 +260,6 @@ impl Settings {
             Control::Badge(kind) => Some(kind),
             _ => None,
         }
-    }
-
-    /// Whether the row whose sheet is open colours what lies [`behind`].
-    fn behind_open(&self) -> bool {
-        (self.painting.and_then(row_of)).is_some_and(|r| match r.control {
-            Control::Paint(role) => behind(role),
-            Control::Override { role, .. } => behind(role.word()),
-            _ => false,
-        })
     }
 
     pub(super) fn sheet_height(&self) -> f32 {
@@ -377,6 +318,7 @@ impl Settings {
                     None => Response::Redraw,
                 }
             }
+            Some(Hit::Step(axis, on)) => self.press_step(path, axis, on),
             Some(Hit::AnyColour) => self.toggle_mixer(path, config),
             Some(Hit::Mix(part)) => self.press_mix(part, local, sheet),
             Some(Hit::HexField) => self.press_hex(path, local, sheet),
@@ -404,8 +346,7 @@ impl Settings {
         let scheme = scheme_colour(theme, role);
         let own = match parse_paint(value.text()).unwrap_or_default() {
             Paint::Scheme => None,
-            Paint::Role(role) => Some(role.of(theme)),
-            Paint::Own(c) => Some(c),
+            paint => Some(paint.resolve(theme, scheme)),
         };
         // As the picker moves, before it is let go and sets it.
         let mixed = self.mixing.filter(|_| self.painting == Some(p.row.path));
@@ -538,9 +479,7 @@ impl Settings {
         card.fill(s, 10.0, card.ink(0.05));
         let theme = &self.sheet_colours();
         let badge = self.badge_open();
-        let mixing = self.mixing.is_some();
-        let (shipped, behind) = (badge.map(shipped), self.behind_open());
-        let laid = sheet_cells(theme, &self.palette, shipped, behind, mixing, s);
+        let laid = self.laid_sheet(s);
         let [_, s1] = s;
         for (title, note, at) in laid.titles {
             let (start, end) = (card.at(at.x, at.y), card.at(s1.x - SIDE.1, at.y));
@@ -607,17 +546,6 @@ impl Settings {
             card.ink(0.35)
         };
         card.scene.push(ring.outline(1.0, edge));
-        let (arm, half) = (PLUS * 0.5, 0.6);
-        let ink = card.ink(0.7);
-        card.fill(
-            rect(c.x - arm, c.y - half, c.x + arm, c.y + half),
-            half,
-            ink,
-        );
-        card.fill(
-            rect(c.x - half, c.y - arm, c.x + half, c.y + arm),
-            half,
-            ink,
-        );
+        card.sign(c, PLUS * 0.5, true, card.ink(0.7));
     }
 }

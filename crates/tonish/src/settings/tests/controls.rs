@@ -692,13 +692,9 @@ fn samples(s: &Settings, kind: Kind, i: usize, icons: &[Drawn]) -> Vec<Drawn> {
 #[test]
 fn picking_an_icon_style_writes_it() {
     let config = Config::default();
-    let mut s = picking(Kind::Icons(ICON_STYLE), &config);
+    let mut s = picking(STYLES, &config);
     let glow = IconStyle::ALL.iter().position(|&st| st == IconStyle::Glow);
-    let at = middle(look_rect(
-        s.sheet(size()),
-        Kind::Icons(ICON_STYLE),
-        glow.unwrap(),
-    ));
+    let at = middle(look_rect(s.sheet(size()), STYLES, glow.unwrap()));
     let glow = Response::Change(vec![("icons.style", Value::Text("glow".into()))]);
     assert_eq!(press(&mut s, at, &config), glow);
     assert_eq!(s.picking, None);
@@ -708,16 +704,14 @@ fn picking_an_icon_style_writes_it() {
 fn picking_an_icon_set_writes_it() {
     let config = Config::default();
     let mut s = picking(Kind::IconSet(ICON_SET), &config);
-    let games = IconSet::ALL
-        .iter()
-        .position(|&set| set == IconSet::GameIcons);
+    let picon = IconSet::ALL.iter().position(|&set| set == IconSet::Picon);
     let at = middle(look_rect(
         s.sheet(size()),
         Kind::IconSet(ICON_SET),
-        games.unwrap(),
+        picon.unwrap(),
     ));
-    let games = Response::Change(vec![("icons.set", Value::Text("game_icons".into()))]);
-    assert_eq!(press(&mut s, at, &config), games);
+    let picon = Response::Change(vec![("icons.set", Value::Text("picon".into()))]);
+    assert_eq!(press(&mut s, at, &config), picon);
     assert_eq!(s.picking, None);
 }
 
@@ -725,7 +719,7 @@ fn picking_an_icon_set_writes_it() {
 /// look; and a row set to one sets the widget's look alone.
 #[test]
 fn a_widget_s_picker_sets_its_own_set_and_not_the_shell_s() {
-    let solar = IconSet::Solar.value();
+    let solar = IconSet::Lucide.value();
     let glow = IconStyle::Glow.value();
     let set = IconSet::ALL.iter().position(|s| s.value() == solar);
     let style = IconStyle::ALL.iter().position(|s| s.value() == glow);
@@ -766,12 +760,12 @@ fn a_widget_s_picker_sets_its_own_set_and_not_the_shell_s() {
 fn the_icon_picker_rings_the_style_set() {
     let mut config = Config::default();
     config.icons.style = IconStyle::Filled;
-    let mut s = picking(Kind::Icons(ICON_STYLE), &config);
+    let mut s = picking(STYLES, &config);
     let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
     let accent = Theme::builtin().primary.alpha(1.0);
     let sheet = s.sheet(size());
     for (i, style) in IconStyle::ALL.into_iter().enumerate() {
-        let [a, b] = look_rect(sheet, Kind::Icons(ICON_STYLE), i);
+        let [a, b] = look_rect(sheet, STYLES, i);
         let ringed = (scene.shapes.iter()).any(|shape| {
             let [p, q] = shape.bounds();
             let near = |u: f32, v: f32| (u - v).abs() <= 1.0;
@@ -903,7 +897,7 @@ fn the_badges_corner_and_style_rows_set_each_corner_and_style() {
 
 #[test]
 fn the_icon_picker_is_no_wider_than_its_boxes() {
-    for kind in [Kind::Icons(ICON_STYLE), Kind::IconSet(ICON_SET)] {
+    for kind in [STYLES, Kind::IconSet(ICON_SET)] {
         let s = picking(kind, &Config::default());
         let [s0, s1] = s.sheet(size());
         let (x0, x1) = s.column(size());
@@ -921,7 +915,7 @@ fn the_icon_picker_is_no_wider_than_its_boxes() {
 /// box would run under.
 #[test]
 fn every_box_of_the_icon_picker_holds_its_name_and_samples() {
-    for kind in [Kind::Icons(ICON_STYLE), Kind::IconSet(ICON_SET)] {
+    for kind in [STYLES, Kind::IconSet(ICON_SET)] {
         let config = Config::default();
         let mut s = picking(kind, &config);
         let shapes = on_sheet(&mut s, &config);
@@ -1005,19 +999,213 @@ fn the_set_picker_shows_each_set_in_its_own_hand() {
     }
 }
 
+/// Every box draws its samples in the set applied, in its own style.
 #[test]
-fn the_style_picker_shows_tonish_s_icons_whatever_the_set() {
-    let mut config = Config::default();
-    config.icons.set = IconSet::GameIcons;
-    let mut s = picking(Kind::Icons(ICON_STYLE), &config);
-    let icons = on_picker(&mut s, &config);
-    for (i, style) in IconStyle::ALL.into_iter().enumerate() {
-        let samples = samples(&s, Kind::Icons(ICON_STYLE), i, &icons);
-        assert!(!samples.is_empty(), "{style:?}");
-        for d in samples {
-            assert_eq!((d.set, d.style), (IconSet::Tonish, style), "{style:?}");
+fn the_styles_samples_are_drawn_in_the_applied_set() {
+    for set in [IconSet::Tonish, IconSet::Picon, IconSet::GlyphsPoly] {
+        let mut config = Config::default();
+        config.icons.set = set;
+        let mut s = picking(STYLES, &config);
+        let icons = on_picker(&mut s, &config);
+        for (i, style) in IconStyle::ALL.into_iter().enumerate() {
+            let samples = samples(&s, STYLES, i, &icons);
+            assert!(!samples.is_empty(), "{style:?} in {set:?}");
+            for d in samples {
+                assert_eq!((d.set, d.style), (set, style), "{style:?}");
+            }
         }
     }
+}
+
+// ── The styles a set leaves nothing to ───────────────────────────────────────
+
+/// The picker of the shell's icon style.
+const STYLES: Kind = Kind::Icons(ICON_STYLE);
+
+/// The shell's style picker, open with `set` applied and `chosen` its
+/// style.
+fn styles_in(set: IconSet, chosen: IconStyle) -> (Config, Settings) {
+    let mut config = Config::default();
+    (config.icons.set, config.icons.style) = (set, chosen);
+    let s = picking(STYLES, &config);
+    (config, s)
+}
+
+/// Which options of the open style picker show dimmed: their samples at
+/// less than half the strength of the chosen one's.
+fn dim(s: &mut Settings, config: &Config) -> Vec<bool> {
+    let icons = on_picker(s, config);
+    let strength = |i: usize| samples(s, STYLES, i, &icons)[0].color.a;
+    let chosen = strength(STYLES.chosen(config).unwrap());
+    (0..STYLES.count())
+        .map(|i| strength(i) < chosen / 2)
+        .collect()
+}
+
+/// A set's drawings take Glow's halo and no other style, so with one
+/// applied only Glow shows at full strength beside the chosen style, and
+/// Line, the way back from Glow. Which do is the set's alone: but for the
+/// chosen one, it never changes with the choice, so that no style can be
+/// pressed at one time and not at another.
+#[test]
+fn with_a_set_every_style_but_line_glow_and_the_chosen_one_is_dimmed() {
+    let halo = |set: &IconSet| *set != IconSet::Tonish && !set.keeps_colours();
+    let mut sets = 0;
+    for set in IconSet::ALL.into_iter().filter(halo) {
+        for chosen in IconStyle::ALL {
+            let (config, mut s) = styles_in(set, chosen);
+            let want: Vec<bool> = (IconStyle::ALL.iter())
+                .map(|&style| {
+                    style != chosen && !matches!(style, IconStyle::Line | IconStyle::Glow)
+                })
+                .collect();
+            assert_eq!(dim(&mut s, &config), want, "{set:?} with {chosen:?}");
+        }
+        sets += 1;
+    }
+    assert_eq!(sets, IconSet::ALL.len() - 2);
+}
+
+/// Glyphs Poly takes no halo either, so no style changes what it draws.
+#[test]
+fn a_set_in_its_own_colours_dims_every_style_but_the_chosen_one() {
+    let set = IconSet::GlyphsPoly;
+    assert!(set.keeps_colours());
+    for chosen in IconStyle::ALL {
+        let (config, mut s) = styles_in(set, chosen);
+        let want: Vec<bool> = IconStyle::ALL.iter().map(|&s| s != chosen).collect();
+        assert_eq!(dim(&mut s, &config), want, "{chosen:?}");
+    }
+}
+
+#[test]
+fn with_tonish_s_own_icons_no_style_is_dimmed() {
+    for chosen in IconStyle::ALL {
+        let (config, mut s) = styles_in(IconSet::Tonish, chosen);
+        assert_eq!(dim(&mut s, &config), [false; 8], "{chosen:?}");
+    }
+}
+
+/// Whatever shows dimmed takes no press, which leaves the picker open for
+/// a style that does; every other is written and closes it.
+#[test]
+fn a_dimmed_style_takes_no_press_and_every_other_is_written() {
+    let (mut dimmed, mut written) = (0, 0);
+    for set in IconSet::ALL {
+        for chosen in [IconStyle::Line, IconStyle::Bold, IconStyle::Glow] {
+            let (config, mut s) = styles_in(set, chosen);
+            let dim = dim(&mut s, &config);
+            for (i, style) in IconStyle::ALL.into_iter().enumerate() {
+                let mut s = picking(STYLES, &config);
+                let at = middle(look_rect(s.sheet(size()), STYLES, i));
+                let pressed = press(&mut s, at, &config);
+                let of = format!("{style:?} in {set:?} with {chosen:?}");
+                if dim[i] {
+                    assert_eq!(pressed, Response::Nothing, "{of}");
+                    assert_eq!(s.picking, Some(STYLES), "{of}");
+                    dimmed += 1;
+                } else {
+                    let value = Value::Text(style.value().into());
+                    let change = Response::Change(vec![("icons.style", value)]);
+                    assert_eq!(pressed, change, "{of}");
+                    assert_eq!(s.picking, None, "{of}");
+                    written += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        dimmed > 0 && written > 0,
+        "{dimmed} dimmed, {written} written"
+    );
+}
+
+/// The shell's option is a widget's way back from a style of its own, so
+/// it shows whole and takes a press whatever set is applied and whatever
+/// style the shell has, also one the set draws as it draws Line.
+#[test]
+fn the_shell_s_option_in_a_widget_s_style_picker_is_never_dimmed() {
+    let path = "clock.look.icons.style";
+    let kind = Kind::Icons(path);
+    for set in IconSet::ALL {
+        for shell in [IconStyle::Line, IconStyle::Bold, IconStyle::Glow] {
+            let mut config = Config::default();
+            (config.icons.set, config.icons.style) = (set, shell);
+            let own = Value::Text(IconStyle::Duotone.value().into());
+            (row(path).set)(&mut config, &own);
+            let chosen = kind.chosen(&config).unwrap();
+            assert_ne!(chosen, 0, "the clock has a style of its own");
+            let of = format!("{set:?} with the shell's {shell:?}");
+            let mut s = picking(kind, &config);
+            let icons = on_picker(&mut s, &config);
+            let strength = |i: usize| samples(&s, kind, i, &icons)[0].color.a;
+            assert_eq!(strength(0), strength(chosen), "{of}");
+            let at = middle(look_rect(s.sheet(size()), kind, 0));
+            let back = Value::Text(crate::config::SHELL.into());
+            let change = Response::Change(vec![(path, back)]);
+            assert_eq!(press(&mut s, at, &config), change, "{of}");
+            assert_eq!(s.picking, None, "{of}");
+        }
+    }
+}
+
+/// The pointer lights the box of a style it can press, and leaves a dimmed
+/// one as it lies.
+#[test]
+fn a_dimmed_style_does_not_light_under_the_pointer() {
+    let (config, mut s) = styles_in(IconSet::Lucide, IconStyle::Line);
+    let sheet = s.sheet(size());
+    let rect_of = |style: IconStyle| {
+        let i = IconStyle::ALL.iter().position(|&s| s == style).unwrap();
+        look_rect(sheet, STYLES, i)
+    };
+    // How strongly a style's box is filled, under its name and samples.
+    let fill = |s: &mut Settings, [a, b]: [Point; 2]| {
+        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        let near = |u: f32, v: f32| (u - v).abs() <= 1.0;
+        let filled = (scene.shapes.iter()).find(|shape| {
+            let [p, q] = shape.bounds();
+            near(p.x, a.x) && near(p.y, a.y) && near(q.x, b.x) && near(q.y, b.y)
+        });
+        filled.unwrap().color().a
+    };
+    let (bold, glow) = (rect_of(IconStyle::Bold), rect_of(IconStyle::Glow));
+    let (bold_unlit, glow_unlit) = (fill(&mut s, bold), fill(&mut s, glow));
+    s.hover(Some(middle(glow)), card(), &none());
+    assert_eq!(s.hovered, Some(Hit::Look(7)));
+    assert!(fill(&mut s, glow) > glow_unlit, "Glow, which Lucide takes");
+    s.hover(Some(middle(bold)), card(), &none());
+    assert_eq!(s.hovered, Some(Hit::Look(2)));
+    assert_eq!(fill(&mut s, bold), bold_unlit, "Bold, which it doesn't");
+}
+
+/// The number before each name counts the options, and is no key: no key
+/// picks a style, so none can pick a dimmed one. Escape closes the picker.
+#[test]
+fn the_style_picker_takes_no_key_but_escape() {
+    let (_, mut s) = styles_in(IconSet::Lucide, IconStyle::Line);
+    let digits = ('0'..='9').map(Key::Char);
+    for key in digits.chain([Key::Enter, Key::Up, Key::Down]) {
+        assert_eq!(s.key(key), None, "{key:?}");
+        assert_eq!(s.picking, Some(STYLES), "{key:?}");
+    }
+    assert_eq!(s.key(Key::Escape), Some(Response::Redraw));
+    assert_eq!(s.picking, None);
+}
+
+/// Beside the picker's name, while a set other than tonish's own is
+/// applied.
+#[test]
+fn the_style_picker_says_what_the_applied_set_takes() {
+    let said = |set: IconSet, note: &str| {
+        let (config, mut s) = styles_in(set, IconStyle::Line);
+        let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+        written(&scene, note, m().small()).is_some_and(|at| !at.is_empty())
+    };
+    assert!(said(IconSet::Lucide, "Lucide takes only Glow's halo"));
+    assert!(said(IconSet::GlyphsPoly, "Glyphs Poly takes no style"));
+    assert!(!said(IconSet::Tonish, "tonish takes only Glow's halo"));
+    assert!(!said(IconSet::Tonish, "tonish takes no style"));
 }
 
 // ── A choice's segments ──────────────────────────────────────────────────────

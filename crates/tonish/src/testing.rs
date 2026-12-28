@@ -218,6 +218,8 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
                 ..shipped
             },
             shadow,
+            place: None,
+            pulse: 0.0,
         })
     })
 }

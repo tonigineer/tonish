@@ -190,6 +190,8 @@ impl Shell {
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
+            place: Some(m.place(&tab::surface(&look, &hang))),
+            pulse: self.pulse.lit(&m.config, paint.time),
         };
         let t = &self.tabs[&out];
         tab::draw(paint.scene, &pen, t, &look, &hang, paint.size, fill);

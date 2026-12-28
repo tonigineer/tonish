@@ -6,6 +6,7 @@
 //! One file per shape, so that a shape's maths and the tests of that maths
 //! stay together. The tests that every shape has to pass are in this file.
 
+mod across;
 mod arc;
 mod bitmap;
 mod circle;
@@ -23,8 +24,10 @@ mod rounded;
 mod sdf;
 mod shadow;
 mod slice;
+mod streak;
 mod text;
 
+pub use across::{Across, Gradient};
 pub use arc::Arc;
 pub use bitmap::{Bitmap, Pixmap, Reel};
 pub use circle::Circle;
@@ -41,6 +44,7 @@ pub(crate) use sdf::coverage;
 pub use sdf::{Bulge, Form, Give, Melt, Meniscus, Sdf, Sweep, Wave};
 pub use shadow::Shadow;
 pub use slice::Slice;
+pub use streak::Streak;
 pub use text::Text;
 
 use crate::scene::{Point, Rgba};
@@ -98,6 +102,15 @@ pub trait Shape: Send {
     /// Kept apart from the geometry so that wrappers such as [`Outline`] can
     /// draw a shape's geometry in a colour of their own.
     fn color(&self) -> Rgba;
+
+    /// The second colour of a shape painted across two, and where each
+    /// lies, as [`Across`] gives it: both backends then mix `color` and its
+    /// `to` at every pixel. A wrapper that keeps the shape's own colour, as
+    /// [`Clip`] and [`Faded`] do, has to pass it on, and one that draws in a
+    /// colour of its own, as [`Outline`] and [`Shadow`] do, must not.
+    fn gradient(&self) -> Option<Gradient> {
+        None
+    }
 
     /// Negative inside, positive outside. It has to be the true Euclidean
     /// distance near the edge: antialiasing and [`Outline`] rely on it, and
@@ -215,6 +228,16 @@ pub trait Shape: Send {
     {
         Shadow::new(self, offset, softness, color)
     }
+
+    /// Wrapping a shape, as [`Shape::outline`] does, so that every shape
+    /// can be painted across two colours: its own at `p0` and `to` at `p1`,
+    /// in the scene's pixels, as [`Gradient`] mixes them between.
+    fn across(self, to: Rgba, p0: Point, p1: Point) -> Across<Self>
+    where
+        Self: Sized,
+    {
+        Across::new(self, Gradient { to, p0, p1 })
+    }
 }
 
 /// So that a shape in a [`Scene`](crate::Scene), of whatever kind, can be
@@ -226,6 +249,10 @@ impl Shape for Box<dyn Shape> {
 
     fn color(&self) -> Rgba {
         (**self).color()
+    }
+
+    fn gradient(&self) -> Option<Gradient> {
+        (**self).gradient()
     }
 
     fn distance(&self, p: Point) -> f32 {
@@ -324,7 +351,7 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 mod tests {
     use super::fixtures::{
         arc, bitmap, broken, circle, cutout, fillet, giving, liquid, parted, pulled, rim, rim_line,
-        rim_part, rounded, slice, square, text, uneven, waves, white, wide_slice,
+        rim_part, rounded, slice, square, streak, text, uneven, waves, white, wide_slice,
     };
     use super::*;
 
@@ -419,7 +446,43 @@ mod tests {
                 "shadow of a softly clipped rounded",
                 Box::new(rounded().clip(soft()).shadow(fall(), 2.0, shade())),
             ),
+            (
+                "square across",
+                Box::new(square().across(white(), a0(), a1())),
+            ),
+            (
+                "clipped rounded across",
+                Box::new(rounded().across(white(), a0(), a1()).clip(cut())),
+            ),
+            ("streak", Box::new(streak())),
+            ("glow", Box::new(glow())),
+            ("glow across", Box::new(glow().across(white(), a0(), a1()))),
+            ("soft rim", Box::new(Rim { soft: 3.0, ..rim() })),
+            (
+                "soft rim line",
+                Box::new(Rim {
+                    soft: 1.5,
+                    ..rim_line()
+                }),
+            ),
         ]
+    }
+
+    /// The ends of the gradients in [`every_shape`], on neither axis.
+    fn a0() -> Point {
+        Point::new(2.0, 1.0)
+    }
+
+    fn a1() -> Point {
+        Point::new(9.0, 7.0)
+    }
+
+    /// A band that fades out on either side of an edge: a shadow that isn't
+    /// moved, outlined as wide as it is soft.
+    fn glow() -> impl Shape + 'static {
+        rounded()
+            .shadow(Point::default(), 4.0, shade())
+            .outline(4.0, shade())
     }
 
     /// How far the shadows in [`every_shape`] fall, across and down.
@@ -585,6 +648,9 @@ mod tests {
         // As its pixels, each of its own colour, through a window too.
         assert!(bitmap().sdf().is_none() && bitmap().pixels().is_some());
         assert!(bitmap().clip(cut()).pixels().is_some());
+        // Across two colours and as a glow, in the form of what they wrap.
+        assert!(square().across(white(), a0(), a1()).sdf().is_some());
+        assert!(glow().sdf().is_some());
         // Faded as they are, each in its own form.
         assert!(rounded().faded(0.5).sdf().is_some());
         assert!(text().faded(0.5).coverage().is_some());

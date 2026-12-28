@@ -150,6 +150,12 @@ pub(super) fn battery() -> Option<Result<Battery, Missing>> {
     lock(&BATTERY_READ).clone()
 }
 
+/// Whether the machine runs on its battery, as UPower was last read. Not
+/// without a battery, nor where UPower wasn't reached.
+pub(crate) fn on_battery() -> bool {
+    matches!(&*lock(&BATTERY_READ), Some(Ok(b)) if b.state == State::Discharging)
+}
+
 /// Follows UPower while `wanted`, as [`Follower::follow`] does: while a
 /// bar holds the widget or a card shows its panel.
 pub(crate) fn follow(wanted: bool) {

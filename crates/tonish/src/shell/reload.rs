@@ -156,7 +156,9 @@ impl Shell {
         }
         network::follow(self.wanting(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.wanting(bluetooth::NAME).is_some());
-        crate::widgets::battery::follow(self.wanting(crate::widgets::battery::NAME).is_some());
+        // The lights stand still on battery, with the widget or without.
+        let battery = self.wanting(crate::widgets::battery::NAME).is_some();
+        crate::widgets::battery::follow(battery || self.light_reads_battery());
         // Without the widget, the presets by the first monitor's settings,
         // as the game mode follows them: the devices are one per machine.
         let first = ids.first().map(|id| &self.monitors[id]);

@@ -1,7 +1,8 @@
 //! Any colour, in the sheet of colours under Yours: a square of saturation
-//! across and brightness up at one hue, a strip of the hues beside it, and
-//! under them the colour's hex and a button that keeps it among the user's
-//! own colours, or takes it out again.
+//! across and brightness up at one hue, a strip of the hues beside it,
+//! under them the buttons that change the colour in steps, in `steps.rs`,
+//! and under those the colour's hex and a button that keeps it among the
+//! user's own colours, or takes it out again.
 //!
 //! The square and the strip are pixels the shell works out, drawn as a
 //! [`Bitmap`], because the renderer has no gradients, and a bitmap stays on
@@ -15,6 +16,7 @@ use super::areas::{Control, row_of};
 use super::draw::Card;
 use super::field::{Edit, Field, Said};
 use super::layout::{Hit, contains, rect};
+use super::steps::{self, Stepper};
 use super::*;
 use crate::changes::Value;
 use crate::config::{self, Config, PALETTE, color_text, parse_paint};
@@ -22,14 +24,14 @@ use crate::widgets::Align;
 use crate::widgets::icon_badge;
 
 /// The square's height, the strip's width, the room between them and under
-/// them, and the line under them: its height, the hex's field's width and
-/// the button's; and the line under that, for what the hex typed comes to.
+/// them, and the line under the steps' buttons: its height and the hex's
+/// field's width, wide enough for a hex with its opacity; and the line
+/// under that, for what the hex typed comes to.
 const SQUARE: f32 = 120.0;
 const STRIP: f32 = 22.0;
 const GAP: f32 = 8.0;
-const LINE: f32 = 22.0;
-const FIELD: f32 = 86.0;
-const KEEP: f32 = 132.0;
+const LINE: f32 = 24.0;
+const FIELD: f32 = 96.0;
 const SAID: f32 = 16.0;
 /// The square's and the strip's corners, and a knob's radius.
 const RADIUS: f32 = 8.0;
@@ -37,12 +39,15 @@ const KNOB: f32 = 6.0;
 
 /// A colour as the picker holds it, rather than as RGB, which forgets the
 /// hue of a grey: the square dragged to its bottom edge would otherwise
-/// turn the strip back to red. `h` in degrees, `s` and `v` from 0 to 1.
+/// turn the strip back to red. `h` in degrees, `s` and `v` from 0 to 1,
+/// and `a`, its opacity, from 0 to 1, which the square and the strip leave
+/// as it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Hsv {
     pub(super) h: f32,
     pub(super) s: f32,
     pub(super) v: f32,
+    pub(super) a: f32,
 }
 
 impl Hsv {
@@ -60,33 +65,25 @@ impl Hsv {
             60.0 * ((r - g) / d + 4.0)
         };
         let s = if max == 0.0 { 0.0 } else { d / max };
-        Self { h, s, v: max }
+        let a = f32::from(c.a) / 255.0;
+        Self { h, s, v: max, a }
     }
 
-    /// The colour of hue `h` in degrees, and of saturation `s` and
-    /// lightness `l` from 0 to 1 as HSL has them, which the sheet's hues
-    /// are made in, since they keep the accent's lightness.
-    pub(super) fn from_hsl(h: f32, s: f32, l: f32) -> Self {
-        let v = l + s * l.min(1.0 - l);
-        let s = if v == 0.0 { 0.0 } else { 2.0 * (1.0 - l / v) };
-        Self { h, s, v }
-    }
-
-    /// Its hue, and its saturation and lightness as HSL has them.
-    pub(super) fn hsl(self) -> (f32, f32, f32) {
-        let l = self.v * (1.0 - self.s / 2.0);
-        let s = if l == 0.0 || l == 1.0 {
-            0.0
+    /// `c`, at this one's hue where `c` is a grey and has none, so that a
+    /// step to a grey leaves the strip where it is.
+    pub(super) fn at(self, c: Rgba) -> Self {
+        let to = Self::of(c);
+        if to.s == 0.0 {
+            Self { h: self.h, ..to }
         } else {
-            (self.v - l) / l.min(1.0 - l)
-        };
-        (self.h, s, l)
+            to
+        }
     }
 
     pub(super) fn rgba(self) -> Rgba {
         let [r, g, b] = rgb(self.h, self.s, self.v);
         let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-        Rgba::from_rgb(byte(r), byte(g), byte(b), 1.0)
+        Rgba::from_rgb(byte(r), byte(g), byte(b), self.a)
     }
 }
 
@@ -113,12 +110,13 @@ pub(super) enum Mix {
     Strip,
 }
 
-/// The picker as laid out in the sheet: the square, the strip, the hex's
-/// field and the button.
+/// The picker as laid out in the sheet: the square, the strip, the steps'
+/// buttons, the hex's field and the button.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Picker {
     pub(super) square: [Point; 2],
     pub(super) strip: [Point; 2],
+    pub(super) stepper: Stepper,
     pub(super) field: [Point; 2],
     pub(super) keep: [Point; 2],
 }
@@ -127,12 +125,14 @@ pub(super) struct Picker {
 /// ends.
 pub(super) fn lay(x0: f32, x1: f32, top: f32) -> (Picker, f32) {
     let bottom = top + SQUARE;
-    let line = bottom + GAP;
+    let (stepper, bottom_of_steps) = steps::lay(x0, x1, bottom + GAP);
+    let line = bottom_of_steps + GAP;
     let picker = Picker {
         square: rect(x0, top, x1 - STRIP - GAP, bottom),
         strip: rect(x1 - STRIP, top, x1, bottom),
+        stepper,
         field: rect(x0, line, x0 + FIELD, line + LINE),
-        keep: rect(x0 + FIELD + GAP, line, x0 + FIELD + GAP + KEEP, line + LINE),
+        keep: rect(x0 + FIELD + GAP, line, x1, line + LINE),
     };
     (picker, line + LINE + SAID)
 }
@@ -152,7 +152,7 @@ impl Picker {
         } else if contains(self.keep, local) {
             Some(Hit::Keep)
         } else {
-            None
+            self.stepper.hit(local)
         }
     }
 
@@ -268,6 +268,7 @@ impl Settings {
     /// Closes the picker, and lets go of its pixels and of the hex typed.
     pub(super) fn close_mixer(&mut self) {
         self.mixing = None;
+        self.stepped_from = None;
         self.held_mix = None;
         self.swatches = None;
         if self.editing.as_ref().is_some_and(|e| e.field == Field::Hex) {
@@ -350,12 +351,12 @@ impl Settings {
         }
     }
 
-    /// The user's colours with the picker's added, or without it where it
-    /// is one of them already; none where it isn't and they are as many as
-    /// are kept.
+    /// The user's colours for the scheme with the picker's added, or
+    /// without it where it is one of them already; none where it isn't and
+    /// they are as many as are kept.
     fn kept(&self, config: &Config) -> Option<Vec<Rgba>> {
         let c = self.mixing?.rgba();
-        let mut yours = config.theme.palette.clone();
+        let mut yours = yours(config).to_vec();
         match yours.iter().position(|&y| y == c) {
             Some(i) => {
                 yours.remove(i);
@@ -366,16 +367,15 @@ impl Settings {
         Some(yours)
     }
 
-    /// Keep among yours: the picker's colour joins the user's, or leaves
-    /// them.
+    /// Keep among yours: the picker's colour joins the user's for the
+    /// scheme, or leaves them. The other schemes' stay as they are.
     pub(super) fn keep(&self, config: &Config) -> Response {
-        match self.kept(config) {
-            Some(yours) => Response::Change(vec![(
-                "theme.palette",
-                Value::List(yours.into_iter().map(color_text).collect()),
-            )]),
-            None => Response::Nothing,
-        }
+        let Some(yours) = self.kept(config) else {
+            return Response::Nothing;
+        };
+        let yours = yours.into_iter().map(color_text).collect();
+        let lists = [(config.theme.scheme.clone(), yours)].into();
+        Response::Change(vec![("theme.palette", Value::Lists(lists))])
     }
 
     /// The picker at `picker`, at the colour it holds, with its knobs.
@@ -422,12 +422,13 @@ impl Settings {
             }
             .rgba(),
         );
+        self.draw_steps(card, picker.stepper, hsv.rgba());
         let width = picker.strip[1].x - picker.square[0].x;
         if let Some(carets) = self.draw_hex(card, picker.field, hsv.rgba(), width) {
             self.carets = carets;
         }
         let (word, live) = match self.kept(config) {
-            Some(yours) if yours.len() < config.theme.palette.len() => ("Remove from yours", true),
+            Some(kept) if kept.len() < yours(config).len() => ("Remove from yours", true),
             Some(_) => ("Keep among yours", true),
             None => ("Yours is full", false),
         };
@@ -474,6 +475,11 @@ impl Settings {
         let lit = self.lit(Hit::HexField);
         self.draw_box(card, field, (&chars, edit.map(|e| &e.typing)), lit, said)
     }
+}
+
+/// The user's own colours for the scheme the settings name.
+fn yours(config: &Config) -> &[Rgba] {
+    config.theme.palette.of(&config.theme.scheme)
 }
 
 /// `text` as a colour, or what is wrong with it.

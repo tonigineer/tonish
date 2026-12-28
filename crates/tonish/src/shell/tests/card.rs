@@ -63,6 +63,34 @@ fn a_hanging_card_covers_the_bars_border() {
     assert_eq!(scene.shapes[2].bounds()[0].y, 45.0 - 2.0);
 }
 
+/// Round its far side, 295 below the bar, in the glow's own colour, at
+/// its width, and under every line.
+#[test]
+fn a_card_glows_round_its_line_as_the_bar_does() {
+    let gold = renderer::Rgba::from_hex(0xffc40b, 1.0);
+    let glow = r##"border = 2, border_glow = { width = 10, strength = 1, color = "#ffc40b" }"##;
+    let mut shell = panel_opening_on(&clock_and(glow));
+    let scene = play(&mut shell, 1.5);
+    let glows = |s: &dyn renderer::Shape| s.soft() == 10.0 && s.color() == gold;
+    let round: Vec<_> = (scene.shapes.iter())
+        .filter(|s| glows(s.as_ref()))
+        .map(|s| s.bounds())
+        .collect();
+    assert!(round.iter().any(|[_, p1]| p1.y > 300.0), "{round:?}");
+    let outline = shell.theme.outline;
+    let last = scene
+        .shapes
+        .iter()
+        .rposition(|s| glows(s.as_ref()))
+        .unwrap();
+    let line = scene.shapes.iter().position(|s| s.color() == outline);
+    assert!(Some(last) < line, "{last} and {line:?}");
+    // Without a glow in the settings, none.
+    let mut plain = panel_opening_on(&clock_and("border = 2"));
+    let scene = play(&mut plain, 1.5);
+    assert!(scene.shapes.iter().all(|s| s.color() != gold));
+}
+
 /// Below the bar's line, which runs outside its 44, and with its own line
 /// round what it holds, 440 by 295, which takes the pointer too, from the
 /// bar's line it covers to its own line's outside.

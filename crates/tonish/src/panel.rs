@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::config::{self, Config, LauncherRoom};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
-use crate::hang::{self, Edges};
+use crate::hang::{self, Edges, Pulse};
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
 use crate::widgets::sheet::clip;
@@ -198,6 +198,10 @@ pub(crate) fn bar_edges(config: &Config) -> Edges {
         inverse_radius: config.bar.inverse_radius,
         border: config.border,
         border_color: config.border_color,
+        glow: config.border_glow,
+        gradient: config.border_gradient,
+        pulse: Pulse::of(&config.border_pulse),
+        reach: config.line_reach(),
     }
 }
 
@@ -880,16 +884,16 @@ impl Panel {
         }
     }
 
-    /// Its shadow's band, as [`Shadow::band`](config::Shadow::band) sizes
-    /// it: a bar against its edge gets none there, one that spans it none at
-    /// its ends, and a shorter bar the same at both ends. Inside a frame,
-    /// none: the frame's tiles draw its body under its surface, over which
-    /// its shadow would fall.
+    /// The band for its shadow and its glow, as [`Edges::band`] sizes it: a
+    /// bar against its edge gets none there, one that spans it none at its
+    /// ends, and a shorter bar the same at both ends. Inside a frame, none:
+    /// the frame's tiles draw its body under its surface, over which its
+    /// shadow would fall, and its glow beside it.
     fn shade(&self, anchor: engine::Anchor, margin: (i32, i32, i32, i32)) -> (u32, u32, u32, u32) {
         if self.frame.is_some() {
             return (0, 0, 0, 0);
         }
-        self.shadow.band(anchor, margin)
+        self.edges.band(&self.shadow, anchor, margin)
     }
 
     pub fn draw(&self, scene: &mut Scene, size: (f32, f32), pen: &mut Pen) {
@@ -924,6 +928,12 @@ impl Panel {
             if shadow.casts() {
                 hang::shadow(scene, whole, side, hangs, edges, 0.0, &shadow);
             }
+            // Its glow fades with its last pixels too, as its shadow does.
+            let lit = self.edges.lit(pen.pulse);
+            if let Some(glow) = lit.glow(t, pen.place) {
+                let glow = glow.faded(self.drawn_depth() / glow.width.max(1.0));
+                hang::glow(scene, whole, side, hangs, edges, 0.0, &glow);
+            }
             hang::draw(
                 scene,
                 whole,
@@ -932,7 +942,7 @@ impl Panel {
                 edges,
                 0.0,
                 t.surface,
-                self.edges.line_color(t),
+                lit.line(t, pen.place),
             );
         }
         // The widgets fade out early as it hides, and in late as it grows,

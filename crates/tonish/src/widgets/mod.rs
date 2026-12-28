@@ -173,6 +173,12 @@ pub struct Pen<'a> {
     /// The shadow the bar and the panels cast, which the hovers and the
     /// menus over a panel cast too, as one light would.
     pub shadow: crate::config::Shadow,
+    /// Where the surface drawn on lies on its monitor, by which the line's
+    /// gradient is laid, and `None` off a monitor, as in a window.
+    pub place: Option<crate::hang::Place>,
+    /// How far the line's pulse is lit at the frame drawn, from 0 to 1, as
+    /// [`Edges::lit`](crate::hang::Edges::lit) takes it.
+    pub pulse: f32,
 }
 
 /// A duration's unit letters, as [`Pen::write_span`] sets them against
@@ -217,20 +223,6 @@ impl Pen<'_> {
     /// `color`, as [`Symbols::draw`] draws it.
     pub fn icon(&self, scene: &mut Scene, symbol: Symbol, center: Point, side: f32, color: Rgba) {
         self.icons.draw(scene, self, symbol, center, side, color);
-    }
-
-    /// As [`Pen::icon`], tonish's own drawing whatever the set, as
-    /// [`Symbols::draw_own`] draws it.
-    pub fn own_icon(
-        &self,
-        scene: &mut Scene,
-        symbol: Symbol,
-        center: Point,
-        side: f32,
-        color: Rgba,
-    ) {
-        self.icons
-            .draw_own(scene, self, symbol, center, side, color);
     }
 
     /// As [`Pen::icon`], filled whatever the style, as

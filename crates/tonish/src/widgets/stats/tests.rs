@@ -750,11 +750,11 @@ fn the_stats_panel_s_picture_takes_the_set() {
     let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
     let reading = stats.made_up(100.0);
     let ((), icons) = with_pen(|pen| {
-        pen.icons.set = IconSet::Plump;
+        pen.icons.set = IconSet::Lucide;
         let window = opening(&stats);
         drawn(|| stats.draw_card(&mut Scene::new(), rect, 1.0, pen, (&reading, window), None))
     });
-    assert!(icons.iter().all(|d| d.set == IconSet::Plump));
+    assert!(icons.iter().all(|d| d.set == IconSet::Lucide));
     let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
     assert_eq!(symbols, [Symbol::Cpu]);
 }

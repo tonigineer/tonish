@@ -359,6 +359,7 @@ impl Shell {
                     // nor where it would be held back.
                     if !shown && !(panel && again) && !quiet {
                         self.ring(&n, output, now);
+                        self.pulse(super::pulse::Event::Notification);
                     }
                     // While the bell's panel shows, it lists any that come
                     // already, and they are seen there rather than held
@@ -536,6 +537,7 @@ impl Shell {
         let frame = if hang.fixed { m.screen.frame } else { bar };
         let fill = frame.map_or(self.theme.surface, |f| self.theme.or_surface(f.color));
         let now = Zoned::now();
+        let column = self.column.as_ref().expect("stepped above");
         let mut pen = Pen {
             fonts: &mut self.fonts,
             theme: &self.theme,
@@ -544,8 +546,9 @@ impl Shell {
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
+            place: Some(m.place(&column::surface(column, &hang))),
+            pulse: self.pulse.lit(&m.config, paint.time),
         };
-        let column = self.column.as_ref().expect("stepped above");
         column::draw(
             paint.scene,
             &mut pen,

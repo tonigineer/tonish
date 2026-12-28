@@ -826,10 +826,10 @@ mod tests {
         };
         let rect = [Point::new(0.0, 0.0), Point::new(300.0, 306.0)];
         let ((), icons) = with_pen(|pen| {
-            pen.icons.set = IconSet::GameIcons;
+            pen.icons.set = IconSet::Picon;
             drawn(|| net.draw_menu(&mut Scene::new(), pen, rect, None, 1.0, &reading))
         });
-        assert!(icons.iter().all(|d| d.set == IconSet::GameIcons));
+        assert!(icons.iter().all(|d| d.set == IconSet::Picon));
         let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
         let kinds = [
             Symbol::Wired,

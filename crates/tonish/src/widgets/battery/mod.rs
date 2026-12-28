@@ -32,13 +32,13 @@ use super::sheet;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Family, Fonts};
-use crate::icons::symbols::{BATTERY_INSIDE, Symbol, Symbols};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::units::{Span, minutes, percent};
 #[cfg(test)]
 pub(crate) use upower::history_wanted;
 use upower::{Battery as Read, Missing, State};
-pub(crate) use upower::{changed, follow, follow_history};
+pub(crate) use upower::{changed, follow, follow_history, on_battery};
 
 pub const NAME: &str = "battery";
 
@@ -288,7 +288,7 @@ impl Widget for Battery {
         let b = match read {
             Ok(b) => b,
             Err(_) => {
-                pen.own_icon(
+                pen.icon(
                     scene,
                     Symbol::BatteryOff,
                     icon_at,
@@ -305,8 +305,8 @@ impl Widget for Battery {
             (rest, theme.primary, theme.on_surface.alpha(0.9))
         };
         let side = self.side * k;
-        pen.own_icon(scene, Symbol::Battery, icon_at, side, icon);
-        fill_inside(scene, icon_at, side, b.percentage / 100.0, fill);
+        pen.icon(scene, Symbol::Battery, icon_at, side, icon);
+        fill_inside(scene, &pen.icons, icon_at, side, b.percentage / 100.0, fill);
         if let Some((kind, inside)) = self.state_badge(&b) {
             let color = icon_badge::color(pen, kind);
             let badges = vec![(inside, color)];
@@ -430,17 +430,25 @@ impl Widget for Battery {
     }
 }
 
-/// The inside of the battery drawn `side` square round `center`, filled
-/// from its left to `share` of it in `color`.
-fn fill_inside(scene: &mut Scene, center: Point, side: f32, share: f32, color: renderer::Rgba) {
-    let [left, top, right, bottom] = BATTERY_INSIDE;
-    let at = |v: f32| (v - 12.0) * side / 24.0;
+/// The inside of the battery `icons` draws `side` square round `center`,
+/// filled from its left to `share` of it in `color`.
+fn fill_inside(
+    scene: &mut Scene,
+    icons: &Symbols,
+    center: Point,
+    side: f32,
+    share: f32,
+    color: renderer::Rgba,
+) {
+    let [left, top, right, bottom] = icons.set.battery_inside();
+    let unit = icons.unit(side);
+    let at = |v: f32| (v - 12.0) * unit;
     let (x0, x1) = (center.x + at(left), center.x + at(right));
     let w = (x1 - x0) * share.clamp(0.0, 1.0);
     if w <= 0.0 {
         return;
     }
-    let r = (side / 24.0).min(w / 2.0);
+    let r = unit.min(w / 2.0);
     scene.push(RoundedRect {
         p0: Point::new(x0, center.y + at(top)),
         p1: Point::new(x0 + w, center.y + at(bottom)),

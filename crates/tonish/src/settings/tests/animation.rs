@@ -85,7 +85,7 @@ fn the_motions_animation_runs_only_while_in_sight() {
     let config = Config::default();
     let short = (980.0, 360.0);
     let draw = |s: &mut Settings| {
-        drawn_in(s, short, &config, &none(), IconSet::Solar);
+        drawn_in(s, short, &config, &none(), IconSet::Lucide);
     };
     // No other part has one.
     let mut s = Settings::default();

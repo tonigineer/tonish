@@ -1,5 +1,6 @@
-//! The Appearance area: how large tonish draws, its text, the border and
-//! the shadow of what it draws, the icons, and the badges on them.
+//! The Appearance area: how large tonish draws, its text and the shadow of
+//! what it draws, the border's line and its styles, the icons, and the
+//! badges on them.
 
 use super::*;
 use crate::icons::symbols::Symbol;
@@ -26,6 +27,27 @@ const BADGE_STYLES: &[(&str, &str)] = &[
     ("Outlined", "outlined"),
     ("Symbol", "symbol"),
 ];
+
+/// What a slider shows at 0 where 0 draws nothing.
+const NONE: &str = "None";
+
+/// The sections of the styles of the border's line, each a group of the
+/// Border part.
+const STYLES: [&str; 4] = [
+    "border_glow.",
+    "border_gradient.",
+    "border_pulse.",
+    "border_light.",
+];
+
+/// Whether row `path` sets a style of the border's line while there is no
+/// line for it. The window leaves it out, as it does a row whose `when`
+/// says it doesn't apply: but a style's first row hangs on no row of its
+/// group, which `when` would set it in under, and a group's other rows
+/// are set in under that one.
+pub(in crate::settings) fn border_left_out(path: &str, config: &Config) -> bool {
+    config.border <= 0.0 && STYLES.iter().any(|style| path.starts_with(style))
+}
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Appearance",
@@ -83,32 +105,6 @@ pub(in crate::settings) const AREA: Area = Area {
                     ],
                 },
                 Group {
-                    title: "Border",
-                    rows: &[
-                        Row {
-                            path: "border",
-                            about: "Round the bar, the frame and every panel.",
-                            when: None,
-                            set: |c, v| c.border = v.number(),
-                            label: "Width",
-                            control: slider(0.0, 4.0, 0.5, "px"),
-                            get: |c| Value::Number(c.border),
-                        },
-                        Row {
-                            path: "border_color",
-                            about: "",
-                            when: None,
-                            set: |c, v| {
-                                c.border_color =
-                                    config::parse_paint(v.text()).unwrap_or(c.border_color)
-                            },
-                            label: "Colour",
-                            control: Control::Paint("outline"),
-                            get: |c| Value::Text(config::paint_text(c.border_color)),
-                        },
-                    ],
-                },
-                Group {
                     title: "Shadow",
                     rows: &[
                         Row {
@@ -146,6 +142,295 @@ pub(in crate::settings) const AREA: Area = Area {
                             label: "Distance",
                             control: slider(0.0, 16.0, 0.5, "px"),
                             get: |c| Value::Number(c.shadow.distance),
+                        },
+                    ],
+                },
+            ],
+        },
+        Part {
+            name: "Border",
+            widget: None,
+            groups: &[
+                Group {
+                    title: "Line",
+                    rows: &[
+                        Row {
+                            path: "border",
+                            about: "Round the bar, the frame and every panel. Its glow, gradient, pulse and lights need one.",
+                            when: None,
+                            set: |c, v| c.border = v.number(),
+                            label: "Width",
+                            control: Control::Slider(Slider {
+                                min: 0.0,
+                                max: 4.0,
+                                step: 0.5,
+                                unit: "px",
+                                zero: Some(NONE),
+                                fills: false,
+                                corners: None,
+                                clock: false,
+                            }),
+                            get: |c| Value::Number(c.border),
+                        },
+                        Row {
+                            path: "border_color",
+                            about: "",
+                            when: Some(|c| c.border > 0.0),
+                            set: |c, v| {
+                                c.border_color =
+                                    config::parse_paint(v.text()).unwrap_or(c.border_color)
+                            },
+                            label: "Colour",
+                            control: Control::Paint("outline"),
+                            get: |c| Value::Text(config::paint_text(c.border_color)),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Glow",
+                    rows: &[
+                        Row {
+                            path: "border_glow.width",
+                            about: "How far it fades out from the line, to either side.",
+                            when: None,
+                            set: |c, v| c.border_glow.width = v.number(),
+                            label: "Width",
+                            control: Control::Slider(Slider {
+                                min: 0.0,
+                                max: 32.0,
+                                step: 1.0,
+                                unit: "px",
+                                zero: Some(NONE),
+                                fills: false,
+                                corners: None,
+                                clock: false,
+                            }),
+                            get: |c| Value::Number(c.border_glow.width),
+                        },
+                        Row {
+                            path: "border_glow.strength",
+                            about: "",
+                            when: Some(|c| c.border_glow.width > 0.0),
+                            set: |c, v| c.border_glow.strength = v.number(),
+                            label: "Strength",
+                            control: slider(0.0, 1.0, 0.05, ""),
+                            get: |c| Value::Number(c.border_glow.strength),
+                        },
+                        Row {
+                            path: "border_glow.color",
+                            about: "Scheme is the line's own colour, its gradient too.",
+                            when: Some(|c| c.border_glow.width > 0.0),
+                            set: |c, v| {
+                                let own = &mut c.border_glow;
+                                own.color = config::parse_paint(v.text()).unwrap_or(own.color);
+                            },
+                            label: "Colour",
+                            control: Control::Paint("outline"),
+                            get: |c| Value::Text(config::paint_text(c.border_glow.color)),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Gradient",
+                    rows: &[
+                        Row {
+                            path: "border_gradient.on",
+                            about: "The line runs from its colour to a second one, across the whole monitor.",
+                            when: None,
+                            set: |c, v| c.border_gradient.on = *v == Value::Bool(true),
+                            label: "Gradient",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.border_gradient.on),
+                        },
+                        Row {
+                            path: "border_gradient.to",
+                            about: "",
+                            when: Some(|c| c.border_gradient.on),
+                            set: |c, v| {
+                                let own = &mut c.border_gradient;
+                                own.to = config::parse_paint(v.text()).unwrap_or(own.to);
+                            },
+                            label: "Runs To",
+                            control: Control::Paint("accent"),
+                            get: |c| Value::Text(config::paint_text(c.border_gradient.to)),
+                        },
+                        Row {
+                            path: "border_gradient.angle",
+                            about: "0 runs down the monitor, 90 to the right.",
+                            when: Some(|c| c.border_gradient.on),
+                            set: |c, v| c.border_gradient.angle = v.number(),
+                            label: "Angle",
+                            control: slider(-180.0, 180.0, 5.0, "°"),
+                            get: |c| Value::Number(c.border_gradient.angle),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Pulse",
+                    rows: &[
+                        Row {
+                            path: "border_pulse.notification",
+                            about: "The line flashes in the pulse's colour, with a glow that swells and fades.",
+                            when: None,
+                            set: |c, v| c.border_pulse.notification = *v == Value::Bool(true),
+                            label: "On a Notification",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.border_pulse.notification),
+                        },
+                        Row {
+                            path: "border_pulse.urgent",
+                            about: "When a window asks for attention, which only Hyprland tells of.",
+                            when: None,
+                            set: |c, v| c.border_pulse.urgent = *v == Value::Bool(true),
+                            label: "On an Urgent Window",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.border_pulse.urgent),
+                        },
+                        Row {
+                            path: "border_pulse.color",
+                            about: "",
+                            when: Some(|c| c.border_pulse.on()),
+                            set: |c, v| {
+                                let own = &mut c.border_pulse;
+                                own.color = config::parse_paint(v.text()).unwrap_or(own.color);
+                            },
+                            label: "Colour",
+                            control: Control::Paint("alert"),
+                            get: |c| Value::Text(config::paint_text(c.border_pulse.color)),
+                        },
+                        Row {
+                            path: "border_pulse.duration",
+                            about: "",
+                            when: Some(|c| c.border_pulse.on()),
+                            set: |c, v| c.border_pulse.duration = v.number(),
+                            label: "Duration",
+                            control: slider(0.2, 5.0, 0.1, "s"),
+                            get: |c| Value::Number(c.border_pulse.duration),
+                        },
+                        Row {
+                            path: "border_pulse.width",
+                            about: "How far its glow reaches at its widest. 0 colours the line alone.",
+                            when: Some(|c| c.border_pulse.on()),
+                            set: |c, v| c.border_pulse.width = v.number(),
+                            label: "Glow Width",
+                            control: slider(0.0, 32.0, 1.0, "px"),
+                            get: |c| Value::Number(c.border_pulse.width),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Light",
+                    rows: &[
+                        Row {
+                            path: "border_light.count",
+                            about: "Streaks with fading tails that run round the line, evenly apart.",
+                            when: None,
+                            set: |c, v| c.border_light.count = v.number(),
+                            label: "Lights",
+                            control: Control::Slider(Slider {
+                                min: 0.0,
+                                max: 4.0,
+                                step: 1.0,
+                                unit: "",
+                                zero: Some(NONE),
+                                fills: false,
+                                corners: None,
+                                clock: false,
+                            }),
+                            get: |c| Value::Number(c.border_light.count),
+                        },
+                        Row {
+                            path: "border_light.color",
+                            about: "",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| {
+                                let own = &mut c.border_light;
+                                own.color = config::parse_paint(v.text()).unwrap_or(own.color);
+                            },
+                            label: "Colour",
+                            control: Control::Paint("text"),
+                            get: |c| Value::Text(config::paint_text(c.border_light.color)),
+                        },
+                        Row {
+                            path: "border_light.length",
+                            about: "",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.length = v.number(),
+                            label: "Length",
+                            control: slider(20.0, 600.0, 10.0, "px"),
+                            get: |c| Value::Number(c.border_light.length),
+                        },
+                        Row {
+                            path: "border_light.width",
+                            about: "",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.width = v.number(),
+                            label: "Width",
+                            control: Control::Slider(Slider {
+                                min: 0.0,
+                                max: 8.0,
+                                step: 0.5,
+                                unit: "px",
+                                zero: Some("The line's"),
+                                fills: false,
+                                corners: None,
+                                clock: false,
+                            }),
+                            get: |c| Value::Number(c.border_light.width),
+                        },
+                        Row {
+                            path: "border_light.glow",
+                            about: "",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.glow = v.number(),
+                            label: "Glow",
+                            control: Control::Slider(Slider {
+                                min: 0.0,
+                                max: 32.0,
+                                step: 1.0,
+                                unit: "px",
+                                zero: Some(NONE),
+                                fills: false,
+                                corners: None,
+                                clock: false,
+                            }),
+                            get: |c| Value::Number(c.border_light.glow),
+                        },
+                        Row {
+                            path: "border_light.speed",
+                            about: "",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.speed = v.number(),
+                            label: "Speed",
+                            control: slider(50.0, 3000.0, 50.0, "px/s"),
+                            get: |c| Value::Number(c.border_light.speed),
+                        },
+                        Row {
+                            path: "border_light.clockwise",
+                            about: "",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.clockwise = *v == Value::Bool(true),
+                            label: "Clockwise",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.border_light.clockwise),
+                        },
+                        Row {
+                            path: "border_light.fps",
+                            about: "They draw for as long as they run: fewer frames cost less.",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.fps = v.number(),
+                            label: "Frame Rate",
+                            control: slider(10.0, 160.0, 5.0, "fps"),
+                            get: |c| Value::Number(c.border_light.fps),
+                        },
+                        Row {
+                            path: "border_light.on_battery",
+                            about: "They stand still on battery otherwise.",
+                            when: Some(|c| c.border_light.lights() > 0),
+                            set: |c, v| c.border_light.on_battery = *v == Value::Bool(true),
+                            label: "On Battery",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.border_light.on_battery),
                         },
                     ],
                 },

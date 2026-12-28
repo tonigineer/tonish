@@ -94,22 +94,19 @@ fn own_or_shell<E: Error, T: Copy>(
     )))
 }
 
+/// A set that went reads as the one that took its place, as `icons.set`
+/// reads it, so that a widget's look in an older file still reads.
 fn look_set<'de, D: Deserializer<'de>>(d: D) -> Result<Option<IconSet>, D::Error> {
-    own_or_shell(
-        "set",
-        &String::deserialize(d)?,
-        &IconSet::ALL,
-        IconSet::value,
-    )
+    let value = String::deserialize(d)?;
+    let value = IconSet::from_value(&value).map_or(value.as_str(), |set| set.value());
+    own_or_shell("set", value, &IconSet::ALL, IconSet::value)
 }
 
+/// As [`look_set`], for the style that went.
 fn look_style<'de, D: Deserializer<'de>>(d: D) -> Result<Option<IconStyle>, D::Error> {
-    own_or_shell(
-        "style",
-        &String::deserialize(d)?,
-        &IconStyle::ALL,
-        IconStyle::value,
-    )
+    let value = String::deserialize(d)?;
+    let value = IconStyle::from_value(&value).map_or(value.as_str(), |style| style.value());
+    own_or_shell("style", value, &IconStyle::ALL, IconStyle::value)
 }
 
 fn look_hover<'de, D: Deserializer<'de>>(d: D) -> Result<Option<HoverForm>, D::Error> {

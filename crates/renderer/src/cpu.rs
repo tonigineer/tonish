@@ -114,6 +114,7 @@ pub fn draw_at(
             }
             let c = s.color();
             let opacity = c.a as f32 / 255.0;
+            let gradient = s.gradient();
             let soft = s.soft();
             let clears = s.clears();
             let solid = centres(s.inside(py, depth), columns);
@@ -121,6 +122,13 @@ pub fn draw_at(
             for x in around(columns.clone(), [solid.clone(), hole]) {
                 let p = Point::new((x as f32 - ox + 0.5) / scale, py);
                 let shown = window.map_or(1.0, |w| w.coverage(p, scale));
+                let (c, opacity) = match gradient {
+                    Some(g) => {
+                        let c = g.at(c, p);
+                        (c, c.a as f32 / 255.0)
+                    }
+                    None => (c, opacity),
+                };
                 let alpha = coverage(s.distance(p), soft, scale) * opacity * shown;
                 if alpha > 0.0 {
                     if clears {
@@ -130,7 +138,20 @@ pub fn draw_at(
                     }
                 }
             }
-            if clears {
+            if let Some(g) = gradient {
+                // A solid stretch has one coverage but no one colour, so
+                // each pixel is blended in its own, as the pixels along the
+                // edge are.
+                for x in solid {
+                    let c = g.at(c, Point::new((x as f32 - ox + 0.5) / scale, py));
+                    let alpha = c.a as f32 / 255.0;
+                    if clears {
+                        erase(&mut row[x], alpha);
+                    } else if alpha > 0.0 {
+                        blend(&mut row[x], c, alpha);
+                    }
+                }
+            } else if clears {
                 erase_all(&mut row[solid], opacity);
             } else {
                 fill(&mut row[solid], c);
@@ -278,12 +299,12 @@ mod tests {
         px.fill(0);
         let (px, _) = px.as_chunks_mut::<4>();
         for s in shapes {
-            let c = s.color();
-            let [red, green, blue] = [c.r, c.g, c.b].map(f32::from);
-            let opacity = c.a as f32 / 255.0;
             for (i, bytes) in px.iter_mut().enumerate() {
                 let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
                 let p = Point::new(x / scale, y / scale);
+                let c = s.gradient().map_or(s.color(), |g| g.at(s.color(), p));
+                let [red, green, blue] = [c.r, c.g, c.b].map(f32::from);
+                let opacity = c.a as f32 / 255.0;
                 let shown = s.window().map_or(1.0, |w| w.coverage(p, scale));
                 let alpha = coverage(s.distance(p), s.soft(), scale) * opacity * shown;
                 if alpha <= 0.0 {

@@ -13,6 +13,7 @@ mod hold;
 mod hover;
 mod indicator;
 mod layout;
+mod light;
 mod notifications;
 mod nzxt;
 mod paste;
@@ -20,6 +21,7 @@ mod place;
 mod power;
 mod powermode;
 mod profile;
+mod pulse;
 mod reload;
 mod screen;
 #[cfg(test)]
@@ -62,6 +64,21 @@ pub struct Shell {
     pub theme: Theme,
     theme_to: Theme,
     theme_from: Option<(Theme, Instant)>,
+    /// The pulse of the border's line, while something lit it.
+    pulse: pulse::Pulse,
+    /// How many windows asked for attention at Hyprland's last change, which
+    /// one more is told from.
+    urgent: usize,
+    /// The lights round the border's line, on each monitor whose settings
+    /// run any.
+    lights: HashMap<OutputId, light::Light>,
+    /// The surfaces a light was over when the lights were last stepped.
+    light_over: Vec<On>,
+    /// The monitors whose popup has shown a frame with their lights, and
+    /// draws them all while it has cards.
+    light_popups: Vec<OutputId>,
+    /// When the lights are next stepped, while any run.
+    light_due: Option<Instant>,
     /// The desktop's light or dark preference, read the first time a mode
     /// of Auto needs it, and again whenever dconf's database changes.
     desktop_light: Option<bool>,
@@ -304,6 +321,18 @@ impl Monitor {
         engine::lands(&spec, self.output.size, self.config.scale)
     }
 
+    /// Where the box of the surface `spec` asks for lies on the monitor,
+    /// for what it draws across the monitor, as the line's gradient.
+    pub fn place(&self, spec: &engine::SurfaceSpec) -> crate::hang::Place {
+        let zoom = self.config.scale;
+        let l = engine::lands(spec, self.output.size, zoom);
+        let app = |at: i32, band: i32| (at + band) as f32 / zoom;
+        crate::hang::Place {
+            origin: Point::new(app(l.at.0, l.band.0), app(l.at.1, l.band.1)),
+            screen: self.size(),
+        }
+    }
+
     /// Where `panel`'s box shows on the monitor, by its top-left and
     /// bottom-right corners, in tonish's pixels: what the popup draws
     /// against it, or of it, meets what its own surface draws to the
@@ -406,6 +435,12 @@ impl Shell {
             theme: Theme::builtin(),
             theme_to: Theme::builtin(),
             theme_from: None,
+            pulse: pulse::Pulse::default(),
+            urgent: 0,
+            lights: HashMap::new(),
+            light_over: Vec::new(),
+            light_popups: Vec::new(),
+            light_due: None,
             desktop_light: None,
             live_due: None,
             slide_due: None,

@@ -104,10 +104,12 @@ pub(super) enum Hit {
     AddOverride(bool),
     Override(crate::config::Role),
     /// In the sheet of colours: the + beside Yours, which opens the picker
-    /// of any colour, a part of the picker, the field of its hex, and its
-    /// button that keeps the colour among the user's own.
+    /// of any colour, a part of the picker, a button of it that changes its
+    /// colour by a step along an axis, a step on where true, the field of
+    /// its hex, and its button that keeps the colour among the user's own.
     AnyColour,
     Mix(super::mixer::Mix),
+    Step(super::steps::Axis, bool),
     HexField,
     Keep,
     /// The open picker, between its looks.
@@ -583,12 +585,13 @@ impl Settings {
     /// of the bar the notification's hangs from, the NZXT presets', and the
     /// rows that don't apply, which the layout leaves out, as it does those
     /// of the presets the window doesn't show, the overrides it doesn't,
-    /// and those of what the machine lacks.
+    /// those of what the machine lacks, and those of the styles of a line
+    /// the border doesn't draw.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);
         self.take_presets(config);
-        self.palette = config.theme.palette.clone();
+        self.palette = (config.theme.palette).of(&config.theme.scheme).to_vec();
         self.own = Some(crate::theme::schemes::named(&config.theme.scheme));
         self.left_out = (areas::rows())
             .filter(|r| {
@@ -599,6 +602,7 @@ impl Settings {
                     || super::widgets::powermode::lacking(r.path, config)
                     || super::widgets::nzxt::lacking(r.path)
                     || areas::window_look_left_out(r.path, config)
+                    || areas::border_left_out(r.path, config)
             })
             .map(|r| r.path)
             .collect();

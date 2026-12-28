@@ -23,6 +23,11 @@ flat in vec4 v_give;
 uniform vec2 u_size;
 uniform float u_scale;
 uniform vec2 u_origin;
+// The gradient of the shapes of this draw call, as Gradient in
+// shapes/across.rs has it: the colour at the axis's end, and the axis's two
+// ends. Ends that are one point for none.
+uniform vec4 u_to;
+uniform vec4 u_axis;
 
 out vec4 o_color;
 
@@ -296,8 +301,15 @@ void main() {
     // the point is exactly the one the CPU rasteriser samples.
     vec2 p = (vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) - u_origin) / u_scale;
     // Sdf::shift moves the point the shape is measured at, not the window.
-    float alpha = coverage(signed_distance(p - v_shadow.xy)) * v_color.a
+    // Gradient::at in shapes/across.rs.
+    vec4 color = v_color;
+    vec2 axis = u_axis.zw - u_axis.xy;
+    float len = dot(axis, axis);
+    if (len > 0.0) {
+        color = mix(v_color, u_to, clamp(dot(p - u_axis.xy, axis) / len, 0.0, 1.0));
+    }
+    float alpha = coverage(signed_distance(p - v_shadow.xy)) * color.a
         * window_coverage(p, v_window, v_fade, u_scale);
     // Premultiplied, as the blend function and the compositor expect.
-    o_color = vec4(v_color.rgb * alpha, alpha);
+    o_color = vec4(color.rgb * alpha, alpha);
 }

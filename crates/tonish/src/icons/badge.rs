@@ -2,8 +2,7 @@
 //! own drawing of it, solid and in one tone, on a 12-unit grid with a
 //! unit of margin, drawn for the ten pixels or so a badge has. A set's
 //! symbol is drawn for 18 pixels and more, and its thin lines and second
-//! tone smudge at that size, so every set takes these, as every set takes
-//! the apps' [logos](super::logos).
+//! tone smudge at that size, so every set takes these.
 //!
 //! Each is an SVG path drawn with resvg, as the [symbols](super::symbols)
 //! are, since the renderer fills no paths.

@@ -935,6 +935,10 @@ fn edges(look: &HoverLook, bar: Edges) -> Edges {
             HoverStyle::Drop | HoverStyle::Underlined => bar.border,
         },
         border_color: bar.border_color,
+        glow: bar.glow,
+        gradient: bar.gradient,
+        pulse: bar.pulse,
+        reach: bar.reach,
     }
 }
 
@@ -990,9 +994,11 @@ pub(crate) fn draw_badge(
     let holds = (a.0.min(b.0), a.0.max(b.0));
     let (near, depth) = (a.1.min(b.1), (a.1 - b.1).abs());
     // The whole shape, its line round what it holds, as a panel's card's.
-    let e = edges(look, bar).fit(depth, edge.side).outside();
+    let e = (edges(look, bar).fit(depth, edge.side).outside()).lit(pen.pulse);
     let (radius, line) = (e.radii[0], e.border);
-    let outline = e.line_color(&t);
+    let outline = e.line(&t, pen.place);
+    // Faded in as it comes out, as its shadow is.
+    let glow = (e.glow(&t, pen.place)).map(|g| g.faded(grow));
     let (start, end) = (holds.0 - line, holds.1 + line);
     // Toward the edge across, the box runs on into it, with no concave
     // corner there to need room.
@@ -1009,13 +1015,20 @@ pub(crate) fn draw_badge(
     let shadow = pen.shadow.faded(look.shadow * out);
     // On its edge alone, or in a corner on both.
     let joined = |b: &Badge| flush.map(|(end, c)| badge::joined(b, edge, end, &c, line));
-    let cast = |scene: &mut Scene, b: &Badge| match joined(b) {
-        Some(j) => badge::joined_shadow(scene, &j, &shadow),
-        None => b.shadow(scene, edge, &shadow),
+    let cast = |scene: &mut Scene, b: &Badge| {
+        match joined(b) {
+            Some(j) => badge::joined_shadow(scene, &j, &shadow),
+            None => b.shadow(scene, edge, &shadow),
+        }
+        match (glow, joined(b)) {
+            (Some(glow), Some(j)) => badge::joined_glow(scene, &j, &glow),
+            (Some(glow), None) => b.glow(scene, edge, &glow),
+            (None, _) => {}
+        }
     };
     let lined = |scene: &mut Scene, b: &Badge, reach: f32| match joined(b) {
         Some(j) => badge::joined_line(scene, &j, reach, outline),
-        None => scene.push(b.liquid(edge, 0.0, -reach, outline)),
+        None => outline.push(scene, b.liquid(edge, 0.0, -reach, outline.color)),
     };
     let filled = |scene: &mut Scene, b: &Badge| match joined(b) {
         Some(j) => badge::joined_fill(scene, &j, line, fill),
@@ -2413,7 +2426,7 @@ mod tests {
         let h = Hover::Card(card);
         let rect = [Point::new(0.0, 0.0), Point::new(400.0, 120.0)];
         let ((), icons) = with_pen(|pen| {
-            pen.icons.set = IconSet::Solar;
+            pen.icons.set = IconSet::Lucide;
             drawn(|| {
                 let (scene, look) = (&mut Scene::new(), look(true));
                 draw(
@@ -2430,7 +2443,7 @@ mod tests {
         });
         assert_eq!(icons.len(), 1, "the clock's mark alone");
         let mark = icons[0];
-        assert_eq!((mark.set, mark.symbol), (IconSet::Solar, Symbol::Clock));
+        assert_eq!((mark.set, mark.symbol), (IconSet::Lucide, Symbol::Clock));
         assert_eq!(mark.side, MARK.0 * EM);
         assert_eq!(mark.color, Tone::Accent.color(&Theme::builtin()));
     }

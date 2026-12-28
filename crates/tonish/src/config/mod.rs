@@ -57,6 +57,10 @@ pub struct Config {
     /// resolves.
     #[serde(deserialize_with = "paint")]
     pub border_color: Paint,
+    pub border_glow: BorderGlow,
+    pub border_gradient: BorderGradient,
+    pub border_pulse: BorderPulse,
+    pub border_light: BorderLight,
     pub shadow: Shadow,
     pub font: Font,
     pub theme: ThemeSetting,
@@ -97,6 +101,17 @@ pub struct Config {
     pub settings: SettingsSettings,
     pub controls: Controls,
     pub icons: Icons,
+}
+
+impl Config {
+    /// How far past the line anything round it shows, in whole pixels,
+    /// which a surface has to have room for: the furthest of its glow, its
+    /// pulse's and its lights'.
+    pub fn line_reach(&self) -> u32 {
+        (self.border_glow.reach())
+            .max(self.border_pulse.reach())
+            .max(self.border_light.reach(self.border))
+    }
 }
 
 /// For a script read before any monitor is known: it has to run for some
