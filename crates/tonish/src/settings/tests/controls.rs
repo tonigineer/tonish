@@ -1120,6 +1120,35 @@ fn a_dimmed_style_takes_no_press_and_every_other_is_written() {
     );
 }
 
+/// The shell's option is a widget's way back from a style of its own, so
+/// it shows whole and takes a press whatever set is applied and whatever
+/// style the shell has, also one the set draws as it draws Line.
+#[test]
+fn the_shell_s_option_in_a_widget_s_style_picker_is_never_dimmed() {
+    let path = "clock.look.icons.style";
+    let kind = Kind::Icons(path);
+    for set in IconSet::ALL {
+        for shell in [IconStyle::Line, IconStyle::Bold, IconStyle::Glow] {
+            let mut config = Config::default();
+            (config.icons.set, config.icons.style) = (set, shell);
+            let own = Value::Text(IconStyle::Duotone.value().into());
+            (row(path).set)(&mut config, &own);
+            let chosen = kind.chosen(&config).unwrap();
+            assert_ne!(chosen, 0, "the clock has a style of its own");
+            let of = format!("{set:?} with the shell's {shell:?}");
+            let mut s = picking(kind, &config);
+            let icons = on_picker(&mut s, &config);
+            let strength = |i: usize| samples(&s, kind, i, &icons)[0].color.a;
+            assert_eq!(strength(0), strength(chosen), "{of}");
+            let at = middle(look_rect(s.sheet(size()), kind, 0));
+            let back = Value::Text(crate::config::SHELL.into());
+            let change = Response::Change(vec![(path, back)]);
+            assert_eq!(press(&mut s, at, &config), change, "{of}");
+            assert_eq!(s.picking, None, "{of}");
+        }
+    }
+}
+
 /// The pointer lights the box of a style it can press, and leaves a dimmed
 /// one as it lies.
 #[test]
