@@ -33,7 +33,7 @@ const SLOPE: f32 = 0.5;
 const MOST: usize = 32_000;
 
 /// A monitor's outline: the middle of the border's line, as points
-/// [`STEP`] apart in the order a clock's hand goes round, in tonish's
+/// `STEP` apart in the order a clock's hand goes round, in tonish's
 /// pixels on the monitor, and how far along it each lies.
 ///
 /// What of the outline lies off the monitor is left out, as round a bar that
