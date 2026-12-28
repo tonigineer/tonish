@@ -359,6 +359,7 @@ impl Shell {
                     // nor where it would be held back.
                     if !shown && !(panel && again) && !quiet {
                         self.ring(&n, output, now);
+                        self.pulse(super::pulse::Event::Notification);
                     }
                     // While the bell's panel shows, it lists any that come
                     // already, and they are seen there rather than held
@@ -546,6 +547,7 @@ impl Shell {
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
             place: Some(m.place(&column::surface(column, &hang))),
+            pulse: self.pulse.lit(&m.config, paint.time),
         };
         column::draw(
             paint.scene,

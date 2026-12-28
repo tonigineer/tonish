@@ -466,6 +466,106 @@ pub struct BorderGradient {
     pub angle: f32,
 }
 
+/// The pulse of the line that [`Config::border`](super::Config::border)
+/// draws: at what its switches name, every line takes its colour, with a
+/// glow that swells and fades, so that something that happened shows on
+/// whatever the eyes are on.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorderPulse {
+    /// At a notification that shows, which do-not-disturb holds none back
+    /// of.
+    pub notification: bool,
+    /// At a window that asks for attention, which only Hyprland tells of.
+    pub urgent: bool,
+    /// `Paint::Scheme` is the scheme's alert.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    /// From its start until the line is as it was, in seconds.
+    #[serde(deserialize_with = "pulse_duration")]
+    pub duration: f32,
+    /// How far out from the line its glow fades to nothing at its widest,
+    /// in tonish's pixels. 0 colours the line alone.
+    #[serde(deserialize_with = "pulse_width")]
+    pub width: f32,
+}
+
+impl BorderPulse {
+    /// Whether anything starts it.
+    pub fn on(&self) -> bool {
+        self.notification || self.urgent
+    }
+
+    /// How far past the line its glow shows at its widest, in whole pixels,
+    /// which a surface has to have room for, as [`BorderGlow::reach`] is.
+    pub fn reach(&self) -> u32 {
+        if self.on() {
+            self.width.ceil() as u32
+        } else {
+            0
+        }
+    }
+}
+
+/// The lights that run round the line that
+/// [`Config::border`](super::Config::border) draws: streaks with fading
+/// tails, at an even speed along the monitor's outline.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorderLight {
+    /// How many run, evenly apart, a whole number. 0 draws none.
+    #[serde(deserialize_with = "light_count")]
+    pub count: f32,
+    /// `Paint::Scheme` is the scheme's text.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    /// From a light's head to where its tail has faded to nothing, in
+    /// tonish's pixels.
+    #[serde(deserialize_with = "light_length")]
+    pub length: f32,
+    /// In tonish's pixels a second.
+    #[serde(deserialize_with = "light_speed")]
+    pub speed: f32,
+    /// The way they run round the monitor.
+    pub clockwise: bool,
+    /// In tonish's pixels. 0 is the line's own width.
+    #[serde(deserialize_with = "light_width")]
+    pub width: f32,
+    /// How far out from a light its glow fades to nothing, in tonish's
+    /// pixels. 0 draws none.
+    #[serde(deserialize_with = "light_glow")]
+    pub glow: f32,
+    /// The most frames a second a surface is drawn at for a light alone.
+    #[serde(deserialize_with = "light_fps")]
+    pub fps: f32,
+    /// Whether they run on battery too, where they stand still otherwise.
+    pub on_battery: bool,
+}
+
+impl BorderLight {
+    /// How many run.
+    pub fn lights(&self) -> usize {
+        self.count.round() as usize
+    }
+
+    /// How wide a light is on a line `border` wide.
+    pub fn stroke(&self, border: f32) -> f32 {
+        if self.width > 0.0 { self.width } else { border }
+    }
+
+    /// How far past a line `border` wide a light and its glow show, in
+    /// whole pixels, which a surface has to have room for, as
+    /// [`BorderGlow::reach`] is: a light wider than the line is so by half
+    /// on either side of it.
+    pub fn reach(&self, border: f32) -> u32 {
+        if self.lights() == 0 {
+            return 0;
+        }
+        let over = (self.stroke(border) - border).max(0.0) / 2.0;
+        (over + self.glow).ceil() as u32
+    }
+}
+
 /// The monitor's own corners, rounded over everything on it, as on a
 /// screen whose glass is round there.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]

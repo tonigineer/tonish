@@ -306,6 +306,7 @@ impl Shell {
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
             place: None,
+            pulse: 0.0,
         };
         let rect = [Point::new(0.0, 0.0), Point::new(w.size.0, w.size.1)];
         paint.scene.push(Rect {

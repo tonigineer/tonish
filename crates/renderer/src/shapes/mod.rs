@@ -24,6 +24,7 @@ mod rounded;
 mod sdf;
 mod shadow;
 mod slice;
+mod streak;
 mod text;
 
 pub use across::{Across, Gradient};
@@ -43,6 +44,7 @@ pub(crate) use sdf::coverage;
 pub use sdf::{Bulge, Form, Give, Melt, Meniscus, Sdf, Sweep, Wave};
 pub use shadow::Shadow;
 pub use slice::Slice;
+pub use streak::Streak;
 pub use text::Text;
 
 use crate::scene::{Point, Rgba};
@@ -349,7 +351,7 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 mod tests {
     use super::fixtures::{
         arc, bitmap, broken, circle, cutout, fillet, giving, liquid, parted, pulled, rim, rim_line,
-        rim_part, rounded, slice, square, text, uneven, waves, white, wide_slice,
+        rim_part, rounded, slice, square, streak, text, uneven, waves, white, wide_slice,
     };
     use super::*;
 
@@ -452,6 +454,7 @@ mod tests {
                 "clipped rounded across",
                 Box::new(rounded().across(white(), a0(), a1()).clip(cut())),
             ),
+            ("streak", Box::new(streak())),
             ("glow", Box::new(glow())),
             ("glow across", Box::new(glow().across(white(), a0(), a1()))),
             ("soft rim", Box::new(Rim { soft: 3.0, ..rim() })),

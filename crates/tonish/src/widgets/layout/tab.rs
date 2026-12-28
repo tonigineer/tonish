@@ -16,7 +16,7 @@ use renderer::{Point, Rgba, RoundedRect, Scene, Window};
 
 use super::Layout;
 use crate::config::{Animation, Config, Motion, Shadow};
-use crate::hang::Edges;
+use crate::hang::{Edges, Pulse};
 use crate::hyprland::Columns;
 use crate::landing;
 use crate::liquid::Edge;
@@ -167,6 +167,8 @@ impl Look {
             border_color: c.border_color,
             glow: c.border_glow,
             gradient: c.border_gradient,
+            pulse: Pulse::of(&c.border_pulse),
+            reach: c.line_reach(),
         };
         let depth = (2.0 * ACROSS + DASH) * k;
         let side = layout.side * k;
@@ -315,10 +317,11 @@ pub(crate) fn draw(
     let grow = tab.spring.value;
     let deep = look.depth() * grow.max(0.0);
     let badge = Badge::lined(&look.edges, (a0, a1), 0.0, deep);
-    let outline = look.edges.line(pen.theme, pen.place);
+    let lit = look.edges.lit(pen.pulse);
+    let outline = lit.line(pen.theme, pen.place);
     // Faded in as it comes out, as a hover's is.
     badge.shadow(scene, edge, &look.shadow.faded(grow.clamp(0.0, 1.0)));
-    if let Some(glow) = look.edges.glow(pen.theme, pen.place) {
+    if let Some(glow) = lit.glow(pen.theme, pen.place) {
         badge.glow(scene, edge, &glow.faded(grow));
     }
     badge.draw(scene, edge, look.edges.border, -edge.overlap, fill, outline);

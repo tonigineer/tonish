@@ -61,7 +61,12 @@ fn a_row_shows_only_where_it_applies() {
     let waiting: Vec<_> = rows().filter(|r| r.when.is_some()).collect();
     assert!(waiting.len() >= 40, "{}", waiting.len());
     for row in waiting {
-        let (on, off) = both_ways(row.path);
+        let (mut on, mut off) = both_ways(row.path);
+        // A style of the border's line hangs on its own switch, and shows
+        // only round a line, which the shipped settings draw none of.
+        if border_left_out(row.path, &on) {
+            (on.border, off.border) = (1.0, 1.0);
+        }
         let (area, part) = place(row.path);
         // A preset's row shows while the switch picks its mode.
         let mut s = Settings::default();

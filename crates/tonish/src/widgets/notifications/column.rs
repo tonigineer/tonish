@@ -24,7 +24,7 @@ use crate::config::{
     NotificationsTimeLeft, Paint, Shadow,
 };
 use crate::fonts::{self, Family, Fonts};
-use crate::hang::{Edges, Glow, Line};
+use crate::hang::{Edges, Glow, Line, Pulse};
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::landing;
@@ -96,6 +96,8 @@ pub(crate) struct Look {
     border_color: Paint,
     glow: BorderGlow,
     gradient: BorderGradient,
+    pulse: Pulse,
+    reach: u32,
     /// `scale`, at which its surface lands.
     zoom: f32,
     timeout: Duration,
@@ -129,6 +131,8 @@ impl Look {
             border_color: c.border_color,
             glow: c.border_glow,
             gradient: c.border_gradient,
+            pulse: Pulse::of(&c.border_pulse),
+            reach: c.line_reach(),
             zoom: c.scale,
             timeout: Duration::from_secs_f32(c.notifications.timeout),
             shown: c.notifications.shown as usize,
@@ -162,6 +166,8 @@ impl Look {
             border_color: self.border_color,
             glow: self.glow,
             gradient: self.gradient,
+            pulse: self.pulse,
+            reach: self.reach,
         }
     }
 
@@ -1398,7 +1404,7 @@ pub(crate) fn draw_hung(
     // behind it.
     let past = deep + hang.top;
     let fitted = hang.edges(look, deep);
-    let e = fitted.outside();
+    let e = fitted.outside().lit(pen.pulse);
     let outline = e.line(pen.theme, pen.place);
     let glow = e.glow(pen.theme, pen.place);
     // As the bar's island, the column is as long as the bar has grown into

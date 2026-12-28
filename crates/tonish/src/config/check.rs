@@ -178,6 +178,27 @@ numbers! {
     fn glow_width = within("width", 0.0, 32.0);
     fn glow_strength = within("strength", 0.0, 1.0);
     fn gradient_angle = within("angle", -180.0, 180.0);
+    /// Shorter, and the line would flash rather than swell and fade.
+    fn pulse_duration = within("duration", 0.2, 5.0);
+    fn pulse_width = within("width", 0.0, 32.0);
+    fn light_length = within("length", 20.0, 600.0);
+    fn light_speed = within("speed", 50.0, 3000.0);
+    fn light_width = within("width", 0.0, 8.0);
+    fn light_glow = within("glow", 0.0, 32.0);
+    fn light_fps = within("fps", 10.0, 160.0);
+}
+
+/// Lights are whole, and more than four leave no stretch of the line
+/// without one.
+pub(super) fn light_count<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let count = within("count", 0.0, 4.0, f32::deserialize(d)?)?;
+    if count.fract() == 0.0 {
+        Ok(count)
+    } else {
+        Err(D::Error::custom(format!(
+            "count {count} is not a whole number"
+        )))
+    }
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be

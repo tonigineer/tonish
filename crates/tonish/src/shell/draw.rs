@@ -3,7 +3,7 @@ use jiff::Zoned;
 use renderer::{Point, Scene, Window};
 use tracing::debug;
 
-use super::{Content, Extra, Piece, Shell};
+use super::{Content, Extra, Piece, Shell, light};
 use crate::frame::{self, Tile};
 use crate::hang::Place;
 use crate::icons::symbols::Symbols;
@@ -61,9 +61,10 @@ impl Shell {
         if let Some(piece) = screen.pieces(size).get(surface.0) {
             let bare = self.bare(out);
             let layout = screen.layout(size);
+            let lit = self.pulse.lit(&monitor.config, paint.time);
             let frame = |scene: &mut Scene, tiles: &[Tile], origin: Point| {
                 if let (Some(l), Some(f)) = (&layout, &screen.frame) {
-                    frame::draw(scene, &l.rim, tiles, origin, f, &self.theme);
+                    frame::draw(scene, &l.rim, tiles, origin, &f.lit(lit), &self.theme);
                 }
             };
             match piece {
@@ -71,6 +72,7 @@ impl Shell {
                 Piece::Tile(tile) => {
                     let [origin, _] = tile.landed(monitor.config.scale);
                     frame(paint.scene, &[*tile], origin);
+                    self.draw_light(monitor, On::Surface(out, surface), origin, paint);
                 }
                 Piece::Panel(_)
                     if self.carried(out, surface) || self.column_carries(out, surface) => {}
@@ -102,8 +104,10 @@ impl Shell {
                             origin,
                             screen: size,
                         }),
+                        pulse: lit,
                     };
                     p.draw(paint.scene, paint.size, &mut pen);
+                    self.draw_light(monitor, On::Surface(out, surface), origin, paint);
                 }
                 Piece::Room(..) => {}
                 Piece::Corner(toward, c) => {
@@ -159,8 +163,14 @@ impl Shell {
             return;
         };
         self.fonts.choose(&m.config.font);
-        let look = liquid::Look::new(&m.config, &m.animation());
+        let lit = self.pulse.lit(&m.config, paint.time);
+        let mut look = liquid::Look::new(&m.config, &m.animation());
+        look.edges = look.edges.lit(lit);
         let cards: Vec<_> = self.cards_on(output).collect();
+        let (ids, moves) = (
+            cards.iter().map(|p| p.id()).collect::<Vec<_>>(),
+            cards.iter().any(|p| p.moving()),
+        );
         // Each bar's body from one card of those hanging from it: one that
         // lets go of being the bar's island, whose concave corners the bar's
         // take on, or else one that hangs from the bar's own edge if any
@@ -242,6 +252,7 @@ impl Shell {
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
             place: Some(Place::whole(m.size())),
+            pulse: self.pulse.lit(&m.config, paint.time),
         };
         // The hovers' badges before the liquid, so that the panel a click on
         // the widget opens grows out of the bar over its badge and the
@@ -297,9 +308,24 @@ impl Shell {
                 });
             }
         }
+        // Round the cards as this frame has them, before they are drawn, and
+        // over their lines.
+        let lights = (self.lights.get_mut(&output))
+            .map(|l| l.round(m, layers.lines(), ids, moves, paint.time))
+            .unwrap_or_default();
         layers.draw(paint.scene);
-        // What the bars hold, on the bars drawn here.
         let size = m.size();
+        let (scene, scale) = (&mut *paint.scene, paint.scale);
+        light::paint(
+            scene,
+            &lights,
+            Point::default(),
+            size,
+            scale,
+            &m.config,
+            pen.theme,
+        );
+        // What the bars hold, on the bars drawn here.
         for (&s, gone) in bars.iter().zip(gone) {
             let Some(panel) = m.panel(s) else {
                 continue;
@@ -485,6 +511,7 @@ impl Shell {
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
             place: Some(Place::whole(m.size())),
+            pulse: self.pulse.lit(&m.config, paint.time),
         };
         Own::of(name, &m.config).on_card(&mut pen, |pen| {
             w.draw_fullscreen(paint.scene, rect, pointer, pen);

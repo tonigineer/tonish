@@ -6,7 +6,7 @@
 use engine::Side;
 use renderer::{Fillet, Gradient, Point, Rgba, RoundedRect, Scene, Shape};
 
-use crate::config::{self, BorderGlow, BorderGradient, Paint, Shadow};
+use crate::config::{self, BorderGlow, BorderGradient, BorderPulse, Paint, Shadow};
 use crate::theme::Theme;
 
 /// Logical pixels. The radii are the fill's, which the line runs round
@@ -27,6 +27,13 @@ pub struct Edges {
     /// The line's second colour, which [`Edges::line`] lays across the
     /// monitor.
     pub gradient: BorderGradient,
+    /// The pulse the line is lit by, which [`Edges::line`] and
+    /// [`Edges::glow`] draw as far as it is lit.
+    pub pulse: Pulse,
+    /// How far past the line anything round it shows, in whole pixels, as
+    /// [`Config::line_reach`](config::Config::line_reach) gives it, which
+    /// [`Edges::band`] keeps room for.
+    pub reach: u32,
 }
 
 impl Edges {
@@ -72,13 +79,24 @@ impl Edges {
     /// colour, and with a gradient its second one, laid across the monitor.
     /// Without a place, as in a picture of the desktop, its colour alone.
     pub fn line(&self, t: &Theme, place: Option<Place>) -> Line {
-        Line::of(self.border_color, self.gradient, t, place)
+        let line = Line::of(self.border_color, self.gradient, t, place);
+        self.pulse.line(line, t)
+    }
+
+    /// Lit by its pulse as far as `lit`, from 0 to 1, as the shell has the
+    /// pulse at the frame drawn.
+    pub fn lit(self, lit: f32) -> Self {
+        Self {
+            pulse: Pulse { lit, ..self.pulse },
+            ..self
+        }
     }
 
     /// The glow round the line in `t`, on a surface at `place`, if the line
     /// has one.
     pub fn glow(&self, t: &Theme, place: Option<Place>) -> Option<Glow> {
-        Glow::of(self.border, self.glow, self.line(t, place), t)
+        let own = Glow::of(self.border, self.glow, self.line(t, place), t);
+        self.pulse.glow(self.border, own, t)
     }
 
     /// With the line's colours as `t` has them, for what draws it with
@@ -100,12 +118,16 @@ impl Edges {
                 to: own(self.gradient.to, t.primary),
                 ..self.gradient
             },
+            pulse: Pulse {
+                color: own(self.pulse.color, t.alert),
+                ..self.pulse
+            },
             ..self
         }
     }
 
     /// How far a surface draws past its box on each side for `shadow` and
-    /// for the glow, the further of the two, as
+    /// for what glows round the line, the further of the two, as
     /// [`Shadow::band`](config::Shadow::band) sizes a shadow's alone.
     pub fn band(
         &self,
@@ -113,11 +135,7 @@ impl Edges {
         anchor: engine::Anchor,
         margin: (i32, i32, i32, i32),
     ) -> (u32, u32, u32, u32) {
-        let glow = if self.border > 0.0 {
-            self.glow.reach()
-        } else {
-            0
-        };
+        let glow = if self.border > 0.0 { self.reach } else { 0 };
         config::band(|side| shadow.reach(side).max(glow), anchor, margin)
     }
 }
@@ -178,6 +196,17 @@ impl Line {
         }
     }
 
+    /// `share` of the way to `to`, both colours alike.
+    pub fn toward(self, to: Rgba, share: f32) -> Self {
+        Self {
+            color: self.color.mix(to, share),
+            across: self.across.map(|g| Gradient {
+                to: g.to.mix(to, share),
+                ..g
+            }),
+        }
+    }
+
     /// At `share` of its opacity, both colours alike.
     pub fn faded(self, share: f32) -> Self {
         Self {
@@ -227,6 +256,73 @@ fn axis(angle: f32, (w, h): (f32, f32)) -> [Point; 2] {
     let half = ((w * sin).abs() + (h * cos).abs()) / 2.0;
     let at = |by: f32| Point::new(w / 2.0 + sin * by, h / 2.0 + cos * by);
     [at(-half), at(half)]
+}
+
+/// The pulse of a line: its colour and how far its glow reaches at its
+/// widest, as the settings give them, and how far it is lit at the frame
+/// drawn, from 0 to 1. The line's colour and its glow both follow `lit`, so
+/// that they swell and fade as one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pulse {
+    pub color: Paint,
+    pub width: f32,
+    pub lit: f32,
+}
+
+impl Pulse {
+    /// The pulse the settings give, dark.
+    pub fn of(pulse: &BorderPulse) -> Self {
+        Self {
+            color: pulse.color,
+            width: pulse.width,
+            lit: 0.0,
+        }
+    }
+
+    /// None: for a line that nothing lights.
+    pub fn none() -> Self {
+        Self {
+            color: Paint::Scheme,
+            width: 0.0,
+            lit: 0.0,
+        }
+    }
+
+    /// Its colour in `t`, the scheme's alert where the settings name none.
+    fn color(&self, t: &Theme) -> Rgba {
+        self.color.resolve(t, t.alert)
+    }
+
+    /// `line` as far toward the pulse's colour as it is lit.
+    pub fn line(&self, line: Line, t: &Theme) -> Line {
+        if self.lit <= 0.0 {
+            return line;
+        }
+        line.toward(self.color(t), self.lit)
+    }
+
+    /// The glow round a line `border` wide whose own glow is `own`, as
+    /// far toward the pulse's as it is lit: in the pulse's colour, and
+    /// grown to the pulse's width where that is the wider. One glow rather
+    /// than the pulse's over the line's own, which would show twice as
+    /// strong where both lie.
+    pub fn glow(&self, border: f32, own: Option<Glow>, t: &Theme) -> Option<Glow> {
+        let lit = self.lit.clamp(0.0, 1.0);
+        if lit <= 0.0 || border <= 0.0 {
+            return own;
+        }
+        let color = self.color(t);
+        match own {
+            Some(own) => Some(Glow {
+                line: own.line.toward(color, lit),
+                width: own.width + (self.width - own.width).max(0.0) * lit,
+            }),
+            None => (self.width * lit > 0.0).then(|| Glow {
+                line: Line::plain(color.faded(lit)),
+                width: self.width * lit,
+            }),
+        }
+    }
 }
 
 /// The glow round a line: what it is painted with, at its strength, and how
@@ -437,6 +533,25 @@ pub fn glow(
     glow.push(scene, whole);
 }
 
+/// The whole shape that [`draw`] draws with the same arguments, as the
+/// shapes it is made of, for what follows its outline rather than draws
+/// it.
+pub fn outline(
+    [p0, p1]: [Point; 2],
+    side: Side,
+    hangs: bool,
+    e: Edges,
+    cover: f32,
+) -> Vec<Box<dyn Shape>> {
+    let mut scene = Scene::new();
+    let color = Rgba::from_hex(0, 1.0);
+    body(&mut scene, [p0, p1], side, hangs, e.radii, cover, color);
+    if hangs && e.inverse_radius > 0.0 {
+        fillets(&mut scene, [p0, p1], side, e.inverse_radius, 0.0, color);
+    }
+    scene.shapes
+}
+
 fn body(
     scene: &mut Scene,
     [p0, p1]: [Point; 2],
@@ -518,6 +633,8 @@ mod tests {
 
     fn edges(radius: f32, inverse_radius: f32, border: f32) -> Edges {
         Edges {
+            pulse: Pulse::none(),
+            reach: 0,
             radii: [radius; 4],
             inverse_radius,
             border,
@@ -619,15 +736,18 @@ mod tests {
     const SCREEN: (f32, f32) = (1920.0, 1080.0);
 
     /// A line 2 wide in gold with a glow `width` wide at `strength`, in
-    /// the line's colour.
+    /// the line's colour, and the room for it that the settings give
+    /// where nothing else shows round the line.
     fn glowing(width: f32, strength: f32) -> Edges {
+        let glow = BorderGlow {
+            width,
+            strength,
+            color: Paint::Scheme,
+        };
         Edges {
             border_color: Paint::Own(gold()),
-            glow: BorderGlow {
-                width,
-                strength,
-                color: Paint::Scheme,
-            },
+            glow,
+            reach: glow.reach(),
             ..edges(0.0, 0.0, 2.0)
         }
     }
@@ -714,6 +834,13 @@ mod tests {
         assert_eq!(band(glowing(8.0, 0.0)), alone);
         assert_eq!(band(glowing(9.5, 0.5)), (10, 10, 11, 10));
         assert_eq!(band(glowing(20.0, 0.5)), (20, 20, 20, 20));
+        // As far as the furthest of what shows round the line, a pulse's
+        // glow or a light's past its own.
+        let lit = Edges {
+            reach: 24,
+            ..glowing(8.0, 0.5)
+        };
+        assert_eq!(band(lit), (24, 24, 24, 24));
         let unlined = Edges {
             border: 0.0,
             ..glowing(20.0, 0.5)
@@ -881,5 +1008,50 @@ mod tests {
         let own = Rgba::from_hex(0xffc40b, 1.0);
         e.border_color = Paint::Own(own);
         assert_eq!(e.line_color(&t), own);
+    }
+
+    /// A line in the scheme's outline under a pulse 12 wide in the
+    /// scheme's alert: half lit, the line is half way to the alert and the
+    /// glow half as wide and half as strong.
+    #[test]
+    fn the_lines_colour_and_its_glow_come_from_one_level() {
+        let t = Theme::builtin();
+        let line = Line::plain(t.outline);
+        let pulse = |lit: f32| Pulse {
+            color: Paint::Scheme,
+            width: 12.0,
+            lit,
+        };
+        assert_eq!(pulse(0.0).line(line, &t), line);
+        assert_eq!(pulse(0.0).glow(2.0, None, &t), None);
+        assert_eq!(pulse(0.5).line(line, &t).color, t.outline.mix(t.alert, 0.5));
+        let glow = pulse(0.5).glow(2.0, None, &t).unwrap();
+        assert_eq!((glow.width, glow.line.color), (6.0, t.alert.faded(0.5)));
+        assert_eq!(pulse(1.0).line(line, &t).color, t.alert);
+        let glow = pulse(1.0).glow(2.0, None, &t).unwrap();
+        assert_eq!((glow.width, glow.line.color), (12.0, t.alert));
+        assert_eq!(pulse(1.0).glow(0.0, None, &t), None, "without a line");
+    }
+
+    /// One glow, the line's own on its way to the pulse's: never narrower
+    /// than its own, and as wide as the pulse's only where that is wider.
+    #[test]
+    fn a_line_with_a_glow_of_its_own_pulses_in_that_glow() {
+        let t = Theme::builtin();
+        let own = |width: f32| Glow {
+            line: Line::plain(t.outline.faded(0.6)),
+            width,
+        };
+        let pulse = |lit: f32| Pulse {
+            color: Paint::Scheme,
+            width: 12.0,
+            lit,
+        };
+        let glow = pulse(0.5).glow(2.0, Some(own(4.0)), &t).unwrap();
+        assert_eq!(glow.width, 8.0);
+        assert_eq!(glow.line.color, t.outline.faded(0.6).mix(t.alert, 0.5));
+        let glow = pulse(1.0).glow(2.0, Some(own(20.0)), &t).unwrap();
+        assert_eq!((glow.width, glow.line.color), (20.0, t.alert));
+        assert_eq!(pulse(0.0).glow(2.0, Some(own(4.0)), &t), Some(own(4.0)));
     }
 }

@@ -42,6 +42,11 @@ pub struct Frame {
     pub border_color: config::Paint,
     pub glow: config::BorderGlow,
     pub gradient: config::BorderGradient,
+    pub pulse: hang::Pulse,
+    /// How far past its line anything round it shows, as
+    /// [`config::Config::line_reach`] gives it, which the tiles beside it
+    /// have room for.
+    pub reach: f32,
     /// The logical pixels each of the app's takes, `scale`, at which the
     /// engine lands every surface's edges.
     pub zoom: f32,
@@ -76,10 +81,21 @@ impl Frame {
             border_color: c.border_color,
             glow: c.border_glow,
             gradient: c.border_gradient,
+            pulse: hang::Pulse::of(&c.border_pulse),
+            reach: c.line_reach() as f32,
             zoom: c.scale,
             scale,
             grid: grid(scale),
         })
+    }
+
+    /// Lit by its line's pulse as far as `lit`, as
+    /// [`Edges::lit`](hang::Edges::lit) is.
+    pub fn lit(self, lit: f32) -> Self {
+        Self {
+            pulse: hang::Pulse { lit, ..self.pulse },
+            ..self
+        }
     }
 
     /// Whether its surfaces keep to a [grid](Self::grid) coarser than the
@@ -440,17 +456,19 @@ impl Layout {
 /// drawn in, as more tiles, each a surface of its own as they are: what lies
 /// within the glow's reach of a tile, in no tile, and near enough to the
 /// frame's shape for any of the glow to fall there. None overlap, since a
-/// glow drawn twice would show twice as strong there. Without a glow, none.
+/// glow drawn twice would show twice as strong there. Without a glow, a
+/// pulse or a light, none: they reach as far as the furthest of the three,
+/// which the pulse and the lights draw into as the glow does.
 fn glow_tiles<'a>(
     f: &Frame,
     rim: &Rim,
     snap: &Snap,
     frame: impl Iterator<Item = &'a Tile>,
 ) -> Vec<[Point; 2]> {
-    if f.border <= 0.0 || !f.glow.shows() {
+    if f.border <= 0.0 || f.reach <= 0.0 {
         return Vec::new();
     }
-    let width = f.glow.width;
+    let width = f.reach;
     let band = Band::new(f, *rim, rim.clip, width);
     // Out to the frame's grid, where it has one, as every tile's edges are.
     let reach = match snap.grid {
@@ -1008,8 +1026,8 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
     };
     let b = f.border;
     let screen = rim.clip.map(shift);
-    let line = Line::of(f.border_color, f.gradient, t, Some(place));
-    let glow = Glow::of(b, f.glow, line, t);
+    let line = (f.pulse).line(Line::of(f.border_color, f.gradient, t, Some(place)), t);
+    let glow = (f.pulse).glow(b, Glow::of(b, f.glow, line, t), t);
     for tile in tiles {
         let clip = tile.landed(f.zoom).map(shift);
         // Under the line and the fill.

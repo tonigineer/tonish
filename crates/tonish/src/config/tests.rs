@@ -71,6 +71,24 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             to: Paint::Role(Role::Alert),
             angle: 30.0,
         },
+        border_pulse: BorderPulse {
+            notification: false,
+            urgent: false,
+            color: Paint::Role(Role::Alert),
+            duration: 1.2,
+            width: 12.0,
+        },
+        border_light: BorderLight {
+            count: 0.0,
+            color: Paint::Role(Role::Text),
+            length: 120.0,
+            speed: 600.0,
+            clockwise: true,
+            width: 0.0,
+            glow: 8.0,
+            fps: 30.0,
+            on_battery: false,
+        },
         shadow: Shadow {
             strength: 0.35,
             softness: 14.0,
@@ -680,6 +698,8 @@ fn the_shipped_file_sets_every_setting() {
             "border_color",
             "border_glow",
             "border_gradient",
+            "border_light",
+            "border_pulse",
             "brightness",
             "clock",
             "controls",
@@ -768,6 +788,20 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("border_glow").unwrap()), glow);
     let gradient = ["angle", "on", "to"];
     assert_eq!(keys(&shipped.get("border_gradient").unwrap()), gradient);
+    let pulse = ["color", "duration", "notification", "urgent", "width"];
+    assert_eq!(keys(&shipped.get("border_pulse").unwrap()), pulse);
+    let light = [
+        "clockwise",
+        "color",
+        "count",
+        "fps",
+        "glow",
+        "length",
+        "on_battery",
+        "speed",
+        "width",
+    ];
+    assert_eq!(keys(&shipped.get("border_light").unwrap()), light);
     let hover = [
         "border",
         "colors",
@@ -1985,6 +2019,96 @@ fn a_gradient_s_angle_past_180_is_an_error_naming_it() {
         );
         assert!(err.contains("is outside -180 to 180"), "{err}");
     }
+}
+
+#[test]
+fn a_pulse_shorter_than_a_fifth_of_a_second_is_an_error_naming_it() {
+    let ranges = [
+        ("duration", ["0.2", "5"], ["0.1", "5.5"], "0.2 to 5"),
+        ("width", ["0", "32"], ["-1", "33"], "0 to 32"),
+    ];
+    for (name, inside, outside, range) in ranges {
+        let read = |value: &str| {
+            settings(&format!(
+                "return {{ border_pulse = {{ {name} = {value} }} }}"
+            ))
+        };
+        for value in inside {
+            assert!(read(value).is_ok(), "{name} {value}");
+        }
+        for value in outside {
+            let err = read(value).unwrap_err();
+            assert!(
+                err.starts_with(&format!("config.luau: border_pulse.{name}: ")),
+                "{err}"
+            );
+            assert!(err.contains(&format!("is outside {range}")), "{err}");
+        }
+    }
+}
+
+#[test]
+fn a_count_of_five_lights_is_an_error_naming_it() {
+    let ranges = [
+        ("count", ["0", "4"], ["-1", "5"], "0 to 4"),
+        ("length", ["20", "600"], ["19", "601"], "20 to 600"),
+        ("speed", ["50", "3000"], ["49", "3001"], "50 to 3000"),
+        ("width", ["0", "8"], ["-1", "8.5"], "0 to 8"),
+        ("glow", ["0", "32"], ["-1", "33"], "0 to 32"),
+        ("fps", ["10", "160"], ["9", "161"], "10 to 160"),
+    ];
+    let read = |name: &str, value: &str| {
+        settings(&format!(
+            "return {{ border_light = {{ {name} = {value} }} }}"
+        ))
+    };
+    for (name, inside, outside, range) in ranges {
+        for value in inside {
+            assert!(read(name, value).is_ok(), "{name} {value}");
+        }
+        for value in outside {
+            let err = read(name, value).unwrap_err();
+            assert!(
+                err.starts_with(&format!("config.luau: border_light.{name}: ")),
+                "{err}"
+            );
+            assert!(err.contains(&format!("is outside {range}")), "{err}");
+        }
+    }
+    let err = read("count", "1.5").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: border_light.count: "),
+        "{err}"
+    );
+    assert!(err.contains("is not a whole number"), "{err}");
+}
+
+/// A file from before the pulse and the lights names neither, and keeps
+/// no room round its line for them; one that sets a part of either leaves
+/// the rest as shipped.
+#[test]
+fn a_settings_file_without_a_pulse_or_a_light_draws_neither() {
+    let c = settings("return { border = 2 }").unwrap();
+    assert!(!c.border_pulse.on() && c.border_light.lights() == 0);
+    assert_eq!(c.line_reach(), 0);
+    let c = settings("return { border = 2, border_pulse = { urgent = true } }").unwrap();
+    assert!(c.border_pulse.on() && !c.border_pulse.notification);
+    assert_eq!(c.border_pulse.duration, 1.2);
+    assert_eq!(c.line_reach(), 12, "the pulse's glow at its widest");
+    let c = settings("return { border = 2, border_pulse = { width = 20 } }").unwrap();
+    assert_eq!(c.line_reach(), 0, "a pulse that nothing starts");
+    let c = settings("return { border = 2, border_light = { count = 2 } }").unwrap();
+    assert_eq!(c.border_light.lights(), 2);
+    assert_eq!(c.border_light.stroke(c.border), 2.0, "the line's own width");
+    assert_eq!(c.line_reach(), 8, "the lights' glow");
+    let c = settings("return { border = 2, border_light = { count = 1, width = 7, glow = 0.5 } }")
+        .unwrap();
+    assert_eq!(c.border_light.stroke(c.border), 7.0);
+    assert_eq!(
+        c.line_reach(),
+        3,
+        "half of what it is wider by, and its glow"
+    );
 }
 
 /// A file from before the glow and the gradient names neither, and one

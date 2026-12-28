@@ -442,6 +442,11 @@ pub fn desktop() -> Option<Desktop> {
     lock(&DESKTOP).clone()
 }
 
+/// How many windows ask for attention, as Hyprland was last read.
+pub fn urgent() -> usize {
+    (lock(&DESKTOP).as_ref()).map_or(0, |d| d.clients.iter().filter(|c| c.urgent).count())
+}
+
 /// Whether tonish runs in a Hyprland whose sockets answered.
 pub fn present() -> bool {
     lock(&DESKTOP).is_some()

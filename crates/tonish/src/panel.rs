@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::config::{self, Config, LauncherRoom};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
-use crate::hang::{self, Edges};
+use crate::hang::{self, Edges, Pulse};
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
 use crate::widgets::sheet::clip;
@@ -200,6 +200,8 @@ pub(crate) fn bar_edges(config: &Config) -> Edges {
         border_color: config.border_color,
         glow: config.border_glow,
         gradient: config.border_gradient,
+        pulse: Pulse::of(&config.border_pulse),
+        reach: config.line_reach(),
     }
 }
 
@@ -927,7 +929,8 @@ impl Panel {
                 hang::shadow(scene, whole, side, hangs, edges, 0.0, &shadow);
             }
             // Its glow fades with its last pixels too, as its shadow does.
-            if let Some(glow) = self.edges.glow(t, pen.place) {
+            let lit = self.edges.lit(pen.pulse);
+            if let Some(glow) = lit.glow(t, pen.place) {
                 let glow = glow.faded(self.drawn_depth() / glow.width.max(1.0));
                 hang::glow(scene, whole, side, hangs, edges, 0.0, &glow);
             }
@@ -939,7 +942,7 @@ impl Panel {
                 edges,
                 0.0,
                 t.surface,
-                self.edges.line(t, pen.place),
+                lit.line(t, pen.place),
             );
         }
         // The widgets fade out early as it hides, and in late as it grows,

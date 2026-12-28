@@ -33,6 +33,7 @@ mod power;
 mod screen;
 mod system;
 
+pub(super) use appearance::border_left_out;
 pub(super) use colours::override_left_out;
 pub(super) use screen::window_look_left_out;
 

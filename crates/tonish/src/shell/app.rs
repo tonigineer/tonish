@@ -9,7 +9,7 @@ use engine::{
 };
 use tracing::{debug, info};
 
-use super::{Content, Extra, Shell};
+use super::{Content, Extra, Shell, pulse};
 use crate::about;
 use crate::hud;
 use crate::ipc::{self, Message};
@@ -107,6 +107,7 @@ impl App for Shell {
     /// such as the clock's next minute, is drawn.
     fn to_redraw(&mut self) -> Redraw {
         self.step_theme();
+        self.step_pulse();
         // A panel may have filled its monitor or gone back to its card at a
         // key, a message or a change of its own, as a video that stops.
         self.follow_cover();
@@ -249,6 +250,7 @@ impl App for Shell {
         }
         if crate::hyprland::changed() {
             self.fullscreen_changed();
+            self.urgent_changed();
             self.maximised_changed();
             self.layouts_changed();
             self.tabs_changed();
@@ -287,6 +289,7 @@ impl App for Shell {
         self.step_column();
         self.step_power();
         self.step_gamemode();
+        self.step_light();
         if crate::widgets::updates::to_close()
             && self.content == Content::Widget(crate::widgets::updates::NAME)
         {
@@ -336,6 +339,7 @@ impl App for Shell {
             self.indicator_due(),
             self.hide_due(),
             self.column_due(),
+            self.light_due(),
             self.quiet_due(),
             self.power_due(),
             restart,
@@ -787,49 +791,26 @@ impl App for Shell {
     ///
     /// Every surface while one scheme crosses over into another. One the
     /// compositor shows nowhere gets no frames, and takes the last colours
-    /// at its next draw.
+    /// at its next draw. Every surface with a line while the line's pulse is
+    /// lit.
     fn animating(&self, on: On) -> bool {
-        if self.theme_from.is_some() {
-            return true;
-        }
-        match on {
-            On::Popup(output) => {
-                self.cards_on(output).any(liquid::Card::moving)
-                    || self.carried_moving(output)
-                    || (self.on_active(on) && self.power_moving())
-                    || (self.on_active(on) && self.panel_widget().is_some_and(|w| w.panel_moving()))
-                    || self.indicator_moving_beside(output)
-            }
-            On::Window => self.window_moving(),
-            On::Surface(output, surface) => match self.extra(on) {
-                Some(Extra::Hud) => true,
-                Some(Extra::Tab) => self.tab_moving(output),
-                Some(Extra::Indicator) => self.indicator_moving(),
-                Some(Extra::Notifications) => self.column_moving(),
-                Some(Extra::Edge) => false,
-                None => self.widgets_moving(output, surface) || self.hide_moving(output, surface),
-            },
-        }
+        self.theme_from.is_some() || self.pulse_moves(on) || self.light_moves(on) || self.moving(on)
     }
 
     fn max_fps(&self, on: On) -> Option<f32> {
-        match on {
-            On::Popup(output) => {
-                let fps = self.monitors.get(&output)?.animation().max_fps;
-                (fps > 0.0).then_some(fps)
-            }
-            On::Window => self.window_fps(),
-            on if self.extra(on) == Some(Extra::Hud) => Some(hud::FPS),
-            On::Surface(output, _) if self.extra(on) == Some(Extra::Notifications) => {
-                let fps = (self.monitors.get(&output))
-                    .map(|m| m.animation().max_fps)
-                    .filter(|fps| *fps > 0.0);
-                self.column_fps(fps)
-            }
-            // The frame limit holds for the bars too, drawing always as well.
-            On::Surface(output, _) => (self.monitors.get(&output))
-                .map(|m| m.animation().max_fps)
-                .filter(|fps| *fps > 0.0),
+        let fps = self.own_fps(on);
+        if self.theme_from.is_some() || self.moving(on) {
+            return fps;
+        }
+        // The pulse and the lights are drawn no faster than their own
+        // frames, where they are all that moves.
+        let least = |fps: Option<f32>, own: f32| Some(fps.map_or(own, |fps| fps.min(own)));
+        if self.pulse_moves(on) {
+            return least(fps, pulse::FPS);
+        }
+        match self.light_fps(on).filter(|_| self.light_moves(on)) {
+            Some(own) => least(fps, own),
+            None => fps,
         }
     }
 
@@ -861,6 +842,7 @@ impl App for Shell {
         }
         match on {
             On::Popup(output) => {
+                self.light_drew(output);
                 let bars: Vec<_> = (self.cards_on(output))
                     .filter(|p| p.bar().is_some() && !p.gone())
                     .map(|p| p.spec.parent)
@@ -983,6 +965,54 @@ impl App for Shell {
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             Some(Message::Colours { action }) => reply(super::colours::colours_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
+        }
+    }
+}
+
+impl Shell {
+    /// Whether anything of its own moves on `on`, besides what moves every
+    /// surface: a change of scheme, the border's pulse and its lights.
+    fn moving(&self, on: On) -> bool {
+        match on {
+            On::Popup(output) => {
+                self.cards_on(output).any(liquid::Card::moving)
+                    || self.carried_moving(output)
+                    || (self.on_active(on) && self.power_moving())
+                    || (self.on_active(on) && self.panel_widget().is_some_and(|w| w.panel_moving()))
+                    || self.indicator_moving_beside(output)
+            }
+            On::Window => self.window_moving(),
+            On::Surface(output, surface) => match self.extra(on) {
+                Some(Extra::Hud) => true,
+                Some(Extra::Tab) => self.tab_moving(output),
+                Some(Extra::Indicator) => self.indicator_moving(),
+                Some(Extra::Notifications) => self.column_moving(),
+                Some(Extra::Edge) => false,
+                None => self.widgets_moving(output, surface) || self.hide_moving(output, surface),
+            },
+        }
+    }
+
+    /// The most frames a second `on` is drawn at for what moves on it
+    /// besides the border's pulse and its lights.
+    fn own_fps(&self, on: On) -> Option<f32> {
+        match on {
+            On::Popup(output) => {
+                let fps = self.monitors.get(&output)?.animation().max_fps;
+                (fps > 0.0).then_some(fps)
+            }
+            On::Window => self.window_fps(),
+            on if self.extra(on) == Some(Extra::Hud) => Some(hud::FPS),
+            On::Surface(output, _) if self.extra(on) == Some(Extra::Notifications) => {
+                let fps = (self.monitors.get(&output))
+                    .map(|m| m.animation().max_fps)
+                    .filter(|fps| *fps > 0.0);
+                self.column_fps(fps)
+            }
+            // The frame limit holds for the bars too, drawing always as well.
+            On::Surface(output, _) => (self.monitors.get(&output))
+                .map(|m| m.animation().max_fps)
+                .filter(|fps| *fps > 0.0),
         }
     }
 }

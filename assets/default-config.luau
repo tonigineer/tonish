@@ -78,6 +78,71 @@ local settings: Settings = {
         angle = 30,
     },
 
+    -- A pulse of that line: when something happens, every line takes the
+    -- pulse's colour, with a glow that swells and fades. More that happens
+    -- meanwhile keeps it lit. Without a line, a border of 0, there is
+    -- nothing to pulse.
+    border_pulse = {
+        -- true pulses when a notification shows. One that do-not-disturb
+        -- holds back pulses nothing.
+        notification = false,
+
+        -- true pulses when a window asks for attention, which only
+        -- Hyprland tells of.
+        urgent = false,
+
+        -- Its colour, as border_color takes them: the colour scheme's
+        -- alert, "scheme"; another of the scheme's by its word; or one of
+        -- its own.
+        color = "alert",
+
+        -- How long it lasts, in seconds, from 0.2 to 5.
+        duration = 1.2,
+
+        -- How far out from the line its glow fades to nothing at its
+        -- widest, in pixels, from 0, which colours the line alone, to 32.
+        width = 12,
+    },
+
+    -- Lights that run round that line: streaks with fading tails, along
+    -- the frame, round the bar and round an open panel. They stand still
+    -- on a monitor with a fullscreen window and in the game mode. Without
+    -- a line, a border of 0, there is nothing to run round.
+    border_light = {
+        -- How many run, evenly apart, from 0, none, to 4.
+        count = 0,
+
+        -- Their colour, as border_color takes them: the colour scheme's
+        -- text, "scheme"; another of the scheme's by its word; or one of
+        -- its own.
+        color = "text",
+
+        -- From a light's head to the end of its tail, in pixels, from 20
+        -- to 600.
+        length = 120,
+
+        -- How fast they run, in pixels a second, from 50 to 3000.
+        speed = 600,
+
+        -- true runs them clockwise round the monitor, false the other way.
+        clockwise = true,
+
+        -- How wide a light is, in pixels, from 0, the border's own width,
+        -- to 8.
+        width = 0,
+
+        -- How far out from a light its glow fades to nothing, in pixels,
+        -- from 0, which draws none, to 32.
+        glow = 8,
+
+        -- The most frames a second they are drawn at, from 10 to 160. They
+        -- draw for as long as they run, so fewer frames cost less.
+        fps = 30,
+
+        -- true runs them on battery too, where they stand still otherwise.
+        on_battery = false,
+    },
+
     -- The shadow under the bar, every panel and the menus on them, the
     -- hovers, the notifications, the sound's indicator and the layout's
     -- tab, one for all of them, so that a panel's matches the bar it opens

@@ -12,6 +12,7 @@ mod hide;
 mod indicator;
 mod launcher;
 mod layout;
+mod light;
 mod messages;
 mod notifications;
 mod nzxt;
@@ -19,6 +20,7 @@ mod panel;
 mod power;
 mod powermode;
 mod profiles;
+mod pulse;
 mod reload;
 mod scale;
 mod theme;
@@ -402,6 +404,11 @@ fn drawn_box(shell: &Shell) -> [renderer::Point; 2] {
 /// What `on`, the card's surface, the settings' window or one of DP-1's
 /// surfaces at its size, draws now.
 fn paint(shell: &mut Shell, on: On) -> Scene {
+    paint_at(shell, on, Instant::now())
+}
+
+/// As [`paint`], the frame at `time`.
+fn paint_at(shell: &mut Shell, on: On, time: Instant) -> Scene {
     let size = match on {
         On::Surface(_, SurfaceId(si)) => match shell.surfaces(&output(1, "DP-1"))[si].size {
             (0, h) => (1920.0, h as f32),
@@ -416,7 +423,7 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
         scene: &mut scene,
         size,
         scale: 1.0,
-        time: Instant::now(),
+        time,
     };
     match on {
         On::Surface(output, surface) => shell.draw(output, surface, &mut paint),

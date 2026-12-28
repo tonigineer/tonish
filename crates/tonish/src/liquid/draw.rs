@@ -8,7 +8,7 @@ use super::edge::Bar;
 use super::pose::{BREAKS, GRIP, GRIP_IN, nearing, wet};
 use super::{Dock, Edge, Pose};
 use crate::config::{self, Animation, Config, Ripples};
-use crate::hang::{self, Edges, Line, Place};
+use crate::hang::{self, Edges, Line, Place, Pulse};
 use crate::motion::smoothstep;
 use crate::theme::Theme;
 
@@ -42,6 +42,8 @@ impl Look {
                 border_color: c.border_color,
                 glow: c.border_glow,
                 gradient: c.border_gradient,
+                pulse: Pulse::of(&c.border_pulse),
+                reach: c.line_reach(),
             },
             shadow: c.shadow,
             thickness: anim.detaching.thickness,
@@ -395,6 +397,12 @@ pub struct Layers {
 }
 
 impl Layers {
+    /// The whole shape of every card added, line and all, with the bars
+    /// drawn with them, for what follows their outline.
+    pub fn lines(&self) -> &[Box<dyn Shape>] {
+        &self.lines
+    }
+
     pub fn draw(self, scene: &mut Scene) {
         scene.shapes.extend(self.shadows);
         scene.shapes.extend(self.glows);

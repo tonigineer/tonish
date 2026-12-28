@@ -937,6 +937,8 @@ fn edges(look: &HoverLook, bar: Edges) -> Edges {
         border_color: bar.border_color,
         glow: bar.glow,
         gradient: bar.gradient,
+        pulse: bar.pulse,
+        reach: bar.reach,
     }
 }
 
@@ -992,7 +994,7 @@ pub(crate) fn draw_badge(
     let holds = (a.0.min(b.0), a.0.max(b.0));
     let (near, depth) = (a.1.min(b.1), (a.1 - b.1).abs());
     // The whole shape, its line round what it holds, as a panel's card's.
-    let e = edges(look, bar).fit(depth, edge.side).outside();
+    let e = (edges(look, bar).fit(depth, edge.side).outside()).lit(pen.pulse);
     let (radius, line) = (e.radii[0], e.border);
     let outline = e.line(&t, pen.place);
     // Faded in as it comes out, as its shadow is.

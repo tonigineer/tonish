@@ -42,6 +42,6 @@ pub mod text;
 pub use scene::{Inlay, InlayId, Point, Rgba, Scene};
 pub use shapes::{
     Across, Bitmap, Circle, Clip, Cutout, Fillet, Gradient, Liquid, Pixmap, Rect, Reel, Rim,
-    RoundedRect, Shape, Text, Window,
+    RoundedRect, Shape, Streak, Text, Window,
 };
 pub use text::Font;

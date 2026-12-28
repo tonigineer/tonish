@@ -21,7 +21,11 @@ fn the_sidebar_holds_the_fifteen_areas_in_four_sections_and_each_its_parts() {
         .map(|a| (a.section, a.name, a.parts.iter().map(|p| p.name).collect()))
         .collect();
     let want = [
-        (Look, "Appearance", vec!["General", "Icons", "Badges"]),
+        (
+            Look,
+            "Appearance",
+            vec!["General", "Border", "Icons", "Badges"],
+        ),
         (Look, "Colours", vec!["Scheme", "App Colours"]),
         (Look, "Motion", vec!["Springs", "Liquid"]),
         (

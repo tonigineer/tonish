@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{
     Arc, Bitmap, Circle, Cutout, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape,
-    Slice, Sweep, Text, Window,
+    Slice, Streak, Sweep, Text, Window,
 };
 use crate::scene::{Point, Rgba};
 
@@ -285,6 +285,14 @@ pub fn waves() -> Liquid {
         extent: [5.0, 55.0],
         ..liquid()
     }
+}
+
+/// A light 3 wide round a corner, with a glow 2 wide, whole at its head and
+/// gone at its tail, at scale 2.
+pub fn streak() -> Streak {
+    let points = [(14.0, 4.0), (6.0, 4.0), (6.0, 12.0)].map(|(x, y)| Point::new(x, y));
+    let within = [Point::new(0.0, 0.0), Point::new(20.0, 16.0)];
+    Streak::new(&points, [1.0, 0.0], 3.0, 2.0, within, 2.0, white())
 }
 
 /// Three by two physical pixels of coverage from (2, 2), at scale 2, so

@@ -585,7 +585,8 @@ impl Settings {
     /// of the bar the notification's hangs from, the NZXT presets', and the
     /// rows that don't apply, which the layout leaves out, as it does those
     /// of the presets the window doesn't show, the overrides it doesn't,
-    /// and those of what the machine lacks.
+    /// those of what the machine lacks, and those of the styles of a line
+    /// the border doesn't draw.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);
@@ -601,6 +602,7 @@ impl Settings {
                     || super::widgets::powermode::lacking(r.path, config)
                     || super::widgets::nzxt::lacking(r.path)
                     || areas::window_look_left_out(r.path, config)
+                    || areas::border_left_out(r.path, config)
             })
             .map(|r| r.path)
             .collect();

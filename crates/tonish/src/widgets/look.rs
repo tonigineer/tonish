@@ -156,6 +156,7 @@ impl Own {
             icons: icons.unwrap_or_else(|| self.symbols.clone()),
             shadow: pen.shadow,
             place: pen.place,
+            pulse: pen.pulse,
         });
         if let Some((_, shell)) = &self.font {
             pen.fonts.choose(shell);
@@ -275,6 +276,7 @@ mod tests {
                 icons: pen.icons.clone(),
                 shadow: pen.shadow,
                 place: pen.place,
+                pulse: pen.pulse,
             };
             let mut scene = Scene::new();
             let draw = |pen: &mut Pen| w.draw_panel(&mut scene, rect, 1.0, None, pen);

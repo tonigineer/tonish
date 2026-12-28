@@ -22,7 +22,7 @@ use crate::config::{
     Animation, Config, IndicatorPlace, LineEdge, Motion, Paint, Shadow, SoundLine,
 };
 use crate::fonts::{Family, Fonts};
-use crate::hang::Edges;
+use crate::hang::{Edges, Pulse};
 use crate::icons::symbols::Symbol;
 use crate::liquid::Edge;
 use crate::liquid::badge::{self, Badge};
@@ -701,6 +701,8 @@ impl Look {
                 border_color: c.border_color,
                 glow: c.border_glow,
                 gradient: c.border_gradient,
+                pulse: Pulse::of(&c.border_pulse),
+                reach: c.line_reach(),
             },
             most: c.sound.most / 100.0,
             step: c.sound.step / 100.0,
@@ -1280,7 +1282,8 @@ fn draw_columns(
     let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
     // Faded in as it comes out, as a hover's is.
     badge.shadow(scene, &c.edge, &look.shadow.faded(grow.clamp(0.0, 1.0)));
-    if let Some(glow) = c.edges.glow(&t, pen.place) {
+    let lit = c.edges.lit(pen.pulse);
+    if let Some(glow) = lit.glow(&t, pen.place) {
         badge.glow(scene, &c.edge, &glow.faded(grow));
     }
     // Its own line runs on into the frame's or the card's: without one, theirs
@@ -1291,7 +1294,7 @@ fn draw_columns(
         line,
         -c.edge.overlap,
         fill,
-        c.edges.line(&t, pen.place),
+        lit.line(&t, pen.place),
     );
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {

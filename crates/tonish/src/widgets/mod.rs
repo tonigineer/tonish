@@ -176,6 +176,9 @@ pub struct Pen<'a> {
     /// Where the surface drawn on lies on its monitor, by which the line's
     /// gradient is laid, and `None` off a monitor, as in a window.
     pub place: Option<crate::hang::Place>,
+    /// How far the line's pulse is lit at the frame drawn, from 0 to 1, as
+    /// [`Edges::lit`](crate::hang::Edges::lit) takes it.
+    pub pulse: f32,
 }
 
 /// A duration's unit letters, as [`Pen::write_span`] sets them against

@@ -13,6 +13,7 @@ mod hold;
 mod hover;
 mod indicator;
 mod layout;
+mod light;
 mod notifications;
 mod nzxt;
 mod paste;
@@ -20,6 +21,7 @@ mod place;
 mod power;
 mod powermode;
 mod profile;
+mod pulse;
 mod reload;
 mod screen;
 #[cfg(test)]
@@ -62,6 +64,21 @@ pub struct Shell {
     pub theme: Theme,
     theme_to: Theme,
     theme_from: Option<(Theme, Instant)>,
+    /// The pulse of the border's line, while something lit it.
+    pulse: pulse::Pulse,
+    /// How many windows asked for attention at Hyprland's last change, which
+    /// one more is told from.
+    urgent: usize,
+    /// The lights round the border's line, on each monitor whose settings
+    /// run any.
+    lights: HashMap<OutputId, light::Light>,
+    /// The surfaces a light was over when the lights were last stepped.
+    light_over: Vec<On>,
+    /// The monitors whose popup has shown a frame with their lights, and
+    /// draws them all while it has cards.
+    light_popups: Vec<OutputId>,
+    /// When the lights are next stepped, while any run.
+    light_due: Option<Instant>,
     /// The desktop's light or dark preference, read the first time a mode
     /// of Auto needs it, and again whenever dconf's database changes.
     desktop_light: Option<bool>,
@@ -418,6 +435,12 @@ impl Shell {
             theme: Theme::builtin(),
             theme_to: Theme::builtin(),
             theme_from: None,
+            pulse: pulse::Pulse::default(),
+            urgent: 0,
+            lights: HashMap::new(),
+            light_over: Vec::new(),
+            light_popups: Vec::new(),
+            light_due: None,
             desktop_light: None,
             live_due: None,
             slide_due: None,

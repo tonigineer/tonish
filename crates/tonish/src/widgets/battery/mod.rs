@@ -38,7 +38,7 @@ use crate::units::{Span, minutes, percent};
 #[cfg(test)]
 pub(crate) use upower::history_wanted;
 use upower::{Battery as Read, Missing, State};
-pub(crate) use upower::{changed, follow, follow_history};
+pub(crate) use upower::{changed, follow, follow_history, on_battery};
 
 pub const NAME: &str = "battery";
 
