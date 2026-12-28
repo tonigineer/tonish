@@ -66,9 +66,8 @@ def drawing(icons: dict, name: str) -> dict:
 
 
 def cleaned(name: str, body: str) -> str:
-    # A style attribute could hold anything CSS can. The only one in the
-    # sets' drawings is IconPark's mask-type, and the sets were chosen as
-    # they look without it.
+    # A style attribute could hold anything CSS can, and none of the sets'
+    # drawings needs one.
     body = re.sub(r'\sstyle="[^"]*"', "", body)
     try:
         root = ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">{body}</svg>')

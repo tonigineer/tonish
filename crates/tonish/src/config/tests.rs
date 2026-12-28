@@ -61,6 +61,16 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         scale: 1.0,
         border: 0.0,
         border_color: Paint::Scheme,
+        border_glow: BorderGlow {
+            width: 0.0,
+            strength: 0.6,
+            color: Paint::Scheme,
+        },
+        border_gradient: BorderGradient {
+            on: false,
+            to: Paint::Role(Role::Alert),
+            angle: 30.0,
+        },
         shadow: Shadow {
             strength: 0.35,
             softness: 14.0,
@@ -150,7 +160,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         theme: ThemeSetting {
             scheme: "Tonish".into(),
             mode: Mode::Auto,
-            palette: Vec::new(),
+            palette: Palette::Each(BTreeMap::new()),
             wallpaper: String::new(),
             apps: AppColours {
                 gtk: false,
@@ -668,6 +678,8 @@ fn the_shipped_file_sets_every_setting() {
             "bluetooth",
             "border",
             "border_color",
+            "border_glow",
+            "border_gradient",
             "brightness",
             "clock",
             "controls",
@@ -752,6 +764,10 @@ fn the_shipped_file_sets_every_setting() {
     }
     let shadow = ["direction", "distance", "softness", "strength"];
     assert_eq!(keys(&shipped.get("shadow").unwrap()), shadow);
+    let glow = ["color", "strength", "width"];
+    assert_eq!(keys(&shipped.get("border_glow").unwrap()), glow);
+    let gradient = ["angle", "on", "to"];
+    assert_eq!(keys(&shipped.get("border_gradient").unwrap()), gradient);
     let hover = [
         "border",
         "colors",
@@ -1326,6 +1342,90 @@ fn a_misspelt_look_names_the_families_there_are_and_none_that_went() {
     );
 }
 
+/// As its constant and as its string, in the file and in the window's.
+#[test]
+fn an_old_set_s_name_reads_as_the_set_that_took_its_place() {
+    let old = [
+        ("Tabler", "tabler", IconSet::Lucide),
+        ("Phosphor", "phosphor", IconSet::Lucide),
+        ("MaterialSymbols", "material_symbols", IconSet::Lucide),
+        ("Solar", "solar", IconSet::Lucide),
+        ("Plump", "plump", IconSet::Lucide),
+        ("IconPark", "icon_park", IconSet::Lucide),
+        ("Pepicons", "pepicons", IconSet::Lucide),
+        ("Freehand", "freehand", IconSet::PhosphorThin),
+        ("GameIcons", "game_icons", IconSet::Picon),
+        ("FluentEmoji", "fluent_emoji", IconSet::GlyphsPoly),
+        ("Kameleon", "kameleon", IconSet::GlyphsPoly),
+    ];
+    assert_eq!(OLD_ICON_SET.len(), old.len());
+    for (constant, string, set) in old {
+        for value in [format!("IconSet.{constant}"), format!("\"{string}\"")] {
+            let text = format!("return {{ icons = {{ set = {value} }} }}");
+            assert_eq!(settings(&text).unwrap().icons.set, set, "{value}");
+            let window = over("return {}", Some(&text));
+            assert_eq!(window.icons.set, set, "{value} in the window's");
+            let text =
+                format!("return {{ clock = {{ look = {{ icons = {{ set = {value} }} }} }} }}");
+            let own = settings(&text).unwrap().clock.look.icons.set;
+            assert_eq!(own, Some(set), "{value} as a widget's own");
+        }
+    }
+}
+
+#[test]
+fn a_misspelt_set_names_the_sets_there_are_and_none_that_went() {
+    let err = settings("return { icons = { set = IconSet.Mixed } }").unwrap_err();
+    assert!(
+        err.contains("IconSet has no Mixed, only Tonish, Lucide"),
+        "{err}"
+    );
+    assert!(
+        err.contains("Pixelarticons, GlyphsPoly") && !err.contains("Tabler"),
+        "{err}"
+    );
+    let err = settings(r#"return { icons = { set = "mixed" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.set: "), "{err}");
+    assert!(
+        err.contains("`tonish`, `lucide`") && !err.contains("tabler"),
+        "{err}"
+    );
+}
+
+/// Soft went, and Filled draws the solid shapes it softened.
+#[test]
+fn an_old_style_s_name_reads_as_filled() {
+    assert_eq!(OLD_ICON_STYLE, [("Soft", "filled")]);
+    for value in ["IconStyle.Soft", r#""soft""#] {
+        let text = format!("return {{ icons = {{ style = {value} }} }}");
+        let style = settings(&text).unwrap().icons.style;
+        assert_eq!(style, IconStyle::Filled, "{value}");
+        let window = over("return {}", Some(&text));
+        assert_eq!(
+            window.icons.style,
+            IconStyle::Filled,
+            "{value} in the window's"
+        );
+        let text = format!("return {{ clock = {{ look = {{ icons = {{ style = {value} }} }} }} }}");
+        let own = settings(&text).unwrap().clock.look.icons.style;
+        assert_eq!(own, Some(IconStyle::Filled), "{value} as a widget's own");
+    }
+}
+
+#[test]
+fn a_misspelt_style_names_the_styles_there_are() {
+    let err = settings("return { icons = { style = IconStyle.Glo } }").unwrap_err();
+    assert!(
+        err.contains("Filled, Glow") && !err.contains("Soft"),
+        "{err}"
+    );
+    let err = settings(r#"return { icons = { style = "glo" } }"#).unwrap_err();
+    assert!(
+        err.contains("`thin`, `line`") && !err.contains("soft"),
+        "{err}"
+    );
+}
+
 #[test]
 fn every_hide_has_a_constant() {
     let hides = [Hide::Never, Hide::Maximised];
@@ -1842,6 +1942,98 @@ fn a_shadow_past_its_range_is_an_error() {
 }
 
 #[test]
+fn a_glow_past_its_range_is_an_error_naming_it() {
+    let ranges = [
+        ("width", ["0", "32"], ["-1", "33"], "0 to 32"),
+        ("strength", ["0", "1"], ["-0.1", "1.1"], "0 to 1"),
+    ];
+    for (name, inside, outside, range) in ranges {
+        let read = |value: &str| {
+            settings(&format!(
+                "return {{ border_glow = {{ {name} = {value} }} }}"
+            ))
+        };
+        for value in inside {
+            assert!(read(value).is_ok(), "{name} {value}");
+        }
+        for value in outside {
+            let err = read(value).unwrap_err();
+            assert!(
+                err.starts_with(&format!("config.luau: border_glow.{name}: ")),
+                "{err}"
+            );
+            assert!(err.contains(&format!("is outside {range}")), "{err}");
+        }
+    }
+}
+
+#[test]
+fn a_gradient_s_angle_past_180_is_an_error_naming_it() {
+    let read = |value: &str| {
+        settings(&format!(
+            "return {{ border_gradient = {{ angle = {value} }} }}"
+        ))
+    };
+    for value in ["-180", "180"] {
+        assert!(read(value).is_ok(), "{value}");
+    }
+    for value in ["-181", "181"] {
+        let err = read(value).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: border_gradient.angle: "),
+            "{err}"
+        );
+        assert!(err.contains("is outside -180 to 180"), "{err}");
+    }
+}
+
+/// A file from before the glow and the gradient names neither, and one
+/// that sets a part of either leaves the rest as shipped.
+#[test]
+fn a_settings_file_without_a_glow_or_a_gradient_draws_neither() {
+    let c = settings("return { border = 2 }").unwrap();
+    assert!(!c.border_glow.shows() && !c.border_gradient.on);
+    assert_eq!(c.border_glow.reach(), 0);
+    let c = settings("return { border_glow = { width = 9.5 } }").unwrap();
+    let glow = BorderGlow {
+        width: 9.5,
+        strength: 0.6,
+        color: Paint::Scheme,
+    };
+    assert_eq!(c.border_glow, glow);
+    assert!(glow.shows());
+    assert_eq!(glow.reach(), 10);
+    let c = settings("return { border_glow = { width = 10, strength = 0 } }").unwrap();
+    assert!(!c.border_glow.shows());
+    assert_eq!(c.border_glow.reach(), 0);
+    let c = settings("return { border_gradient = { on = true } }").unwrap();
+    let gradient = BorderGradient {
+        on: true,
+        to: Paint::Role(Role::Alert),
+        angle: 30.0,
+    };
+    assert_eq!(c.border_gradient, gradient);
+}
+
+#[test]
+fn a_glow_s_and_a_gradient_s_colours_read_as_the_border_s_does() {
+    let text = r##"return { border_glow = { color = "accent" },
+        border_gradient = { to = "#ffc40b" } }"##;
+    let c = settings(text).unwrap();
+    assert_eq!(c.border_glow.color, Paint::Role(Role::Accent));
+    let gold = Rgba::from_hex(0xffc40b, 1.0);
+    assert_eq!(c.border_gradient.to, Paint::Own(gold));
+    for (table, name) in [("border_glow", "color"), ("border_gradient", "to")] {
+        let err = settings(&format!(r#"return {{ {table} = {{ {name} = "plaid" }} }}"#));
+        let err = err.unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: {table}.{name}: ")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn every_outside_5_to_720_is_an_error_naming_it() {
     for every in ["4", "721"] {
         let err = settings(&format!("return {{ updates = {{ every = {every} }} }}")).unwrap_err();
@@ -2139,7 +2331,7 @@ fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
     let text = r##"return { theme = { palette = { "#112233", "#445566ff" } } }"##;
     let palette = settings(text).unwrap().theme.palette;
     let want = [Rgba::from_hex(0x112233, 1.0), Rgba::from_hex(0x445566, 1.0)];
-    assert_eq!(palette, want);
+    assert_eq!(palette, Palette::Every(want.to_vec()));
     let thirteen = vec![r##""#112233""##; 13].join(", ");
     let err = settings(&format!(
         "return {{ theme = {{ palette = {{ {thirteen} }} }} }}"
@@ -2150,6 +2342,65 @@ fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
     let err = settings(r#"return { theme = { palette = { "lilac" } } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: theme.palette"), "{err}");
     assert!(err.contains("\"lilac\" is neither #rrggbb"), "{err}");
+}
+
+/// A list for each scheme offers a scheme its own colours alone. One list,
+/// as tonish kept the colours up to 0.17, is every scheme's, until the
+/// window's changes name a scheme, whose lists then stand in its place;
+/// over lists by name, the window's go over their own scheme's alone.
+#[test]
+fn a_palette_reads_as_a_list_for_each_scheme_or_as_one_list() {
+    let [red, green, blue] = [0xd9665a, 0x8fbf7f, 0x112233].map(|c| Rgba::from_hex(c, 1.0));
+    let each = r##"return { theme = { palette = {
+        Nord = { "#d9665a", "#8fbf7f" }, ["Rosé Pine"] = {} } } }"##;
+    let palette = settings(each).unwrap().theme.palette;
+    let want = [
+        ("Nord".to_owned(), vec![red, green]),
+        ("Rosé Pine".to_owned(), vec![]),
+    ];
+    assert_eq!(palette, Palette::Each(want.into()));
+    assert_eq!(palette.of("Nord"), [red, green]);
+    assert_eq!(palette.of("Rosé Pine"), []);
+    assert_eq!(palette.of("Tonish"), [], "a scheme the file leaves out");
+    let one = r##"return { theme = { palette = { "#d9665a" } } }"##;
+    let palette = settings(one).unwrap().theme.palette;
+    assert_eq!(palette, Palette::Every(vec![red]));
+    assert_eq!(
+        (palette.of("Nord"), palette.of("Tonish")),
+        (&[red][..], &[red][..])
+    );
+    let kept = r##"return { theme = { palette = { Tonish = { "#112233" } } } }"##;
+    let palette = over(one, Some(kept)).theme.palette;
+    assert_eq!(
+        palette,
+        Palette::Each([("Tonish".to_owned(), vec![blue])].into())
+    );
+    let palette = over(each, Some(kept)).theme.palette;
+    assert_eq!(palette.of("Nord"), [red, green]);
+    assert_eq!(palette.of("Tonish"), [blue]);
+    let again = r##"return { theme = { palette = { Nord = { "#112233" } } } }"##;
+    assert_eq!(over(each, Some(again)).theme.palette.of("Nord"), [blue]);
+    let thirteen = vec![r##""#112233""##; 13].join(", ");
+    let err = settings(&format!(
+        "return {{ theme = {{ palette = {{ Nord = {{ {thirteen} }} }} }} }}"
+    ))
+    .unwrap_err();
+    assert!(err.starts_with("config.luau: theme.palette: "), "{err}");
+    assert!(err.contains("13 colours, more than 12"), "{err}");
+    for neither in [
+        r##"{ Nord = "#112233" }"##,
+        r##""#112233""##,
+        "{ Nord = { 3 } }",
+    ] {
+        let text = format!("return {{ theme = {{ palette = {neither} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: theme.palette"), "{err}");
+        let both = "a list of colours for each scheme by its name";
+        assert!(
+            err.contains(both) && err.contains("or one list"),
+            "{neither}: {err}"
+        );
+    }
 }
 
 /// An old file without them, or one that sets a few, leaves every other
@@ -3408,11 +3659,11 @@ fn a_look_s_weight_is_the_shell_s_or_from_100_to_900() {
 /// in the shell's, which has no other to follow.
 #[test]
 fn the_shell_s_set_and_style_are_a_look_s_alone() {
-    let text = every_look("{ icons = { set = IconSet.Solar, style = IconStyle.Glow } }");
+    let text = every_look("{ icons = { set = IconSet.Lucide, style = IconStyle.Glow } }");
     let config = settings(&text).unwrap();
     for kind in KINDS.iter().filter(|k| !is_spacer(k.name)) {
         let icons = config.look(kind.name).unwrap().icons;
-        assert_eq!(icons.set, Some(IconSet::Solar), "{}", kind.name);
+        assert_eq!(icons.set, Some(IconSet::Lucide), "{}", kind.name);
         assert_eq!(icons.style, Some(IconStyle::Glow), "{}", kind.name);
     }
     let shell = Config::default().clock.look.icons;

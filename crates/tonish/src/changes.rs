@@ -23,6 +23,10 @@ pub enum Value {
     /// [`MAPS`](crate::config::MAPS): a table whose keys are names rather
     /// than settings, which may hold any character.
     Map(BTreeMap<String, f32>),
+    /// Lists of texts by name, as the user's own colours by scheme, at one
+    /// of [`LISTS`](crate::config::LISTS), whose keys are names as a
+    /// [`Value::Map`]'s are.
+    Lists(BTreeMap<String, Vec<String>>),
     /// Pairs of numbers in order, as a curve's points, each a temperature
     /// and a duty.
     Points(Vec<(f32, f32)>),
@@ -78,7 +82,8 @@ impl Changes {
     /// Over what it set inside `path` or around it, as `bar.radius.top_left`
     /// goes over `bar.radius = 0`: the file can hold a table or a value
     /// there, not both. A map goes over the names it holds and keeps the
-    /// others, so that setting one device's ceiling leaves the rest set.
+    /// others, so that setting one device's ceiling leaves the rest set,
+    /// and so do lists by name.
     ///
     /// # Examples
     ///
@@ -98,6 +103,11 @@ impl Changes {
                 let mut map = old.clone();
                 map.extend(new);
                 Value::Map(map)
+            }
+            (Value::Lists(new), Some(Value::Lists(old))) => {
+                let mut lists = old.clone();
+                lists.extend(new);
+                Value::Lists(lists)
             }
             (value, _) => value,
         };
@@ -341,6 +351,18 @@ fn flatten(table: &Table, prefix: &str, into: &mut Changes) -> Result<(), String
                     .map_err(|e| format!("{path}: {e}"))?;
                 Value::Map(numbers)
             }
+            // With a first item it is one list, as an older tonish wrote
+            // the user's own colours.
+            LuaValue::Table(t)
+                if crate::config::LISTS.contains(&path.as_str())
+                    && t.raw_len() == 0
+                    && t.pairs::<LuaValue, LuaValue>().next().is_some() =>
+            {
+                let lists = (t.pairs::<String, Vec<String>>())
+                    .collect::<mlua::Result<BTreeMap<_, _>>>()
+                    .map_err(|e| format!("{path}: {e}"))?;
+                Value::Lists(lists)
+            }
             LuaValue::Table(t) if matches!(t.raw_get(1), Ok(LuaValue::Table(_))) => {
                 let points = (t.sequence_values::<Table>())
                     .map(|p| p.and_then(|p| Ok((p.raw_get(1)?, p.raw_get(2)?))))
@@ -394,6 +416,19 @@ fn literal(value: &Value) -> String {
         Value::Map(numbers) => {
             let pairs: Vec<_> = (numbers.iter())
                 .map(|(name, n)| format!("[{}] = {}", quoted(name), literal(&Value::Number(*n))))
+                .collect();
+            format!("{{ {} }}", pairs.join(", "))
+        }
+        Value::Lists(lists) if lists.is_empty() => "{}".to_owned(),
+        Value::Lists(lists) => {
+            let pairs: Vec<_> = (lists.iter())
+                .map(|(name, items)| {
+                    format!(
+                        "[{}] = {}",
+                        quoted(name),
+                        literal(&Value::List(items.clone()))
+                    )
+                })
                 .collect();
             format!("{{ {} }}", pairs.join(", "))
         }
@@ -728,6 +763,56 @@ mod tests {
         assert_eq!(c.0.get("sound.ceilings"), Some(&ceilings(&[])));
         assert_eq!(c.0.get("widgets.left"), Some(&Value::List(Vec::new())));
         assert_eq!(Changes::parse(&c.luau()), Ok(c));
+    }
+
+    fn lists(named: &[(&str, &[&str])]) -> Value {
+        let texts = |items: &[&str]| items.iter().map(|i| (*i).to_owned()).collect();
+        Value::Lists(
+            (named.iter())
+                .map(|(name, items)| ((*name).to_owned(), texts(items)))
+                .collect(),
+        )
+    }
+
+    /// A scheme's name may hold what a bare key can't, and a scheme may
+    /// have had its last colour taken out. One list, as the window of
+    /// tonish up to 0.17 wrote the colours, still reads as a list.
+    #[test]
+    fn lists_by_name_are_written_whole_and_read_back() {
+        let mut c = Changes::default();
+        let palette = lists(&[
+            ("Nord", &["#d9665a", "#8fbf7f"]),
+            ("Rosé Pine", &[]),
+            ("my \"own\"", &["#11223380"]),
+        ]);
+        c.set("theme.palette", palette);
+        let text = c.luau();
+        let table = "palette = { [\"Nord\"] = { \"#d9665a\", \"#8fbf7f\" }, \
+                     [\"Rosé Pine\"] = {  }, [\"my \\\"own\\\"\"] = { \"#11223380\" } },";
+        assert!(text.contains(table), "{text}");
+        assert_eq!(Changes::parse(&text), Ok(c));
+        let old = r##"return { theme = { palette = { "#112233", "#445566" } } }"##;
+        let one = Value::List(vec!["#112233".into(), "#445566".into()]);
+        let c = Changes::parse(old).unwrap();
+        assert_eq!(c.0.get("theme.palette"), Some(&one));
+    }
+
+    /// So that keeping a colour for one scheme leaves the other schemes'
+    /// colours the file holds. Over one list, which has no schemes to
+    /// keep, the lists by name are all there is.
+    #[test]
+    fn a_scheme_s_list_goes_over_its_own_and_keeps_the_others() {
+        let text = r##"return { theme = { palette = {
+            Nord = { "#d9665a", "#8fbf7f" }, Tonish = { "#112233" } } } }"##;
+        let mut c = Changes::parse(text).unwrap();
+        c.set("theme.palette", lists(&[("Nord", &["#445566"])]));
+        let both = lists(&[("Nord", &["#445566"]), ("Tonish", &["#112233"])]);
+        assert_eq!(c.0.get("theme.palette"), Some(&both));
+        let old = r##"return { theme = { palette = { "#112233" } } }"##;
+        let mut c = Changes::parse(old).unwrap();
+        let nord = lists(&[("Nord", &["#112233", "#445566"])]);
+        c.set("theme.palette", nord.clone());
+        assert_eq!(c.0.get("theme.palette"), Some(&nord));
     }
 
     #[test]

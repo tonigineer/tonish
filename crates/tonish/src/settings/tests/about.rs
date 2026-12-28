@@ -459,7 +459,7 @@ fn the_board_draws_tonish_s_branch_mark_where_github_s_was() {
     let config = Config::default();
     let mut s = Settings::default();
     let p = show(&mut s, "about.build");
-    let (scene, _) = drawn_in(&mut s, size(), &config, &none(), IconSet::Solar);
+    let (scene, _) = drawn_in(&mut s, size(), &config, &none(), IconSet::Lucide);
     let [g0, g1] = p.group;
     let marks: Vec<_> = (scene.shapes.iter())
         .filter_map(|shape| shape.pixels())

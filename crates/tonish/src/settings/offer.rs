@@ -5,7 +5,6 @@
 
 use super::areas::{AREAS, Check, Control, Row, Slider, clock_hours};
 use super::field::{escape, unescape};
-use super::paints::{self, BACKGROUNDS};
 use super::search::{UNDER, place};
 use crate::changes::{Changes, Value};
 use crate::config::{self, Config, Role, parse_paint};
@@ -44,11 +43,8 @@ enum Takes {
     /// wrong with.
     Text(Check),
     /// The scheme's colour for its place, one of the scheme's by its role,
-    /// or one of its own. The scheme's backgrounds only where the row
-    /// colours what lies `behind`, as its sheet offers them.
-    Paint {
-        behind: bool,
-    },
+    /// or one of its own.
+    Paint,
     Font,
     Scheme,
 }
@@ -144,13 +140,7 @@ fn takes(row: &Row) -> Option<Takes> {
         Control::Text(check) | Control::Path(check, _) | Control::Command(check) => {
             Takes::Text(check)
         }
-        Control::Paint(role) => Takes::Paint {
-            behind: paints::behind(role),
-        },
-        Control::Override { role, .. } => Takes::Paint {
-            behind: paints::behind(role.word()),
-        },
-        Control::Badge(_) => Takes::Paint { behind: false },
+        Control::Paint(_) | Control::Override { .. } | Control::Badge(_) => Takes::Paint,
         Control::Font => Takes::Font,
         Control::Scheme => Takes::Scheme,
         Control::Nzxt(super::nzxt::Block::Effect(_)) => Takes::Options(
@@ -183,7 +173,7 @@ fn typed(value: &Value) -> String {
         Value::Bool(false) => "off".into(),
         Value::Text(_) => escape(value).into_iter().collect(),
         Value::List(names) => names.join(" "),
-        Value::Map(_) | Value::Points(_) => String::new(),
+        Value::Map(_) | Value::Lists(_) | Value::Points(_) => String::new(),
     }
 }
 
@@ -265,7 +255,7 @@ impl Offer {
                 format!("One of {}", either(&values))
             }
             Takes::Text(_) => "The rest of the line".into(),
-            Takes::Paint { .. } => "scheme, a role or a colour as #rrggbb".into(),
+            Takes::Paint => "scheme, a role or a colour as #rrggbb".into(),
             Takes::Font => "A font family".into(),
             Takes::Scheme => "A colour scheme".into(),
         }
@@ -333,9 +323,8 @@ impl Offer {
                     entry(value, Value::Text((*value).into()), marked(value, word))
                 })
                 .collect(),
-            Takes::Paint { behind } => {
-                let roles = (Role::ALL.iter()).filter(|r| *behind || !BACKGROUNDS.contains(r));
-                let words = std::iter::once("scheme").chain(roles.map(|r| r.word()));
+            Takes::Paint => {
+                let words = ["scheme"].into_iter().chain(Role::ALL.map(Role::word));
                 let mut all: Vec<Entry> = words
                     .filter(|w| starts(w))
                     .map(|w| entry(w, Value::Text(w.into()), marked(w, "")))
@@ -400,7 +389,7 @@ impl Offer {
                 let text = unescape(&text.chars().collect::<Vec<_>>());
                 check(&text).map(|_| Value::Text(text))
             }
-            Takes::Paint { .. } => match parse_paint(text) {
+            Takes::Paint => match parse_paint(text) {
                 Some(_) => Ok(Value::Text(text.into())),
                 None => wrong(),
             },

@@ -1,18 +1,20 @@
 //! The colour rows and the sheet of colours their button opens: the
-//! scheme's colours, the same made stronger, the hues, the user's own, and
-//! the picker of any colour.
+//! scheme's colours, its backgrounds, the user's own for the scheme, and
+//! the picker of any colour with its steps.
 
 use renderer::Rgba;
 
 use super::super::mixer::{Hsv, Mix};
 use super::super::paints::{Sheet, paint_rects};
+use super::super::steps::{Axis, Pill};
 use super::*;
 use crate::config::{
-    BadgeCorner, BadgeStyle, PALETTE, Paint, Role, color_text, paint_text, parse_paint,
+    BadgeCorner, BadgeStyle, PALETTE, Paint, Palette, Role, color_text, paint_text, parse_paint,
 };
 use crate::icons::badge;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::theme::Theme;
+use crate::theme::roles::moved;
 use crate::widgets::icon_badge::{self, Kind};
 
 const ROW: &str = "net.colors.up";
@@ -22,13 +24,22 @@ fn lilac() -> Rgba {
     Rgba::from_hex(0xb39ddb, 1.0)
 }
 
+/// The user's own colours, `palette`, for each scheme named.
+fn each(named: &[(&str, &[Rgba])]) -> Palette {
+    Palette::Each(
+        (named.iter())
+            .map(|(scheme, palette)| ((*scheme).to_owned(), palette.to_vec()))
+            .collect(),
+    )
+}
+
 /// The traffic with its own colours, upload in `up`, and the user's own
-/// colours, `palette`.
+/// colours for the scheme that is set, `palette`.
 fn config_with(up: Paint, palette: &[Rgba]) -> Config {
     let mut config = Config::default();
     config.net.colors.custom = true;
     config.net.colors.up = up;
-    config.theme.palette = palette.to_vec();
+    config.theme.palette = each(&[(&config.theme.scheme, palette)]);
     config
 }
 
@@ -57,11 +68,34 @@ fn up(text: &str) -> Response {
     Response::Change(vec![(ROW, Value::Text(text.into()))])
 }
 
-/// `c`'s lightness and how far it is from a grey, from 0 to 1.
-fn lightness_and_chroma(c: Rgba) -> (f32, f32) {
-    let [r, g, b] = [c.r, c.g, c.b].map(|v| f32::from(v) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    ((max + min) / 2.0, max - min)
+/// The user's own colours the window keeps, `colours` for `scheme` alone.
+fn kept(scheme: &str, colours: &[&str]) -> Response {
+    let list = colours.iter().map(|c| (*c).to_owned()).collect();
+    let lists = [(scheme.to_owned(), list)].into();
+    Response::Change(vec![("theme.palette", Value::Lists(lists))])
+}
+
+/// The pill of `axis` in the open picker.
+fn pill(s: &Settings, axis: Axis) -> Pill {
+    let pills = laid(s).picker.expect("the picker is open").stepper.pills;
+    pills.into_iter().find(|p| p.axis == axis).unwrap()
+}
+
+/// A press on the button of `axis` in the open picker, a step on where
+/// `on`.
+fn step(s: &mut Settings, axis: Axis, on: bool, config: &Config) -> Response {
+    let pill = pill(s, axis);
+    press(s, middle(if on { pill.on } else { pill.back }), config)
+}
+
+/// The colour the open picker holds.
+fn mixed(s: &Settings) -> Rgba {
+    s.mixing.expect("the picker is open").rgba()
+}
+
+/// Whether `scene` reads `text` anywhere, at the small size.
+fn reads(scene: &Scene, text: &str) -> bool {
+    written(scene, text, m().small()).is_some_and(|at| !at.is_empty())
 }
 
 /// A colour's row: its first swatch, the scheme's, goes back to that one;
@@ -89,38 +123,81 @@ fn a_colour_goes_back_to_the_scheme_s_or_takes_one_picked_from_the_colours() {
     assert_eq!(s.painting, None);
 }
 
-/// The sheet's first five are the scheme's colours, which write their
-/// words so that the setting follows the scheme; every other colour writes
-/// its hex.
+/// The sheet's first nine are the scheme's colours and its backgrounds,
+/// which write their words so that the setting follows the scheme; one of
+/// the user's own writes its hex, with its opacity where it has one.
 #[test]
-fn a_scheme_colour_in_the_sheet_sets_its_word_and_any_other_its_hex() {
-    let config = config_with(Paint::Scheme, &[]);
+fn a_scheme_colour_in_the_sheet_sets_its_word_and_one_of_yours_its_hex() {
+    let palette = [lilac(), Rgba::from_hex(0x336699, 0.5)];
+    let config = config_with(Paint::Scheme, &palette);
     let mut s = Settings::default();
-    let sheet = opened(&mut s, &config);
-    let titles: Vec<&str> = sheet.titles.iter().map(|t| t.0).collect();
-    let want = ["Scheme", "Stronger", "At the accent's lightness", "Yours"];
-    assert_eq!(titles, want);
-    let roles: Vec<Paint> = sheet.cells[..5].iter().map(|c| c.0).collect();
     let words = [
+        "accent", "second", "alert", "good", "bad", "surface", "raised", "shadow", "outline",
+    ];
+    for (i, word) in words.into_iter().enumerate() {
+        let sheet = opened(&mut s, &config);
+        assert_eq!(sheet.cells.len(), words.len() + palette.len());
+        assert_eq!(press(&mut s, middle(sheet.cells[i].1), &config), up(word));
+    }
+    for (i, hex) in [(9, "#b39ddb"), (10, "#33669980")] {
+        let sheet = opened(&mut s, &config);
+        assert_eq!(sheet.cells[i].0, Paint::Own(palette[i - 9]));
+        assert_eq!(press(&mut s, middle(sheet.cells[i].1), &config), up(hex));
+    }
+}
+
+/// Three sections and nothing else, on every colour's row alike: the
+/// scheme's colours, its backgrounds, and the user's own for the scheme
+/// that is set, not another scheme's. One list, as tonish kept the colours
+/// up to 0.17, is every scheme's.
+#[test]
+fn the_sheet_offers_the_scheme_its_backgrounds_and_the_scheme_s_own() {
+    let [red, green, blue] = [0xd9665a, 0x8fbf7f, 0x112233].map(|c| Rgba::from_hex(c, 1.0));
+    let mut config = config_with(Paint::Scheme, &[]);
+    config.theme.palette = each(&[("Tonish", &[red, green]), ("Nord", &[blue])]);
+    let followed = [
         Role::Accent,
         Role::Second,
         Role::Alert,
         Role::Good,
         Role::Bad,
-    ];
-    assert_eq!(roles, words.map(Paint::Role));
-    assert_eq!(sheet.cells.len(), 5 + 5 + 24, "nothing of yours");
-    assert_eq!(
-        press(&mut s, middle(sheet.cells[1].1), &config),
-        up("second")
-    );
-    for i in [5, 12, 33] {
+        Role::Surface,
+        Role::Raised,
+        Role::Shadow,
+        Role::Outline,
+    ]
+    .map(Paint::Role);
+    for (scheme, yours) in [
+        ("Tonish", &[red, green][..]),
+        ("Nord", &[blue]),
+        ("Dracula", &[]),
+    ] {
+        config.theme.scheme = scheme.into();
+        let mut s = Settings::default();
         let sheet = opened(&mut s, &config);
-        let Paint::Own(c) = sheet.cells[i].0 else {
-            panic!("cell {i} follows the scheme");
-        };
-        let hex = color_text(c);
-        assert_eq!(press(&mut s, middle(sheet.cells[i].1), &config), up(&hex));
+        let titles: Vec<_> = sheet.titles.iter().map(|t| (t.0, t.1)).collect();
+        let want = [
+            ("Scheme", "follows it"),
+            ("Backgrounds", "follows it"),
+            ("Yours, for this scheme", ""),
+        ];
+        assert_eq!(titles, want, "{scheme}");
+        let cells: Vec<Paint> = sheet.cells.iter().map(|c| c.0).collect();
+        let own = yours.iter().copied().map(Paint::Own);
+        let want: Vec<Paint> = followed.into_iter().chain(own).collect();
+        assert_eq!(cells, want, "{scheme}");
+        assert_eq!(sheet.yours, 9..9 + yours.len(), "{scheme}");
+    }
+    config.theme.palette = Palette::Every(vec![red]);
+    for scheme in ["Tonish", "Nord"] {
+        config.theme.scheme = scheme.into();
+        let mut s = Settings::default();
+        let sheet = opened(&mut s, &config);
+        let yours: Vec<Paint> = sheet.cells[sheet.yours.clone()]
+            .iter()
+            .map(|c| c.0)
+            .collect();
+        assert_eq!(yours, [Paint::Own(red)], "{scheme}");
     }
 }
 
@@ -133,7 +210,7 @@ fn yours_shows_the_palette_s_colours_in_order() {
     let config = config_with(Paint::Scheme, &palette);
     let mut s = Settings::default();
     let sheet = opened(&mut s, &config);
-    assert_eq!(sheet.yours, 34..37);
+    assert_eq!(sheet.yours, 9..12);
     let yours: Vec<Paint> = sheet.cells[sheet.yours.clone()]
         .iter()
         .map(|c| c.0)
@@ -150,45 +227,9 @@ fn yours_shows_the_palette_s_colours_in_order() {
     let sheet = opened(&mut s, &empty);
     assert!(sheet.yours.is_empty());
     let (title, _, line) = *sheet.titles.last().unwrap();
-    assert_eq!(title, "Yours");
+    assert_eq!(title, "Yours, for this scheme");
     let [a, b] = sheet.plus;
     assert_eq!((a.y + b.y) / 2.0, line.y, "the + on its title's line");
-}
-
-/// What the sheet offers besides the scheme's colours comes from the
-/// scheme it is drawn in: each colour made stronger keeps its lightness,
-/// further from grey, and the hues take the accent's lightness.
-#[test]
-fn the_stronger_and_the_hues_follow_the_scheme() {
-    let config = config_with(Paint::Scheme, &[]);
-    let builtin = Theme::builtin();
-    let pale = Theme {
-        primary: Rgba::from_hex(0x9998b3, 1.0),
-        secondary: Rgba::from_hex(0x8f8e9e, 1.0),
-        ..builtin.clone()
-    };
-    let mut sheets = Vec::new();
-    for theme in [builtin, pale] {
-        let mut s = Settings {
-            theme: Some(theme.clone()),
-            ..Settings::default()
-        };
-        let sheet = opened(&mut s, &config);
-        let colour = |i: usize| sheet.cells[i].0.resolve(&theme, theme.on_surface);
-        for (i, role) in [theme.primary, theme.secondary].into_iter().enumerate() {
-            let (light, chroma) = lightness_and_chroma(role);
-            let (strong_light, strong_chroma) = lightness_and_chroma(colour(5 + i));
-            assert!((strong_light - light).abs() < 0.01, "{role:?}");
-            assert!(strong_chroma > chroma, "{role:?}");
-        }
-        let (accent, _) = lightness_and_chroma(theme.primary);
-        let (hue, _) = lightness_and_chroma(colour(10));
-        assert!((hue - accent.clamp(0.35, 0.75)).abs() < 0.01, "{accent}");
-        let (deeper, _) = lightness_and_chroma(colour(22));
-        assert!((deeper - (accent.clamp(0.35, 0.75) - 0.14)).abs() < 0.01);
-        sheets.push((5..34).map(colour).collect::<Vec<_>>());
-    }
-    assert_ne!(sheets[0], sheets[1]);
 }
 
 /// The + opens the picker under Yours, at the colour the row has now,
@@ -213,6 +254,41 @@ fn the_plus_opens_the_picker_at_the_row_s_colour() {
     let mut s = Settings::default();
     mixing(&mut s, &bad);
     assert_eq!(s.mixing, Some(Hsv::of(Theme::builtin().bad)));
+}
+
+/// A colour set with an opacity opens the picker with it, as its hex
+/// there shows, rather than opaque.
+#[test]
+fn the_plus_opens_the_picker_at_the_colour_set_with_its_opacity() {
+    let half = Rgba::from_hex(0xb39ddb, 0.5);
+    let config = config_with(Paint::Own(half), &[]);
+    let mut s = Settings::default();
+    let field = mixing(&mut s, &config).picker.unwrap().field;
+    assert_eq!(s.mixing, Some(Hsv::of(half)));
+    assert_eq!(s.mixing.map(|m| m.a), Some(128.0 / 255.0));
+    assert_eq!(mixed(&s), half);
+    assert_eq!(press(&mut s, middle(field), &config), Response::Redraw);
+    assert_eq!(s.editing.as_ref().unwrap().typing.text(), "#b39ddb80");
+}
+
+/// The square and the strip change the colour and leave its opacity, which
+/// the colour let go is written with.
+#[test]
+fn the_picker_s_knobs_keep_the_colour_s_opacity() {
+    let half = Rgba::from_hex(0xb39ddb, 0.5);
+    let config = config_with(Paint::Own(half), &[]);
+    let mut s = Settings::default();
+    let picker = mixing(&mut s, &config).picker.unwrap();
+    for part in [picker.square, picker.strip] {
+        let before = mixed(&s);
+        assert_eq!(press(&mut s, middle(part), &config), Response::Redraw);
+        let now = mixed(&s);
+        assert_eq!(now.a, half.a);
+        assert_ne!(now, before);
+        let hex = color_text(now);
+        assert!(hex.len() == 9 && hex.ends_with("80"), "{hex}");
+        assert_eq!(s.release(&config), up(&hex));
+    }
 }
 
 /// The square held follows the pointer, past its edges as far as its ends,
@@ -283,12 +359,9 @@ fn keep_adds_the_colour_to_yours_and_again_takes_it_out() {
     let mut s = Settings::default();
     let keep = mixing(&mut s, &config).picker.unwrap().keep;
     let [top, _] = s.sheet(size());
-    let palette = |colours: &[&str]| {
-        let list = colours.iter().map(|c| (*c).to_owned()).collect();
-        Response::Change(vec![("theme.palette", Value::List(list))])
-    };
+    let palette = |colours: &[&str]| kept("Tonish", colours);
     assert_eq!(press(&mut s, middle(keep), &config), palette(&["#b39ddb"]));
-    config.theme.palette = vec![lilac()];
+    config.theme.palette = each(&[("Tonish", &[lilac()])]);
     s.take(&config);
     // Lower in the sheet, under a line of yours now. The sheet hangs above
     // the row near the page's end, and grows up rather than down there.
@@ -296,6 +369,26 @@ fn keep_adds_the_colour_to_yours_and_again_takes_it_out() {
     let [grown, _] = s.sheet(size());
     assert!(lower[0].y - grown.y > keep[0].y - top.y);
     assert_eq!(press(&mut s, middle(lower), &config), palette(&[]));
+}
+
+/// Keep among yours writes the colours of the scheme that is set, all of
+/// them, and of no other scheme, whose own the settings' file then keeps.
+/// One list, every scheme's until then, becomes that scheme's with it.
+#[test]
+fn keep_among_yours_writes_the_scheme_s_own_list_alone() {
+    let mut config = config_with(Paint::Own(lilac()), &[]);
+    let [red, blue] = [0xd9665a, 0x112233].map(|c| Rgba::from_hex(c, 1.0));
+    config.theme.scheme = "Nord".into();
+    for palette in [
+        each(&[("Tonish", &[red]), ("Nord", &[blue])]),
+        Palette::Every(vec![blue]),
+    ] {
+        config.theme.palette = palette;
+        let mut s = Settings::default();
+        let keep = mixing(&mut s, &config).picker.unwrap().keep;
+        let nord = kept("Nord", &["#112233", "#b39ddb"]);
+        assert_eq!(press(&mut s, middle(keep), &config), nord);
+    }
 }
 
 /// One of the user's own colours pressed while the picker is open sets the
@@ -329,11 +422,175 @@ fn yours_keeps_at_most_12() {
     let Response::Change(changes) = press(&mut s, middle(keep), &config) else {
         panic!("not taken out");
     };
-    let [(path, Value::List(yours))] = &changes[..] else {
+    let [(path, Value::Lists(lists))] = &changes[..] else {
         panic!("{changes:?}");
     };
-    assert_eq!((*path, yours.len()), ("theme.palette", PALETTE - 1));
+    let yours = &lists["Tonish"];
+    assert_eq!((*path, lists.len()), ("theme.palette", 1));
+    assert_eq!(yours.len(), PALETTE - 1);
     assert!(!yours.contains(&color_text(palette[0])));
+}
+
+// ── The steps ────────────────────────────────────────────────────────────────
+
+/// The steps' buttons are the picker's: the sheet alone has none to press
+/// or to read, and the picker has a pill for each axis under its square,
+/// whose halves step back and on.
+#[test]
+fn the_sheet_has_no_steps_until_the_plus_opens_the_picker() {
+    let config = config_with(Paint::Own(lilac()), &[]);
+    let mut s = Settings::default();
+    let closed = opened(&mut s, &config);
+    assert!(closed.picker.is_none());
+    let names = ["Lightness", "Strength", "Opacity", "Warmth"];
+    let read = |s: &mut Settings| {
+        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        names.map(|name| reads(&scene, name))
+    };
+    assert_eq!(read(&mut s), [false; 4]);
+    let box_ @ [b0, b1] = s.sheet(size());
+    let stepping = |s: &Settings| {
+        let across = (b0.x as i32..b1.x as i32).step_by(4);
+        across
+            .flat_map(|x| (b0.y as i32..b1.y as i32).step_by(4).map(move |y| (x, y)))
+            .any(|(x, y)| matches!(s.paint_hit(box_, (x as f32, y as f32)), Hit::Step(..)))
+    };
+    assert!(!stepping(&s));
+    press(&mut s, middle(closed.plus), &config);
+    let box_ @ [b0, b1] = s.sheet(size());
+    let picker = laid(&s).picker.unwrap();
+    assert_eq!(picker.stepper.pills.map(|p| p.axis), Axis::ALL);
+    for pill in picker.stepper.pills {
+        let [a, b] = pill.whole;
+        assert!(a.y >= picker.square[1].y && b.y <= picker.field[0].y);
+        assert!(a.x >= b0.x && b.x <= b1.x && b.y <= b1.y, "{pill:?}");
+        for (half, on) in [(pill.back, false), (pill.on, true)] {
+            let [a, b] = half;
+            let amid = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            assert_eq!(s.paint_hit(box_, amid), Hit::Step(pill.axis, on));
+        }
+    }
+    assert_eq!(read(&mut s), [true; 4]);
+}
+
+/// A step makes a colour of its own, a hex, of a setting that followed the
+/// scheme too: a step of lightness is 0.04 of OKLCH's, and the picker
+/// holds what the row is set to.
+#[test]
+fn a_step_sets_the_row_to_a_hex_and_moves_the_picker_to_it() {
+    let config = config_with(Paint::Role(Role::Accent), &[]);
+    let accent = Theme::builtin().primary;
+    let mut s = Settings::default();
+    mixing(&mut s, &config);
+    assert_eq!(mixed(&s), accent);
+    let lighter = moved(accent, 0.04, 0.0, 0.0);
+    assert_ne!(lighter, accent);
+    let hex = color_text(lighter);
+    assert_eq!(step(&mut s, Axis::Lightness, true, &config), up(&hex));
+    assert_eq!(parse_paint(&hex), Some(Paint::Own(lighter)));
+    assert_eq!(mixed(&s), lighter);
+    assert_eq!(s.painting, Some(ROW), "the sheet stays open");
+    let dimmer = moved(accent, 0.04, -0.025, 0.0);
+    let hex = color_text(dimmer);
+    assert_eq!(step(&mut s, Axis::Strength, false, &config), up(&hex));
+    assert_eq!(mixed(&s), dimmer);
+    let clearer = dimmer.alpha(0.9);
+    let hex = color_text(clearer);
+    assert_eq!(hex.len(), 9, "{hex}: with its opacity");
+    assert_eq!(step(&mut s, Axis::Opacity, false, &config), up(&hex));
+    assert_eq!(mixed(&s), clearer);
+}
+
+/// Each colour on the way is rounded to its channels, and a step back
+/// from it would miss the one before: the steps are counted from the
+/// colour they started at, beside their pill's name, and as many back
+/// give that colour.
+#[test]
+fn steps_back_give_the_colour_they_started_from() {
+    let config = config_with(Paint::Own(lilac()), &[]);
+    let mut s = Settings::default();
+    mixing(&mut s, &config);
+    let there = [
+        (Axis::Lightness, true),
+        (Axis::Lightness, true),
+        (Axis::Lightness, true),
+        (Axis::Strength, false),
+        (Axis::Strength, false),
+        (Axis::Warmth, true),
+        (Axis::Opacity, false),
+    ];
+    let mut on_the_way = vec![lilac()];
+    for (axis, on) in there {
+        let hex = color_text(mixed(&s));
+        assert_ne!(step(&mut s, axis, on, &config), up(&hex), "{axis:?}");
+        on_the_way.push(mixed(&s));
+    }
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    for counted in ["Lightness +3", "Strength -2", "Warmth +1", "Opacity -1"] {
+        assert!(reads(&scene, counted), "{counted}");
+    }
+    on_the_way.pop();
+    for (axis, on) in there.into_iter().rev() {
+        let before = on_the_way.pop().unwrap();
+        let hex = color_text(before);
+        assert_eq!(step(&mut s, axis, !on, &config), up(&hex), "{axis:?}");
+        assert_eq!(mixed(&s), before, "{axis:?}");
+    }
+    assert_eq!(mixed(&s), lilac());
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    assert!(!reads(&scene, "Lightness +3") && reads(&scene, "Lightness"));
+}
+
+/// White is as light as a colour gets, as opaque, and as a grey as dim: a
+/// step further sets nothing and counts nothing, so that the first step
+/// back shows.
+#[test]
+fn a_step_past_an_axis_s_end_does_nothing() {
+    let white = Rgba::from_hex(0xffffff, 1.0);
+    let config = config_with(Paint::Own(white), &[]);
+    let mut s = Settings::default();
+    mixing(&mut s, &config);
+    let at_white = s.mixing;
+    for (axis, on) in [
+        (Axis::Lightness, true),
+        (Axis::Opacity, true),
+        (Axis::Strength, false),
+    ] {
+        for _ in 0..2 {
+            let nothing = Response::Nothing;
+            assert_eq!(step(&mut s, axis, on, &config), nothing, "{axis:?}");
+            assert_eq!(s.mixing, at_white, "{axis:?}");
+        }
+    }
+    let darker = moved(white, -0.04, 0.0, 0.0);
+    let hex = color_text(darker);
+    assert_eq!(step(&mut s, Axis::Lightness, false, &config), up(&hex));
+    assert_eq!(step(&mut s, Axis::Lightness, true, &config), up("#ffffff"));
+    let nothing = Response::Nothing;
+    assert_eq!(step(&mut s, Axis::Lightness, true, &config), nothing);
+}
+
+/// A step sets the colour through the settings, which the row is drawn
+/// from a frame later: until then its button shows the picker's colour, as
+/// it does while a knob is held.
+#[test]
+fn the_row_shows_the_picker_s_colour_while_the_picker_is_open() {
+    let config = config_with(Paint::Own(lilac()), &[]);
+    let mut s = Settings::default();
+    mixing(&mut s, &config);
+    let (_, button) = paint_rects(&s.placed(size(), ROW).unwrap());
+    let shown = |s: &mut Settings, c: Rgba| {
+        let (scene, _) = drawn_with_icons(s, &config, |_| {});
+        (scene.shapes.iter()).any(|shape| shape.color() == c && inside(shape.bounds(), button))
+    };
+    assert!(shown(&mut s, lilac()));
+    step(&mut s, Axis::Lightness, false, &config);
+    let darker = mixed(&s);
+    assert_ne!(darker, lilac());
+    assert!(shown(&mut s, darker));
+    assert!(!shown(&mut s, lilac()), "not the colour the settings hold");
+    s.close_paints();
+    assert!(shown(&mut s, lilac()), "the settings' own, once closed");
 }
 
 // ── The hex ──────────────────────────────────────────────────────────────────
@@ -694,9 +951,8 @@ fn the_sheet_of_a_badge_s_row_offers_tonish_s_colour_first_and_a_press_sets_it()
         let want = [
             "tonish's",
             "Scheme",
-            "Stronger",
-            "At the accent's lightness",
-            "Yours",
+            "Backgrounds",
+            "Yours, for this scheme",
         ];
         assert_eq!(titles, want, "{name}");
         assert_eq!(sheet.cells[0].0, tonish, "{name}");
@@ -715,22 +971,20 @@ fn the_sheet_of_a_badge_s_row_offers_tonish_s_colour_first_and_a_press_sets_it()
     }
 }
 
-/// The terminal's Background and the line's Track colour what lies
-/// behind, and their sheets offer the scheme's backgrounds after its
-/// colours, as the command line offers their words; a text's and a
-/// badge's offer neither, since a colour set to the bar's own would not
-/// show on it, though the command line still reads the words there.
+/// A text's and a badge's as much as a tile's and a track's: every
+/// colour's sheet offers the scheme's backgrounds after its colours, and
+/// the command line offers and reads their words there.
 #[test]
-fn only_a_background_s_sheet_offers_the_scheme_s_backgrounds() {
+fn every_colour_s_sheet_and_the_command_line_offer_the_scheme_s_backgrounds() {
     let config = Config::default();
     let backgrounds = [Role::Surface, Role::Raised, Role::Shadow, Role::Outline].map(Paint::Role);
     let words = backgrounds.map(paint_text);
     let offers = offer(&config, &none());
-    for (path, offered) in [
-        ("updates.terminal.background", true),
-        ("sound.line_track_color", true),
-        ("updates.terminal.color", false),
-        ("icons.badge_colors.vpn", false),
+    for path in [
+        "updates.terminal.background",
+        "sound.line_track_color",
+        "updates.terminal.color",
+        "icons.badge_colors.vpn",
     ] {
         let mut s = Settings::default();
         let p = show_with(&mut s, size(), path, &config);
@@ -742,30 +996,19 @@ fn only_a_background_s_sheet_offers_the_scheme_s_backgrounds() {
         let sheet = laid(&s);
         let titles: Vec<&str> = sheet.titles.iter().map(|t| t.0).collect();
         let scheme = titles.iter().position(|t| *t == "Scheme").unwrap();
-        let after = titles.get(scheme + 1).copied();
-        assert_eq!(after == Some("Backgrounds"), offered, "{path}: {titles:?}");
+        assert_eq!(titles.get(scheme + 1), Some(&"Backgrounds"), "{path}");
         let cells: Vec<Paint> = (sheet.cells.iter())
             .map(|c| c.0)
             .filter(|p| backgrounds.contains(p))
             .collect();
-        assert_eq!(
-            cells,
-            if offered {
-                backgrounds.to_vec()
-            } else {
-                vec![]
-            },
-            "{path}"
-        );
-        if offered {
-            let raised = sheet.cells.iter().find(|c| c.0 == backgrounds[1]).unwrap();
-            let set = Response::Change(vec![(path, Value::Text("raised".into()))]);
-            assert_eq!(press(&mut s, middle(raised.1), &config), set, "{path}");
-        }
+        assert_eq!(cells, backgrounds, "{path}");
+        let raised = sheet.cells.iter().find(|c| c.0 == backgrounds[1]).unwrap();
+        let set = Response::Change(vec![(path, Value::Text("raised".into()))]);
+        assert_eq!(press(&mut s, middle(raised.1), &config), set, "{path}");
         let o = offers.iter().find(|o| o.path == path).unwrap();
         let typed: Vec<String> = o.values("").into_iter().map(|e| e.text).collect();
         let named = words.iter().filter(|w| typed.contains(w)).count();
-        assert_eq!(named, if offered { 4 } else { 0 }, "{path}: {typed:?}");
+        assert_eq!(named, 4, "{path}: {typed:?}");
         assert_eq!(o.read("raised"), Ok(Value::Text("raised".into())), "{path}");
     }
 }

@@ -1285,7 +1285,7 @@ mod tests {
     fn every_heading_draws_its_widget_s_symbol_in_the_set() {
         let accent = Rgba::from_hex(0x3080c0, 1.0);
         let ((), icons) = with_pen(|pen| {
-            pen.icons.set = IconSet::FluentEmoji;
+            pen.icons.set = IconSet::GlyphsPoly;
             drawn(|| {
                 let mut scene = Scene::new();
                 let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
@@ -1300,7 +1300,7 @@ mod tests {
         let badge = icons[0];
         assert_eq!(
             (badge.set, badge.symbol),
-            (IconSet::FluentEmoji, Symbol::Layers)
+            (IconSet::GlyphsPoly, Symbol::Layers)
         );
         assert_eq!(badge.center, Point::new(INSET + 18.0, 36.0));
         assert_eq!((badge.side, badge.color), (20.0, accent));

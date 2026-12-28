@@ -170,7 +170,7 @@ mod tests {
         let accent = Rgba::from_hex(0x3080c0, 1.0);
         let row = |on: bool, badge: Badge| {
             with_pen(|pen| {
-                pen.icons.set = IconSet::GameIcons;
+                pen.icons.set = IconSet::Picon;
                 drawn(|| {
                     let mut scene = Scene::new();
                     let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
@@ -192,7 +192,7 @@ mod tests {
             let icon = icons[0];
             assert_eq!(
                 (icon.set, icon.symbol),
-                (IconSet::GameIcons, Symbol::Headphones)
+                (IconSet::Picon, Symbol::Headphones)
             );
             assert_eq!(icon.color, if on { accent } else { ink });
             assert_eq!(icon.center.y, ROW / 2.0);

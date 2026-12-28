@@ -13,7 +13,7 @@ use super::*;
 use crate::config::{BadgeCorner, Config};
 use crate::icons::badge::{self, Glyph};
 use crate::icons::sets::IconSet;
-use crate::icons::symbols::{Drawn, drawn};
+use crate::icons::symbols::{BATTERY_INSIDE, Drawn, drawn};
 use crate::testing::{until, with_pen, written_in};
 use crate::widgets::powermode::{self, Mode};
 
@@ -673,9 +673,8 @@ fn the_badge_follows_the_icons_corner() {
     }
 }
 
-/// A set's own battery has a level drawn into it, so the bar draws
-/// tonish's, which the fill fits, in the set's style; the bolt in its
-/// badge is tonish's glyph in every set.
+/// The battery is the applied set's, an empty one that the level fills; the
+/// bolt in its badge is tonish's glyph in every set.
 #[test]
 fn every_icon_set_draws_the_battery_filled() {
     let w = widget(Some(Ok(charging())));
@@ -689,10 +688,58 @@ fn every_icon_set_draws_the_battery_filled() {
             })
         });
         let sets: Vec<_> = icons.iter().map(|d| (d.symbol, d.set)).collect();
-        assert_eq!(sets, [(Symbol::Battery, IconSet::Tonish)], "{set:?}");
+        assert_eq!(sets, [(Symbol::Battery, set)], "{set:?}");
         let glyphs: Vec<_> = glyphs.iter().map(|g| g.glyph).collect();
         assert_eq!(glyphs, [glyph(Symbol::Bolt)], "{set:?}");
         assert!(reading(&scene, primary).is_some(), "{set:?}'s fill");
+    }
+}
+
+/// At a full battery, the fill's box has the body's wall round it on every
+/// side, in any set, and covers no pixel the wall inks by more than half,
+/// but for the one its edge lands in: the wall is drawn on whole pixels,
+/// and the fill is not. Four physical pixels to tonish's one, so that a
+/// hairline's wall inks a pixel that far too.
+#[test]
+fn the_fill_lies_inside_every_set_s_battery() {
+    let full = Read {
+        percentage: 100.0,
+        ..sample()
+    };
+    let w = widget(Some(Ok(full)));
+    for set in IconSet::ALL {
+        with_pen(|pen| {
+            (pen.icons.set, pen.scale) = (set, 4.0);
+            let mut scene = Scene::new();
+            w.draw(&mut scene, center(), pen);
+            let [f0, f1] = reading(&scene, pen.theme.primary).unwrap().bounds();
+            let shell = scene.shapes.iter().find(|s| s.pixels().is_some()).unwrap();
+            let ([b0, b1], pixels) = (shell.bounds(), shell.pixels().unwrap());
+            let (across, down) = pixels.size;
+            let step = (b1.x - b0.x) / across as f32;
+            let wall: Vec<Point> = (0..across * down)
+                .filter(|i| pixels.rgba[4 * i + 3] > 128)
+                .map(|i| {
+                    let (x, y) = ((i % across) as f32, (i / across) as f32);
+                    Point::new(b0.x + (x + 0.5) * step, b0.y + (y + 0.5) * step)
+                })
+                .collect();
+            let within = |p: &Point| {
+                p.x > f0.x + step && p.x < f1.x - step && p.y > f0.y + step && p.y < f1.y - step
+            };
+            assert!(!wall.iter().any(within), "{set:?}: {f0:?} to {f1:?}");
+            let middle = Point::new((f0.x + f1.x) / 2.0, (f0.y + f1.y) / 2.0);
+            let near = |a: f32, b: f32| (a - b).abs() < step;
+            let (left, right) = (
+                wall.iter().any(|p| near(p.y, middle.y) && p.x < f0.x),
+                wall.iter().any(|p| near(p.y, middle.y) && p.x > f1.x),
+            );
+            let (over, under) = (
+                wall.iter().any(|p| near(p.x, middle.x) && p.y < f0.y),
+                wall.iter().any(|p| near(p.x, middle.x) && p.y > f1.y),
+            );
+            assert!(left && right && over && under, "{set:?}: no wall round it");
+        });
     }
 }
 

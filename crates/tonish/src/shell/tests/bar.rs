@@ -43,6 +43,59 @@ fn a_hover_s_line_keeps_the_bar_s_colour_whatever_the_widget_s_own() {
     assert!(colors.contains(&shell.theme.primary), "{colors:?}");
 }
 
+/// The glows a scene draws in gold, 10 wide: their boxes.
+fn glows(scene: &Scene) -> Vec<[renderer::Point; 2]> {
+    let gold = renderer::Rgba::from_hex(0xffc40b, 1.0);
+    (scene.shapes.iter())
+        .filter(|s| s.soft() == 10.0 && s.color() == gold)
+        .map(|s| s.bounds())
+        .collect()
+}
+
+/// A line 2 wide that glows 10 wide in gold, at full strength.
+const GLOWING: &str =
+    r##"border = 2, border_glow = { width = 10, strength = 1, color = "#ffc40b" }"##;
+
+/// Along the bottom alone, where the bar's line is: the shipped shadow
+/// falls 11 down. In a frame its surface keeps none, and the frame's
+/// surfaces beside it hold its glow.
+#[test]
+fn the_bar_s_surface_has_room_for_its_glow_and_draws_it_under_its_line() {
+    let shade = |text: &str| {
+        let mut shell = shell_on_dp1(text);
+        spec(&mut shell, DP1, "panel").unwrap().shade
+    };
+    assert_eq!(shade("return { border = 2 }"), (0, 0, 11, 0));
+    let wide = "return { border = 2, border_glow = { width = 20 } }";
+    assert_eq!(shade(wide), (0, 0, 20, 0));
+    let unlined = "return { border_glow = { width = 20 } }";
+    assert_eq!(shade(unlined), (0, 0, 11, 0));
+    let framed = "return { border = 2, border_glow = { width = 20 }, frame = { width = 8 } }";
+    assert_eq!(shade(framed), (0, 0, 0, 0));
+
+    let mut shell = shell_on_dp1(&format!("return {{ {GLOWING} }}"));
+    let on = panel_on(&mut shell);
+    let scene = paint(&mut shell, on);
+    assert_eq!(glows(&scene).len(), 1);
+    let outline = shell.theme.outline;
+    let glow = scene.shapes.iter().position(|s| s.soft() == 10.0).unwrap();
+    let line = scene.shapes.iter().position(|s| s.color() == outline);
+    assert!(Some(glow) < line, "{glow} and {line:?}");
+}
+
+/// Below the bar, whose own glow ends 12 under its 44.
+#[test]
+fn a_hover_glows_round_its_line_as_the_bar_does() {
+    let mut shell = shell_on_dp1(&format!("return {{ {GLOWING} }}"));
+    rested_on_clock(&mut shell);
+    let scene = play(&mut shell, 1.0);
+    let glows = glows(&scene);
+    assert!(
+        glows.iter().any(|[_, p1]| p1.y > 44.0 + 12.0 + 4.0),
+        "{glows:?}"
+    );
+}
+
 #[test]
 fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
     let mut shell = shell_on_dp1(SHIPPED);

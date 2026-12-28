@@ -469,6 +469,10 @@ pub(super) fn shown(row: &Row, screen: (f32, f32), c: &Config, v: &Value) -> Str
             .map(|(name, n)| format!("{name} {n}"))
             .collect::<Vec<_>>()
             .join(", "),
+        (_, Value::Lists(lists)) => (lists.iter())
+            .map(|(name, items)| format!("{name} {}", items.join(" ")))
+            .collect::<Vec<_>>()
+            .join(", "),
         (_, Value::Points(points)) => (points.iter())
             .map(|(t, duty)| format!("{t} °C {duty} %"))
             .collect::<Vec<_>>()

@@ -1,5 +1,5 @@
 //! The network on the bar: the connection's picture, the wire, the Wi-Fi
-//! sonar or offline, with a shield on its corner while a VPN or
+//! sonar, which for an icon set is the set's own Wi-Fi, or offline, with a shield on its corner while a VPN or
 //! Tailscale's exit node carries the traffic, and Tailscale's mark while
 //! Tailscale is up; then, on a bar along the top or the bottom, the Wi-Fi
 //! signal in dBm and the connection's name, as their settings say. The
@@ -15,6 +15,7 @@ use super::nm::Net;
 use super::tailscale::Tailnet;
 use super::vpn::{State, Vpns};
 use super::{Network, text_w};
+use crate::icons::sets::IconSet;
 use crate::icons::symbols::Symbol;
 use crate::panel::Orientation;
 use crate::widgets::icon_badge::{self, Inside};
@@ -133,7 +134,10 @@ impl Network {
         let sonar = Self::sonar(&n);
         self.send_wave(sonar);
         match sonar {
-            Some(arcs) => self.draw_sonar(scene, c, slot, arcs, ink, pen),
+            Some(arcs) if pen.icons.set == IconSet::Tonish => {
+                self.draw_sonar(scene, c, slot, arcs, ink, pen);
+            }
+            Some(arcs) => self.draw_set_sonar(scene, c, slot, arcs, ink, pen),
             None => pen.icon(scene, Self::symbol(&n), c, slot, ink),
         }
         let badges = (Self::badges(&n, v.as_ref()).into_iter())
@@ -177,8 +181,8 @@ impl Network {
 
     /// The sonar in a box `side` square round `c`, with `arcs` of its arcs
     /// lit in `ink`, and its wave, while one runs, lighting each part as its
-    /// front passes. Drawn with shapes rather than as an icon, whatever the
-    /// set, for the wave to light one arc at a time.
+    /// front passes. Drawn with shapes rather than as an icon, for the wave
+    /// to light one arc at a time.
     fn draw_sonar(&self, scene: &mut Scene, c: Point, side: f32, arcs: u8, ink: Rgba, pen: &Pen) {
         let u = pen.icons.unit(side);
         let pivot = Point::new(c.x + (DOT.0 - 12.0) * u, c.y + (DOT.1 - 12.0) * u);
@@ -211,6 +215,28 @@ impl Network {
             };
             scene.push(Arc::new(circle, line, sweep, color));
         }
+    }
+
+    /// The sonar as an icon set draws it: the set's own Wi-Fi with `arcs`
+    /// lit, in a box `side` square round `c`. A set's drawing is one
+    /// picture, whose arcs tonish can't tell apart, so the wave lights the
+    /// whole of it, rising and falling once over the time its front takes.
+    /// A set in its own colours takes no colour, and so shows no wave.
+    fn draw_set_sonar(
+        &self,
+        scene: &mut Scene,
+        c: Point,
+        side: f32,
+        arcs: u8,
+        ink: Rgba,
+        pen: &Pen,
+    ) {
+        let run = (self.wave.get()).map(|at| at.elapsed().as_secs_f32() / WAVE);
+        let swell = run
+            .filter(|&run| run < 1.0)
+            .map_or(0.0, |run| (PI * run).sin());
+        let color = toward_light(ink, WAVE_LIT * swell, pen.theme);
+        pen.icon(scene, Symbol::Wifi(arcs), c, side, color);
     }
 }
 
@@ -302,6 +328,59 @@ mod tests {
             on_bar(&w);
             assert!(w.moving(), "from {name}");
         }
+    }
+
+    /// What `w` draws on the bar round (100, 20) with the icons in `set`,
+    /// and the icons among it.
+    fn on_bar_in(w: &Network, set: IconSet) -> (Scene, Vec<Drawn>) {
+        symbols::drawn(|| {
+            with_pen(|pen| {
+                pen.icons.set = set;
+                let mut scene = Scene::new();
+                w.draw(&mut scene, Point::new(100.0, 20.0), pen);
+                scene
+            })
+        })
+    }
+
+    /// One picture, the set's Wi-Fi with as many arcs as the signal lights,
+    /// in place of the dot and the arcs tonish draws as shapes.
+    #[test]
+    fn with_a_set_the_sonar_is_the_set_s_wi_fi() {
+        let ink = ink();
+        for set in IconSet::ALL.into_iter().skip(1) {
+            for (signal, lit) in [(5, 0), (30, 1), (50, 2), (82, 3)] {
+                read(on_wifi(signal));
+                let (scene, icons) = on_bar_in(&network(), set);
+                let drawn: Vec<_> = (icons.iter()).map(|d| (d.symbol, d.set, d.color)).collect();
+                assert_eq!(
+                    drawn,
+                    [(Symbol::Wifi(lit), set, ink)],
+                    "{set:?} at {signal}"
+                );
+                let shapes = scene.shapes.iter().filter(|s| s.pixels().is_none());
+                assert_eq!(shapes.count(), 0, "{set:?} at {signal}: shapes of tonish's");
+            }
+        }
+    }
+
+    /// A set's Wi-Fi is one picture, so the wave lights all of it at once,
+    /// rising from the colour at rest and falling back to it.
+    #[test]
+    fn a_wave_lights_the_set_s_wi_fi_whole() {
+        let (ink, set) = (ink(), IconSet::Lucide);
+        let w = network();
+        let color = |w: &Network| on_bar_in(w, set).1[0].color;
+        read(on_wifi(82));
+        assert_eq!(color(&w), ink, "the first draw");
+        assert!(!w.moving());
+        read(on_wifi(30));
+        assert_eq!(on_bar_in(&w, set).1.len(), 1);
+        assert!(w.moving(), "one arc where there were three");
+        assert!(until(|| !w.moving() || color(&w) != ink));
+        assert!(w.moving(), "it never lit");
+        assert!(until(|| !w.moving()));
+        assert_eq!(color(&w), ink, "it has passed");
     }
 
     #[test]

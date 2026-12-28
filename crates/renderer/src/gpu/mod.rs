@@ -9,6 +9,10 @@
 //! is a quad of its own between the instances, with its coverage as a
 //! texture, so that the scene keeps its order.
 //!
+//! The instances of one draw call share one [`Gradient`], or none, as
+//! uniforms, since every vertex attribute is taken: a shape painted across
+//! another gradient than the one before it starts a draw call of its own.
+//!
 //! A scene with a shape the GPU has no form for is drawn by the CPU and
 //! shown with [`Gpu::draw_image`]. Handing the surface back to the CPU
 //! instead would mean committing a shared-memory buffer to it, which a
@@ -21,7 +25,7 @@ use std::mem::offset_of;
 use glow::HasContext;
 
 use crate::scene::Rgba;
-use crate::shapes::{Coverage, Pixels, Sdf, Shape, Window};
+use crate::shapes::{Coverage, Gradient, Pixels, Sdf, Shape, Window};
 
 const SHAPE: [&str; 2] = [include_str!("shape.vert"), include_str!("shape.frag")];
 const IMAGE: [&str; 2] = [include_str!("image.vert"), include_str!("image.frag")];
@@ -104,8 +108,13 @@ pub struct Gpu {
     size: Option<glow::UniformLocation>,
     scale: Option<glow::UniformLocation>,
     origin: Option<glow::UniformLocation>,
+    to: Option<glow::UniformLocation>,
+    axis: Option<glow::UniformLocation>,
     /// Kept between frames so that its allocation is reused.
     instances: Vec<Instance>,
+    /// What the instances gathered are painted across, which holds for a
+    /// whole draw call.
+    across: Option<Gradient>,
     /// For each shape of the frame, the pixels a later one covers, as
     /// [`Instance::hidden`] has them, kept for the same reason.
     hidden: Vec<[f32; 4]>,
@@ -264,6 +273,8 @@ impl Gpu {
                 size: gl.get_uniform_location(program, "u_size"),
                 scale: gl.get_uniform_location(program, "u_scale"),
                 origin: gl.get_uniform_location(program, "u_origin"),
+                to: gl.get_uniform_location(program, "u_to"),
+                axis: gl.get_uniform_location(program, "u_axis"),
                 image_height: gl.get_uniform_location(image, "u_height"),
                 text_rect: gl.get_uniform_location(text, "u_rect"),
                 text_size: gl.get_uniform_location(text, "u_size"),
@@ -279,6 +290,7 @@ impl Gpu {
                 vao,
                 buffer,
                 instances: Vec::new(),
+                across: None,
                 hidden: Vec::new(),
                 image,
                 image_vao,
@@ -317,9 +329,13 @@ impl Gpu {
         origin: (i32, i32),
         shapes: &[Box<dyn Shape>],
     ) -> Result<(), Unsupported> {
-        if (shapes.iter())
-            .any(|s| s.sdf().is_none() && s.coverage().is_none() && s.pixels().is_none())
-        {
+        // Text's shader paints in one colour, so text across two is the
+        // CPU's too.
+        if shapes.iter().any(|s| {
+            s.sdf().is_none()
+                && (s.coverage().is_none() || s.gradient().is_some())
+                && s.pixels().is_none()
+        }) {
             return Err(Unsupported);
         }
         let gl = &self.gl;
@@ -361,12 +377,17 @@ impl Gpu {
             match (shape.sdf(), shape.coverage()) {
                 (Some(sdf), _) if shape.clears() => {
                     self.shapes(&frame);
+                    self.across = shape.gradient();
                     let hidden = self.hidden[k];
                     self.instances
                         .push(instance(&sdf, shape.color(), window, hidden));
                     self.cut(&frame);
                 }
                 (Some(sdf), _) => {
+                    if self.across != shape.gradient() {
+                        self.shapes(&frame);
+                        self.across = shape.gradient();
+                    }
                     let mut hidden = self.hidden[k];
                     // The largest box's whole pixels too, a bar's body, are
                     // fragments of the whole shader for one colour, which a
@@ -452,6 +473,13 @@ impl Gpu {
             gl.uniform_2_f32(self.size.as_ref(), w as f32, h as f32);
             gl.uniform_1_f32(self.scale.as_ref(), scale);
             gl.uniform_2_f32(self.origin.as_ref(), ox as f32, oy as f32);
+            let f = |v: u8| v as f32 / 255.0;
+            let (to, [p0, p1]) = (self.across).map_or(
+                (Rgba::from_rgb(0, 0, 0, 0.0), [Default::default(); 2]),
+                |g| (g.to, [g.p0, g.p1]),
+            );
+            gl.uniform_4_f32(self.to.as_ref(), f(to.r), f(to.g), f(to.b), f(to.a));
+            gl.uniform_4_f32(self.axis.as_ref(), p0.x, p0.y, p1.x, p1.y);
             gl.bind_vertex_array(Some(self.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes, glow::STREAM_DRAW);
@@ -667,9 +695,10 @@ impl Gpu {
 /// or more inside its sides, and inside the rectangle its corners leave
 /// straight, where its coverage is 1 by half a pixel to spare. Never a
 /// shape that clears, which leaves nothing there rather than its opaque
-/// colour.
+/// colour, nor one painted across two colours, which a clear to one can't
+/// stand in for, and whose other colour may not be opaque.
 fn covered(shape: &dyn Shape, frame: &Frame) -> Option<[f32; 4]> {
-    if shape.clears() {
+    if shape.clears() || shape.gradient().is_some() {
         return None;
     }
     let sdf = shape.sdf()?;

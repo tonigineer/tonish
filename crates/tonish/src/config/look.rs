@@ -2,6 +2,8 @@
 //! the frame and the monitor's corners, the font, the settings' window and
 //! its controls, the icons and the figures in the corner.
 
+use std::collections::BTreeMap;
+
 use renderer::{Point, Rgba};
 use serde::Deserialize;
 
@@ -20,12 +22,34 @@ pub struct ThemeSetting {
     pub scheme: String,
     pub mode: Mode,
     #[serde(deserialize_with = "palette")]
-    pub palette: Vec<Rgba>,
+    pub palette: Palette,
     /// The picture the settings' pictures of the desktop show, or blank for
     /// the one the wallpaper program that runs shows.
     pub wallpaper: String,
     pub apps: AppColours,
     pub overrides: Overrides,
+}
+
+/// The user's own colours, which colour nothing themselves: the sheet of
+/// colours in the settings' window offers them, and keeps them here.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Palette {
+    /// One list, as tonish kept it up to 0.17: the colours of whichever
+    /// scheme is set, so that a file from then still offers them. The
+    /// window writes them as that scheme's own once it changes them.
+    Every(Vec<Rgba>),
+    /// Each scheme's, by the name `theme.scheme` has for it.
+    Each(BTreeMap<String, Vec<Rgba>>),
+}
+
+impl Palette {
+    /// The colours `scheme` has.
+    pub fn of(&self, scheme: &str) -> &[Rgba] {
+        match self {
+            Palette::Every(colours) => colours,
+            Palette::Each(named) => named.get(scheme).map_or(&[], Vec::as_slice),
+        }
+    }
 }
 
 /// The user's own colours over every scheme's, a set for each side, since
@@ -344,37 +368,102 @@ impl Shadow {
         anchor: engine::Anchor,
         margin: (i32, i32, i32, i32),
     ) -> (u32, u32, u32, u32) {
-        let reach = |x: f32, y: f32| self.reach(Point::new(x, y));
-        let axis = |(start, end): (engine::Anchor, engine::Anchor),
-                    (r0, r1): (u32, u32),
-                    (m0, m1): (i32, i32)| {
-            let near = |r: u32, m: i32| r.min(m.max(0) as u32);
-            match (anchor.contains(start), anchor.contains(end)) {
-                (false, false) => (r0.max(r1), r0.max(r1)),
-                (a, b) => (
-                    if a { near(r0, m0) } else { r0 },
-                    if b { near(r1, m1) } else { r1 },
-                ),
-            }
-        };
-        let (t, b, l, r) = (
-            engine::Anchor::TOP,
-            engine::Anchor::BOTTOM,
-            engine::Anchor::LEFT,
-            engine::Anchor::RIGHT,
-        );
-        let (top, bottom) = axis(
-            (t, b),
-            (reach(0.0, -1.0), reach(0.0, 1.0)),
-            (margin.0, margin.2),
-        );
-        let (left, right) = axis(
-            (l, r),
-            (reach(-1.0, 0.0), reach(1.0, 0.0)),
-            (margin.3, margin.1),
-        );
-        (top, right, bottom, left)
+        band(|side| self.reach(side), anchor, margin)
     }
+}
+
+/// How far a surface anchored to `anchor` with `margin` draws past its box
+/// on each side, in the protocol's order, for what reaches `reach` past it
+/// on the side with that outward normal, as [`Shadow::band`] has it.
+pub fn band(
+    reach: impl Fn(Point) -> u32,
+    anchor: engine::Anchor,
+    margin: (i32, i32, i32, i32),
+) -> (u32, u32, u32, u32) {
+    let reach = |x: f32, y: f32| reach(Point::new(x, y));
+    let axis = |(start, end): (engine::Anchor, engine::Anchor),
+                (r0, r1): (u32, u32),
+                (m0, m1): (i32, i32)| {
+        let near = |r: u32, m: i32| r.min(m.max(0) as u32);
+        match (anchor.contains(start), anchor.contains(end)) {
+            (false, false) => (r0.max(r1), r0.max(r1)),
+            (a, b) => (
+                if a { near(r0, m0) } else { r0 },
+                if b { near(r1, m1) } else { r1 },
+            ),
+        }
+    };
+    let (t, b, l, r) = (
+        engine::Anchor::TOP,
+        engine::Anchor::BOTTOM,
+        engine::Anchor::LEFT,
+        engine::Anchor::RIGHT,
+    );
+    let (top, bottom) = axis(
+        (t, b),
+        (reach(0.0, -1.0), reach(0.0, 1.0)),
+        (margin.0, margin.2),
+    );
+    let (left, right) = axis(
+        (l, r),
+        (reach(-1.0, 0.0), reach(1.0, 0.0)),
+        (margin.3, margin.1),
+    );
+    (top, right, bottom, left)
+}
+
+/// The glow round the line that [`Config::border`](super::Config::border)
+/// draws: a band of colour that fades out from the line over what lies
+/// beside it, on every line alike, so that a panel's glow runs on from the
+/// bar's.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorderGlow {
+    /// How far out from the line it fades to nothing, in tonish's pixels. 0
+    /// draws none.
+    #[serde(deserialize_with = "glow_width")]
+    pub width: f32,
+    /// Its opacity at the line, where it is strongest, from 0 to 1.
+    #[serde(deserialize_with = "glow_strength")]
+    pub strength: f32,
+    /// `Paint::Scheme` is the line's own colour, its gradient included.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+}
+
+impl BorderGlow {
+    /// Whether it shows at all: without a width, or at a strength below
+    /// half a step of a colour's opacity, it draws nothing.
+    pub fn shows(&self) -> bool {
+        self.width > 0.0 && Rgba::from_hex(0, self.strength).a > 0
+    }
+
+    /// How far past the line it shows, in whole pixels, which a surface
+    /// has to have room for.
+    pub fn reach(&self) -> u32 {
+        if self.shows() {
+            self.width.ceil() as u32
+        } else {
+            0
+        }
+    }
+}
+
+/// The second colour of the line that [`Config::border`](super::Config::border)
+/// draws, which then runs from [`Config::border_color`](super::Config::border_color)
+/// to it across the monitor, so that every surface's part of the line
+/// agrees with its neighbours'.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorderGradient {
+    pub on: bool,
+    /// `Paint::Scheme` is the scheme's accent.
+    #[serde(deserialize_with = "paint")]
+    pub to: Paint,
+    /// The way it runs, in degrees, as [`Shadow::direction`] counts them: 0
+    /// down the monitor and 90 to the right.
+    #[serde(deserialize_with = "gradient_angle")]
+    pub angle: f32,
 }
 
 /// The monitor's own corners, rounded over everything on it, as on a

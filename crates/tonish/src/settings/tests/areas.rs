@@ -1136,7 +1136,7 @@ fn the_tab_marked_is_whole_in_the_strip_whatever_the_window() {
             for (a, area) in AREAS.iter().enumerate() {
                 for part in 0..area.parts.len() {
                     let mut s = showing(a, part, &config);
-                    drawn_in(&mut s, window, &config, &none(), IconSet::Solar);
+                    drawn_in(&mut s, window, &config, &none(), IconSet::Lucide);
                     let (x0, x1) = s.column(window);
                     let (start, end) = s.spans()[part];
                     let (_, [t0, t1]) = (s.tab_rects(window).into_iter())
@@ -1217,7 +1217,7 @@ fn the_revert_mark_is_the_set_s_undo() {
     let config = Config::default();
     show_on(&mut s, FLOATING, "widgets.capsule.show");
     let mut undo = |changes: &Changes| {
-        let (_, icons) = drawn_in(&mut s, FLOATING, &config, changes, IconSet::GameIcons);
+        let (_, icons) = drawn_in(&mut s, FLOATING, &config, changes, IconSet::Picon);
         (icons.into_iter())
             .filter(|d| d.symbol == Symbol::Undo)
             .collect::<Vec<_>>()
@@ -1226,7 +1226,7 @@ fn the_revert_mark_is_the_set_s_undo() {
     let marks = undo(&some());
     assert!(!marks.is_empty());
     for mark in marks {
-        assert_eq!((mark.set, mark.side), (IconSet::GameIcons, 15.0));
+        assert_eq!((mark.set, mark.side), (IconSet::Picon, 15.0));
     }
 }
 
@@ -1254,7 +1254,7 @@ fn the_about_area_s_blocks_draw_inside_their_groups() {
         let mut s = showing(ABOUT, 0, &config);
         for path in ["about.build", "about.now", "about.memory"] {
             let p = show_on(&mut s, size, path);
-            let (scene, _) = drawn_in(&mut s, size, &config, &none(), IconSet::Solar);
+            let (scene, _) = drawn_in(&mut s, size, &config, &none(), IconSet::Lucide);
             let [g0, g1] = p.group;
             let (top, bottom) = (p.top(), p.top() + p.height);
             let inside = (scene.shapes.iter())

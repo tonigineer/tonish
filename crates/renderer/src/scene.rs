@@ -173,7 +173,7 @@ impl Scene {
     /// per-pixel work on them and animations can fade a shape to zero, or
     /// past it, without special cases.
     pub fn push(&mut self, shape: impl Shape + 'static) {
-        if shape.color().a == 0 {
+        if !visible(&shape) {
             return;
         }
         match self.window {
@@ -251,9 +251,15 @@ impl Scene {
         self.shapes.extend(
             (shapes.into_iter())
                 .map(|shape| Box::new(shape.faded(share)) as Box<dyn Shape>)
-                .filter(|shape| shape.color().a > 0),
+                .filter(visible),
         );
     }
+}
+
+/// Whether `shape` can show at all: one painted across two colours shows
+/// while either has any opacity.
+fn visible(shape: &impl Shape) -> bool {
+    shape.color().a > 0 || shape.gradient().is_some_and(|g| g.to.a > 0)
 }
 
 #[cfg(test)]

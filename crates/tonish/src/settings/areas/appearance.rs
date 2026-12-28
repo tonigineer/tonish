@@ -109,6 +109,76 @@ pub(in crate::settings) const AREA: Area = Area {
                     ],
                 },
                 Group {
+                    title: "Glow",
+                    rows: &[
+                        Row {
+                            path: "border_glow.width",
+                            about: "How far the border's glow fades out from it. 0 draws none.",
+                            when: None,
+                            set: |c, v| c.border_glow.width = v.number(),
+                            label: "Width",
+                            control: slider(0.0, 32.0, 1.0, "px"),
+                            get: |c| Value::Number(c.border_glow.width),
+                        },
+                        Row {
+                            path: "border_glow.strength",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.border_glow.strength = v.number(),
+                            label: "Strength",
+                            control: slider(0.0, 1.0, 0.05, ""),
+                            get: |c| Value::Number(c.border_glow.strength),
+                        },
+                        Row {
+                            path: "border_glow.color",
+                            about: "",
+                            when: None,
+                            set: |c, v| {
+                                let glow = &mut c.border_glow;
+                                glow.color = config::parse_paint(v.text()).unwrap_or(glow.color);
+                            },
+                            label: "Colour",
+                            control: Control::Paint("outline"),
+                            get: |c| Value::Text(config::paint_text(c.border_glow.color)),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Gradient",
+                    rows: &[
+                        Row {
+                            path: "border_gradient.on",
+                            about: "The border runs from its colour to a second one across the monitor.",
+                            when: None,
+                            set: |c, v| c.border_gradient.on = *v == Value::Bool(true),
+                            label: "On",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.border_gradient.on),
+                        },
+                        Row {
+                            path: "border_gradient.to",
+                            about: "",
+                            when: None,
+                            set: |c, v| {
+                                let gradient = &mut c.border_gradient;
+                                gradient.to = config::parse_paint(v.text()).unwrap_or(gradient.to);
+                            },
+                            label: "To",
+                            control: Control::Paint("accent"),
+                            get: |c| Value::Text(config::paint_text(c.border_gradient.to)),
+                        },
+                        Row {
+                            path: "border_gradient.angle",
+                            about: "0 runs down the monitor, 90 to the right.",
+                            when: None,
+                            set: |c, v| c.border_gradient.angle = v.number(),
+                            label: "Angle",
+                            control: slider(-180.0, 180.0, 5.0, "°"),
+                            get: |c| Value::Number(c.border_gradient.angle),
+                        },
+                    ],
+                },
+                Group {
                     title: "Shadow",
                     rows: &[
                         Row {

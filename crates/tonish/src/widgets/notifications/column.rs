@@ -20,11 +20,11 @@ use super::server::{Notification, Picture, Timeout, Urgency};
 use super::time_left::{self, Bottom, Card, Corner, Fill};
 use super::{TRACK, draw_icon, initial};
 use crate::config::{
-    Animation, Config, Motion, NotificationsEdge, NotificationsFrom, NotificationsTimeLeft, Paint,
-    Shadow,
+    Animation, BorderGlow, BorderGradient, Config, Motion, NotificationsEdge, NotificationsFrom,
+    NotificationsTimeLeft, Paint, Shadow,
 };
 use crate::fonts::{self, Family, Fonts};
-use crate::hang::Edges;
+use crate::hang::{Edges, Glow, Line};
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::landing;
@@ -94,6 +94,8 @@ pub(crate) struct Look {
     /// The bar's line, which runs on round it, and its colour.
     border: f32,
     border_color: Paint,
+    glow: BorderGlow,
+    gradient: BorderGradient,
     /// `scale`, at which its surface lands.
     zoom: f32,
     timeout: Duration,
@@ -125,6 +127,8 @@ impl Look {
             inverse: c.hover.inverse_radius,
             border: c.border,
             border_color: c.border_color,
+            glow: c.border_glow,
+            gradient: c.border_gradient,
             zoom: c.scale,
             timeout: Duration::from_secs_f32(c.notifications.timeout),
             shown: c.notifications.shown as usize,
@@ -156,6 +160,8 @@ impl Look {
             inverse_radius: self.inverse,
             border: self.border,
             border_color: self.border_color,
+            glow: self.glow,
+            gradient: self.gradient,
         }
     }
 
@@ -1226,7 +1232,7 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
         size: ((p1.x - p0.x) as u32, (p1.y - p0.y).max(1.0) as u32),
         exclusive: -1,
         margin,
-        shade: column.look.shadow.band(anchor, margin),
+        shade: (column.look.edges()).band(&column.look.shadow, anchor, margin),
         input: true,
         through,
         gpu: true,
@@ -1393,7 +1399,8 @@ pub(crate) fn draw_hung(
     let past = deep + hang.top;
     let fitted = hang.edges(look, deep);
     let e = fitted.outside();
-    let outline = e.line_color(pen.theme);
+    let outline = e.line(pen.theme, pen.place);
+    let glow = e.glow(pen.theme, pen.place);
     // As the bar's island, the column is as long as the bar has grown into
     // it, and hangs from all of the bar's edge, which runs straight along it.
     // With the bar hidden, nothing of the bar shows to grow into it.
@@ -1434,6 +1441,9 @@ pub(crate) fn draw_hung(
         if look.shadow.casts() {
             crate::hang::shadow(scene, grown, side, false, e, 0.0, &look.shadow);
         }
+        if let Some(glow) = &glow {
+            crate::hang::glow(scene, grown, side, false, e, 0.0, glow);
+        }
         crate::hang::draw(scene, grown, side, false, e, 0.0, fill, outline);
         Fill::Box {
             rect,
@@ -1460,9 +1470,14 @@ pub(crate) fn draw_hung(
             // Before it has depth, its line alone would stand as a strip
             // along the edge.
             (None, _) if plain && deep <= 0.0 => {}
-            (None, Some(joined)) => draw_joined(scene, look, &joined, e.border, fill, outline),
+            (None, Some(joined)) => {
+                draw_joined(scene, look, &joined, e.border, fill, outline, glow);
+            }
             (None, None) => {
                 badge.shadow(scene, &edge, &look.shadow);
+                if let Some(glow) = &glow {
+                    badge.glow(scene, &edge, glow);
+                }
                 badge.draw(scene, &edge, e.border, cover, fill, outline);
             }
         }
@@ -1590,7 +1605,7 @@ fn draw_island(
     badge: &Badge,
     deep: f32,
     fill: Rgba,
-    outline: Rgba,
+    outline: Line,
 ) {
     let b = look.border;
     let Some(shapes) = liquid::bar_shapes(edge, bar, b, &look.shadow, fill, outline) else {
@@ -1605,7 +1620,7 @@ fn draw_island(
     }
     scene.shapes.extend(shapes.line);
     if shows && b > 0.0 {
-        scene.push(badge.liquid(edge, 0.0, -b, outline));
+        outline.push(scene, badge.liquid(edge, 0.0, -b, outline.color));
     }
     scene.shapes.extend(shapes.fill);
     if shows {
@@ -1622,9 +1637,13 @@ fn draw_joined(
     joined: &Joined,
     line: f32,
     fill: Rgba,
-    outline: Rgba,
+    outline: Line,
+    glow: Option<Glow>,
 ) {
     badge::joined_shadow(scene, joined, &look.shadow);
+    if let Some(glow) = &glow {
+        badge::joined_glow(scene, joined, glow);
+    }
     if line > 0.0 {
         badge::joined_line(scene, joined, line, outline);
     }

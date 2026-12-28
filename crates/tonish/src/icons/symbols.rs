@@ -20,7 +20,7 @@ use renderer::{Bitmap, Pixmap, Point, Rgba, Scene};
 use serde::Deserialize;
 
 use super::logos::Logo;
-use super::sets::{Drawing, IconSet, StandIn};
+use super::sets::{Drawing, IconSet};
 use crate::config::{BadgeColors, BadgeCorner, BadgeStyle, Config};
 use crate::sync::lock;
 use crate::theme::Theme;
@@ -67,8 +67,7 @@ pub enum Symbol {
     Guarded,
     Unguarded,
     Wired,
-    /// Three by three dots, for Tailscale's tailnet. No set draws one, as
-    /// none has Tailscale's mark, so every set takes tonish's own.
+    /// Three by three dots, for Tailscale's tailnet.
     Tailnet,
     /// Wi-Fi's fan with this many of its three arcs lit, 0 to 3.
     Wifi(u8),
@@ -101,9 +100,7 @@ pub enum Symbol {
     /// How a workspace's windows tile, by Hyprland's layouts: a main window
     /// beside the rest, columns on a strip wider than the monitor, each
     /// window split from the last, and one window over the others; and two
-    /// windows apart, for a layout from Lua or a plugin. No set draws
-    /// tilings, and a set's nearest grid would say none of them, so every
-    /// set takes tonish's own.
+    /// windows apart, for a layout from Lua or a plugin.
     LayoutMaster,
     LayoutScrolling,
     LayoutDwindle,
@@ -823,8 +820,7 @@ fn dot(outline: Outline) -> Part {
 }
 
 /// How tonish's own icons are drawn, which `icons.style` picks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum IconStyle {
     /// A 1.2-unit line with round ends.
     Thin,
@@ -841,14 +837,12 @@ pub enum IconStyle {
     AccentDuotone,
     /// Solid shapes, their details cut out of them.
     Filled,
-    /// Solid shapes with every corner rounded off.
-    Soft,
     /// A thin line over a blurred halo in the scheme's accent.
     Glow,
 }
 
 impl IconStyle {
-    pub const ALL: [IconStyle; 9] = [
+    pub const ALL: [IconStyle; 8] = [
         IconStyle::Thin,
         IconStyle::Line,
         IconStyle::Bold,
@@ -856,9 +850,12 @@ impl IconStyle {
         IconStyle::Duotone,
         IconStyle::AccentDuotone,
         IconStyle::Filled,
-        IconStyle::Soft,
         IconStyle::Glow,
     ];
+
+    /// The value of the style that went, with the nearest of those that
+    /// stay, which a settings file that names it gets.
+    const OLD: [(&'static str, IconStyle); 1] = [("soft", IconStyle::Filled)];
 
     /// As the settings' window shows it.
     pub fn name(self) -> &'static str {
@@ -870,13 +867,12 @@ impl IconStyle {
             IconStyle::Duotone => "Duotone",
             IconStyle::AccentDuotone => "Accent duotone",
             IconStyle::Filled => "Filled",
-            IconStyle::Soft => "Soft",
             IconStyle::Glow => "Glow",
         }
     }
 
     /// As the settings write it, under the constant `IconStyle.<name>`.
-    pub fn value(self) -> &'static str {
+    pub const fn value(self) -> &'static str {
         match self {
             IconStyle::Thin => "thin",
             IconStyle::Line => "line",
@@ -885,13 +881,25 @@ impl IconStyle {
             IconStyle::Duotone => "duotone",
             IconStyle::AccentDuotone => "accent_duotone",
             IconStyle::Filled => "filled",
-            IconStyle::Soft => "soft",
             IconStyle::Glow => "glow",
         }
     }
 
+    /// The style `value` names, or names in an older settings file.
     pub fn from_value(value: &str) -> Option<IconStyle> {
-        IconStyle::ALL.into_iter().find(|s| s.value() == value)
+        let old = || IconStyle::OLD.into_iter().find(|(v, _)| *v == value);
+        (IconStyle::ALL.into_iter().find(|s| s.value() == value)).or_else(|| old().map(|(_, s)| s))
+    }
+
+    /// Whether `set` draws its icons in this style as it does in `other`:
+    /// a set's drawings take no style but Glow's halo, and one in its own
+    /// colours not that either.
+    pub fn same_in(self, other: IconStyle, set: IconSet) -> bool {
+        let halo = |style: IconStyle| style.manner().glow && !set.keeps_colours();
+        match set {
+            IconSet::Tonish => self == other,
+            _ => halo(self) == halo(other),
+        }
     }
 
     fn manner(self) -> Manner {
@@ -920,19 +928,8 @@ impl IconStyle {
                 ..line(1.5)
             },
             IconStyle::Filled => Manner {
-                fill: Fill::Solid {
-                    cut: 1.8,
-                    soften: 0.0,
-                },
+                fill: Fill::Solid { cut: 1.8 },
                 ..line(2.2)
-            },
-            IconStyle::Soft => Manner {
-                fill: Fill::Solid {
-                    cut: 1.9,
-                    soften: 1.3,
-                },
-                round: 1.6,
-                ..line(2.4)
             },
             IconStyle::Glow => Manner {
                 glow: true,
@@ -947,6 +944,26 @@ impl IconStyle {
             IconStyle::AccentDuotone | IconStyle::Glow => &[Layer::Accent, Layer::Ink],
             _ => &[Layer::Ink],
         }
+    }
+}
+
+/// Read by hand rather than derived, as [`IconSet`]'s is, so that the old
+/// value has one home, `IconStyle::OLD`, and a misspelt value is told the
+/// styles there are and not the one that went.
+impl<'de> Deserialize<'de> for IconStyle {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        const VALUES: [&str; IconStyle::ALL.len()] = {
+            let mut values = [""; IconStyle::ALL.len()];
+            let mut i = 0;
+            while i < values.len() {
+                values[i] = IconStyle::ALL[i].value();
+                i += 1;
+            }
+            values
+        };
+        let value = String::deserialize(deserializer)?;
+        IconStyle::from_value(&value)
+            .ok_or_else(|| serde::de::Error::unknown_variant(&value, &VALUES))
     }
 }
 
@@ -975,61 +992,20 @@ impl Icon {
 
     /// Its set's drawing in the set's own colours, under its layers.
     fn keeps_colours(self) -> bool {
-        self.set.keeps_colours() && self.drawing() != Drawing::Own
-    }
-
-    /// How tonish draws it for a set that lacks it, and none for a set's own
-    /// drawing or for tonish's own set.
-    fn stand_in(self) -> Option<StandIn> {
-        (self.drawing() == Drawing::Own)
-            .then(|| self.set.stand_in())
-            .flatten()
-    }
-
-    /// How its parts are drawn where tonish draws them: in the style, or as
-    /// its set's stand-in, whose line is the set's as it lands on tonish's
-    /// grid, since a stand-in isn't scaled by the set's fit.
-    fn manner(self) -> Manner {
-        let Some(stand_in) = self.stand_in() else {
-            return self.style.manner();
-        };
-        // A set without a line of its own is one of filled shapes, which
-        // take no line.
-        let Some(width) = self.set.line().filter(|_| stand_in != StandIn::Filled) else {
-            return IconStyle::Filled.manner();
-        };
-        let line = Manner {
-            fill: Fill::None,
-            width: width * self.set.fit(),
-            square: false,
-            round: 1.0,
-            glow: false,
-        };
-        match stand_in {
-            StandIn::Filled => IconStyle::Filled.manner(),
-            StandIn::Line => line,
-            StandIn::Square => Manner {
-                square: true,
-                round: 0.0,
-                ..line
-            },
-            StandIn::TwoTone => Manner {
-                fill: Fill::Faint,
-                ..line
-            },
-        }
+        self.set.keeps_colours()
     }
 
     /// A set's drawing takes no style but Glow, whose halo is the drawing's
-    /// own ink blurred, for every set drawn in one colour.
+    /// own ink blurred, for every set drawn in one colour. A set in its own
+    /// colours has none.
     fn glows(self) -> bool {
-        self.style.manner().glow && !self.keeps_colours()
+        self.style.manner().glow && !self.set.keeps_colours()
     }
 
     /// The layers it draws, the lowest first.
     fn layers(self) -> &'static [Layer] {
         match self.drawing() {
-            Drawing::Own if self.stand_in().is_none() => self.style.layers(),
+            Drawing::Own => self.style.layers(),
             // tonish's slash takes the icon's colour, over the set's own.
             Drawing::Slash(_) if self.keeps_colours() => &[Layer::Ink],
             _ if self.keeps_colours() => &[],
@@ -1068,8 +1044,8 @@ enum Fill {
     /// The shapes filled in the scheme's accent under their strokes.
     Accent,
     /// The shapes filled, with their cuts, open ones `cut` wide, taken out
-    /// of them, and their outline grown by a round stroke `soften` wide.
-    Solid { cut: f32, soften: f32 },
+    /// of them.
+    Solid { cut: f32 },
 }
 
 /// What every layer is drawn in, so that its alpha alone is its mask.
@@ -1111,7 +1087,7 @@ fn marks(out: &mut String, defs: &mut String, parts: &[Part], m: Manner, ink: &s
             r#"fill="none" stroke="{ink}" stroke-width="{width}" stroke-linecap="{cap}" stroke-linejoin="{join}""#
         )
     };
-    if let Fill::Solid { cut, soften } = m.fill {
+    if let Fill::Solid { cut } = m.fill {
         let cuts: Vec<_> = (parts.iter())
             .filter(|p| matches!(p.role, Role::Cut { .. }))
             .collect();
@@ -1133,18 +1109,13 @@ fn marks(out: &mut String, defs: &mut String, parts: &[Part], m: Manner, ink: &s
             defs.push_str("</mask>");
             r#" mask="url(#cut)""#
         };
-        let grown = if soften > 0.0 {
-            format!(r#" stroke="{ink}" stroke-width="{soften}" stroke-linejoin="round""#)
-        } else {
-            String::new()
-        };
         let _ = write!(out, "<g{mask}>");
         for p in parts.iter().filter(|p| p.role == Role::Shape) {
             element(
                 out,
                 p.outline,
                 m.round,
-                &format!(r#"fill="{ink}"{grown}{}"#, dim(p)),
+                &format!(r#"fill="{ink}"{}"#, dim(p)),
             );
         }
         out.push_str("</g>");
@@ -1252,10 +1223,10 @@ fn mask(icon: Icon, layer: Layer, px: u32) -> Option<Arc<[u8]>> {
     let whole = px + 2 * margin;
     let own = icon.drawing() == Drawing::Own;
     let mut mask = match layer {
-        // A stand-in's halo is its ink blurred, as its set's drawings' are.
-        Layer::Accent if !own || icon.stand_in().is_some() => mask(icon, Layer::Ink, px)?.to_vec(),
+        // A set's halo is its drawing's ink blurred.
+        Layer::Accent if !own => mask(icon, Layer::Ink, px)?.to_vec(),
         _ if own => {
-            let svg = svg(icon.symbol, icon.manner(), layer, WHITE, px, margin);
+            let svg = svg(icon.symbol, icon.style.manner(), layer, WHITE, px, margin);
             super::mask(svg.as_bytes(), whole, whole as f32, false)?
         }
         _ => inked(icon, px, margin)?,
@@ -1588,15 +1559,14 @@ impl Symbols {
 
     /// Whether `symbol`'s shapes are drawn solid, so that what lies on one,
     /// as an app's letter on its [`Symbol::Tile`], is cut out of it in the
-    /// bar's colour rather than written in the icon's. A stand-in follows
-    /// its set rather than the style.
+    /// bar's colour rather than written in the icon's: by the style for
+    /// tonish's own, and for a set where its drawings are shapes rather
+    /// than lines.
     pub fn fills(&self, symbol: Symbol) -> bool {
-        let icon = Icon {
-            set: self.set,
-            symbol,
-            style: self.style,
-        };
-        icon.drawing() == Drawing::Own && matches!(icon.manner().fill, Fill::Solid { .. })
+        match self.set.drawing(symbol) {
+            Drawing::Own => matches!(self.style.manner().fill, Fill::Solid { .. }),
+            _ => self.set.line().is_none(),
+        }
     }
 
     /// `symbol` in its box `side` logical pixels square round `center`, in
@@ -1617,35 +1587,10 @@ impl Symbols {
         );
     }
 
-    /// As [`Symbols::draw`], but tonish's own drawing in the style whatever
-    /// the set, as tonish's own set draws it, for a widget that draws over
-    /// its parts where tonish put them.
-    pub fn draw_own(
-        &self,
-        scene: &mut Scene,
-        pen: &Pen,
-        symbol: Symbol,
-        center: Point,
-        side: f32,
-        color: Rgba,
-    ) {
-        self.draw_in(
-            IconSet::Tonish,
-            self.style,
-            scene,
-            pen,
-            symbol,
-            center,
-            side,
-            color,
-        );
-    }
-
     /// As [`Symbols::draw`], but tonish's own drawing filled whatever the
     /// style, so that it is solid and in one tone, for a symbol too small
-    /// for a style's lines and second tone, as one in a badge is, and for a
-    /// stand-in's line too. A set's drawing takes no style, and is drawn as
-    /// ever.
+    /// for a style's lines and second tone, as one in a badge is. A set's
+    /// drawing takes no style, and is drawn as ever, without Glow's halo.
     pub fn draw_filled(
         &self,
         scene: &mut Scene,
@@ -1656,11 +1601,7 @@ impl Symbols {
         color: Rgba,
     ) {
         let style = IconStyle::Filled;
-        let set = match self.set.drawing(symbol) {
-            Drawing::Own => IconSet::Tonish,
-            _ => self.set,
-        };
-        self.draw_in(set, style, scene, pen, symbol, center, side, color);
+        self.draw_in(self.set, style, scene, pen, symbol, center, side, color);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1818,14 +1759,10 @@ mod tests {
         let px = 48;
         for style in IconStyle::ALL {
             let m = style.manner();
-            let soften = match m.fill {
-                Fill::Solid { soften, .. } => soften,
-                _ => 0.0,
-            };
             let reach = if m.square {
                 2.75
             } else {
-                m.width.max(soften) / 2.0 + 24.0 / px as f32
+                m.width / 2.0 + 24.0 / px as f32
             };
             for symbol in Symbol::ALL {
                 let icon = tonish(symbol, style);
@@ -1898,7 +1835,7 @@ mod tests {
 
     #[test]
     fn a_mask_asked_for_twice_is_drawn_once() {
-        let icon = tonish(Symbol::Gear, IconStyle::Soft);
+        let icon = tonish(Symbol::Gear, IconStyle::Filled);
         let first = mask(icon, Layer::Ink, 31).unwrap();
         let drawn = rendered();
         let again = mask(icon, Layer::Ink, 31).unwrap();
@@ -2070,13 +2007,10 @@ mod tests {
     }
 
     /// The sets drawn filled or in colour.
-    const FILLED: [IconSet; 7] = [
-        IconSet::GameIcons,
-        IconSet::FluentEmoji,
-        IconSet::Kameleon,
+    const FILLED: [IconSet; 4] = [
         IconSet::PhosphorFill,
-        IconSet::SolarDuotone,
         IconSet::Picon,
+        IconSet::SolarDuotone,
         IconSet::GlyphsPoly,
     ];
 
@@ -2091,61 +2025,17 @@ mod tests {
             }
         }
         for style in [IconStyle::Thin, IconStyle::Bold] {
-            let (whole, half) = lines(IconSet::Solar, style);
-            let width = 1.5 * IconSet::Solar.fit();
+            let (whole, half) = lines(IconSet::Lucide, style);
+            let width = 2.0 * IconSet::Lucide.fit();
             assert!(close(whole, width) && close(half, width / 2.0), "{style:?}");
         }
     }
 
-    // ── Stand-ins ────────────────────────────────────────────────────────────
-
-    /// The first of the symbols `set` lacks, as the set's stand-in draws it
-    /// in `style`, 30 pixels square.
-    fn stand_in(set: IconSet, style: IconStyle) -> (Symbol, Arc<[u8]>) {
-        let lacked = |s: &Symbol| set.drawing(*s) == Drawing::Own;
-        let symbol = Symbol::ALL.into_iter().find(lacked).unwrap();
-        let icon = Icon { set, symbol, style };
-        (symbol, mask(icon, Layer::Ink, 30).unwrap())
-    }
-
-    /// A set with a line has its stand-ins drawn with it, as wide as it
-    /// lands on tonish's grid: round for most, square for pixel art, and
-    /// over a faint fill for IconPark's two tones.
-    #[test]
-    fn a_stand_in_s_line_is_its_set_s() {
-        for set in IconSet::ALL.into_iter().skip(1) {
-            let Some(line) = set.line() else {
-                continue;
-            };
-            let like = match set {
-                IconSet::Pixelarticons => IconStyle::Square,
-                IconSet::IconPark => IconStyle::Duotone,
-                _ => IconStyle::Line,
-            };
-            let manner = Manner {
-                width: line * set.fit(),
-                ..like.manner()
-            };
-            let (symbol, stand_in) = stand_in(set, IconStyle::Bold);
-            let svg = svg(symbol, manner, Layer::Ink, WHITE, 30, 0);
-            let drawn = super::super::mask(svg.as_bytes(), 30, 30.0, false).unwrap();
-            assert!(stand_in[..] == drawn[..], "{set:?}");
-        }
-    }
-
-    #[test]
-    fn a_set_of_filled_shapes_has_filled_stand_ins() {
-        for set in FILLED {
-            let (symbol, stand_in) = stand_in(set, IconStyle::Thin);
-            let filled = mask(tonish(symbol, IconStyle::Filled), Layer::Ink, 30).unwrap();
-            assert!(stand_in == filled, "{set:?}");
-        }
-    }
-
     /// The tray writes an app's letter on its tile, and cuts it out of a
-    /// solid one. No set draws the tile, so a set's stand-in decides it.
+    /// solid one: tonish's own where the style fills it, and a set's where
+    /// its drawings are shapes rather than lines, whatever the style.
     #[test]
-    fn a_tile_is_solid_where_the_style_or_its_set_s_stand_in_fills_it() {
+    fn a_tile_is_solid_where_the_style_or_its_set_fills_it() {
         let fills = |set, style, symbol| {
             let symbols = Symbols {
                 set,
@@ -2156,12 +2046,13 @@ mod tests {
         };
         let tile = Symbol::Tile;
         assert!(fills(IconSet::Tonish, IconStyle::Filled, tile));
-        assert!(fills(IconSet::Tonish, IconStyle::Soft, tile));
         assert!(!fills(IconSet::Tonish, IconStyle::Line, tile));
-        assert!(fills(IconSet::GameIcons, IconStyle::Line, tile));
-        assert!(!fills(IconSet::Solar, IconStyle::Filled, tile));
-        // A set's own drawing is no shape of tonish's to cut a letter from.
-        assert!(!fills(IconSet::GameIcons, IconStyle::Filled, Symbol::Cpu));
+        for set in IconSet::ALL.into_iter().skip(1) {
+            let shapes = FILLED.contains(&set);
+            for style in [IconStyle::Line, IconStyle::Filled] {
+                assert_eq!(fills(set, style, tile), shapes, "{set:?} in {style:?}");
+            }
+        }
     }
 
     // ── Glow's halo ──────────────────────────────────────────────────────────

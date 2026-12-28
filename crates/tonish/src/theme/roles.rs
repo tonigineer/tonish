@@ -426,7 +426,7 @@ fn luminance(c: Rgba) -> f64 {
 
 /// WCAG 2's contrast ratio, from 1 to 21
 /// (<https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio>).
-pub(super) fn contrast(a: Rgba, b: Rgba) -> f64 {
+pub(crate) fn contrast(a: Rgba, b: Rgba) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
@@ -506,6 +506,30 @@ fn gamut_map(mut c: Oklch) -> Rgba {
         }
     }
     srgb(best)
+}
+
+/// The hues a colour turns toward as it is made warmer and cooler, in
+/// OKLCH's degrees: orange, and the blue across the circle from it.
+const WARM: f64 = 55.0;
+const COOL: f64 = WARM + 180.0;
+
+/// `c` moved in OKLCH, where a step looks the same size on a dark colour
+/// and on a light one, as it doesn't in HSL: `lightness` and `chroma` added
+/// to its own, as far as black, white and grey, and its hue turned
+/// `warmth` degrees toward orange, or below 0 toward blue, and no further
+/// than there. Its opacity stays.
+pub fn moved(c: Rgba, lightness: f64, chroma: f64, warmth: f64) -> Rgba {
+    let from = oklch(c);
+    let pole = if warmth >= 0.0 { WARM } else { COOL };
+    // The shorter way round to the pole, from -180 to 180 degrees.
+    let away = (pole - from.h.to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+    let turn = away.signum() * away.abs().min(warmth.abs());
+    let to = gamut_map(Oklch {
+        l: (from.l + lightness).clamp(0.0, 1.0),
+        c: (from.c + chroma).max(0.0),
+        h: from.h + turn.to_radians(),
+    });
+    Rgba { a: c.a, ..to }
 }
 
 /// `t` of the way from `from` to `to`, in OKLab, where a mix keeps the

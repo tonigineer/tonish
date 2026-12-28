@@ -309,6 +309,8 @@ fn a_panel_in_the_middle_fits_its_components() {
             inverse_radius: 0.0,
             border: 0.0,
             border_color: Paint::Scheme,
+            glow: Config::default().border_glow,
+            gradient: Config::default().border_gradient,
         },
         shadow: Config::default().shadow,
         components: vec![Component::Spacer(32.0), Component::Spacer(32.0)],

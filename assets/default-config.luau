@@ -44,6 +44,40 @@ local settings: Settings = {
     -- "#rrggbbaa" with its opacity.
     border_color = "scheme",
 
+    -- A glow round that line: a band of colour that fades out from the line
+    -- over what lies beside it. Without a line, a border of 0, there is
+    -- nothing to glow.
+    border_glow = {
+        -- How far out from the line it fades to nothing, in pixels, from 0,
+        -- which draws none, to 32.
+        width = 0,
+
+        -- How strong it is at the line, from 0, none, to 1.
+        strength = 0.6,
+
+        -- Its colour: the line's own, "scheme", its gradient too; or as
+        -- border_color takes them, one of the scheme's by its word, or one
+        -- of its own.
+        color = "scheme",
+    },
+
+    -- A second colour for that line, which then runs from border_color to
+    -- it across the monitor, the same on everything the line goes round.
+    border_gradient = {
+        -- true draws the line in both colours.
+        on = false,
+
+        -- The colour it runs to, as border_color takes them: the colour
+        -- scheme's accent, "scheme"; another of the scheme's by its word;
+        -- or one of its own.
+        to = "alert",
+
+        -- The way it runs, in degrees: 0 down the monitor, 90 to the right,
+        -- -90 to the left and 180 up, from -180 to 180, as
+        -- shadow.direction counts them.
+        angle = 30,
+    },
+
     -- The shadow under the bar, every panel and the menus on them, the
     -- hovers, the notifications, the sound's indicator and the layout's
     -- tab, one for all of them, so that a panel's matches the bar it opens
@@ -99,10 +133,12 @@ local settings: Settings = {
         -- it when it changes.
         mode = Mode.Auto,
 
-        -- Colours of your own, up to 12, such as { "#d9665a", "#8fbf7f" },
-        -- which the settings offer beside the scheme's when you pick a
-        -- colour of the traffic's or the updates'. The settings keep a
-        -- colour among yours, and take it out again.
+        -- Colours of your own for each scheme, by the scheme's name, up to
+        -- 12 each, such as { Nord = { "#d9665a", "#8fbf7f" } }, which the
+        -- settings offer beside that scheme's when you pick a colour, as
+        -- one of the traffic's. The settings keep a colour among yours, and
+        -- take it out again. One list, such as { "#d9665a" }, is the
+        -- colours of whichever scheme is set.
         palette = {},
 
         -- The picture the settings' pictures of the desktop show, such as
@@ -2127,37 +2163,27 @@ local settings: Settings = {
     -- their headings, rows and buttons, with the buttons that close and
     -- pin them.
     icons = {
-        -- Who draws them all: IconSet.Tonish, tonish itself, or one of eighteen
-        -- open sets, each in a hand of its own: IconSet.Pixelarticons,
-        -- pixel art by Gerrit Halfmann; IconSet.Pepicons, a pencil's line
-        -- by CyCraft; IconSet.GameIcons, silhouettes from game-icons.net;
-        -- IconSet.FluentEmoji, Microsoft's emoji in their own colours;
-        -- IconSet.IconPark, a line over a fill by ByteDance;
-        -- IconSet.Solar, broken lines by 480 Design; IconSet.Kameleon,
-        -- badges in their own colours by Streamline; IconSet.Plump, plump
-        -- outlines by Streamline; IconSet.Lucide, even round lines by the
-        -- Lucide contributors; IconSet.Tabler, even round lines by Paweł
-        -- Kuna; IconSet.Phosphor, soft outlines by Phosphor Icons;
-        -- IconSet.MaterialSymbols, Google's rounded outlines;
-        -- IconSet.PhosphorFill, Phosphor's filled shapes;
-        -- IconSet.PhosphorThin, Phosphor's hairlines; IconSet.SolarDuotone,
-        -- filled shapes in two strengths of one colour by 480 Design;
-        -- IconSet.Picon, heavy blocky shapes by the Picon contributors;
-        -- IconSet.GlyphsPoly, flat shapes in their own colours by Goran
-        -- Spasojevic; or IconSet.Freehand, a pen's wobbly line by
-        -- Streamline. Where a set lacks an icon, tonish makes one from the
-        -- set's others, or draws its own in the set's manner.
+        -- Who draws them all: IconSet.Tonish, tonish itself, or one of seven
+        -- open sets, each in a manner of its own: IconSet.Lucide, even
+        -- round lines by the Lucide contributors; IconSet.PhosphorThin,
+        -- hairlines by Phosphor Icons; IconSet.PhosphorFill, Phosphor's
+        -- filled shapes; IconSet.Picon, heavy blocky shapes by the Picon
+        -- contributors; IconSet.SolarDuotone, filled shapes in two
+        -- strengths of one colour by 480 Design; IconSet.Pixelarticons,
+        -- pixel art by Gerrit Halfmann; or IconSet.GlyphsPoly, flat shapes
+        -- in their own colours by Goran Spasojevic. Every set draws every
+        -- icon: where its authors drew none, tonish made one in the set's
+        -- manner.
         set = IconSet.Tonish,
 
+        -- How tonish's own icons are drawn, in one of eight styles:
         -- IconStyle.Thin, Line, Bold or Square, lines of four weights;
         -- IconStyle.Duotone or AccentDuotone, a line over a fill in the
-        -- icon's colour or the colour scheme's accent; IconStyle.Filled or
-        -- Soft, solid shapes, Soft's with every corner rounded off; or
-        -- IconStyle.Glow, a thin line with a halo in the accent. A set
-        -- keeps its own drawing, but takes Glow's halo unless it keeps its
-        -- own colours, and what tonish draws for a set that lacks an icon
-        -- follows the set, not the style. The settings' Appearance area
-        -- shows them all, under Icons.
+        -- icon's colour or the colour scheme's accent; IconStyle.Filled,
+        -- solid shapes; or IconStyle.Glow, a thin line with a halo in the
+        -- accent. A set keeps its own drawings in every style, but takes
+        -- Glow's halo unless it keeps its own colours. The settings'
+        -- Appearance area shows them all, under Icons.
         style = IconStyle.Line,
 
         -- The box the icons on the bar fit, in pixels, from 0 to 48: 0
@@ -2170,8 +2196,7 @@ local settings: Settings = {
         -- "dimmed", the text's but fainter, "accent", "second" or "alert"
         -- from the colour scheme, or one of your own as #rrggbb. A muted
         -- speaker, a connected device, updates waiting and the workspaces
-        -- keep their own, and IconSet.FluentEmoji, Kameleon and GlyphsPoly
-        -- keep theirs.
+        -- keep their own, and IconSet.GlyphsPoly keeps its own colours.
         color = "text",
 
         -- The badges on the corners of the icons on the bar: the apps that

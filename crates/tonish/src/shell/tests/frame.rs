@@ -35,6 +35,11 @@ fn the_frame_s_tiles_never_overlap_and_cover_all_of_it() {
         "return { bar = { length = 1000, gap = 4 }, frame = { width = 8, inverse_radius = 30 } }",
         "return { bar = { length = 1900, inverse_radius = 4 }, \
          frame = { width = 8, inverse_radius = 30 } }",
+        // With the tiles that hold only the glow, beside the others.
+        "return { border = 2, border_glow = { width = 12 }, \
+         frame = { width = 8, inverse_radius = 16 } }",
+        "return { border = 3, border_glow = { width = 32 }, \
+         bar = { length = 1000, gap = 4 }, frame = { width = 8, inverse_radius = 30 } }",
     ] {
         let l = layout(text);
         let rects: Vec<_> = l.tiles.iter().chain(&l.bar).map(|t| t.rect).collect();
@@ -643,6 +648,255 @@ fn at_whole_scales_the_tiles_are_as_before() {
     }
 }
 
+/// How opaque the surfaces `lying` leave each physical pixel of DP-1, a
+/// monitor at `own` of `w` by `h` of them, row by row: each surface drawn
+/// as the engine draws it and placed as the compositor places it.
+fn shown_by(shell: &mut Shell, lying: &[Lying], own: f32, (w, h): (usize, usize)) -> Vec<u8> {
+    let zoom = shell.monitors[&DP1].config.scale;
+    let factor = own * zoom;
+    let mut shown = vec![0u8; w * h];
+    let physical = |v: i32| (v as f32 * own).round() as usize;
+    for (id, spec, at) in lying {
+        let (top, right, bottom, left) = spec.shade;
+        let across = (at[2] - at[0]) as u32 - left - right;
+        let down = (at[3] - at[1]) as u32 - top - bottom;
+        let mut scene = Scene::new();
+        let mut paint = Paint {
+            scene: &mut scene,
+            size: (across as f32 / zoom, down as f32 / zoom),
+            scale: factor,
+            time: Instant::now(),
+        };
+        shell.draw(DP1, *id, &mut paint);
+        let (x0, y0) = (physical(at[0]), physical(at[1]));
+        let (bw, bh) = (physical(at[2]) - x0, physical(at[3]) - y0);
+        let mut px = vec![0; bw * bh * 4];
+        let origin = (physical(left as i32) as i32, physical(top as i32) as i32);
+        renderer::cpu::draw_at(&mut px, bw, bh, factor, origin, &scene.shapes);
+        for y in 0..bh {
+            for x in 0..bw {
+                let over = u32::from(px[(y * bw + x) * 4 + 3]);
+                let under = &mut shown[(y0 + y) * w + x0 + x];
+                *under = (over + u32::from(*under) * (255 - over) / 255) as u8;
+            }
+        }
+    }
+    shown
+}
+
+/// The settings of a frame with a line 2 wide that glows 12 wide at full
+/// strength, round an empty bar: `frame` is the rest of them.
+fn glowing(frame: &str) -> String {
+    format!(
+        "return {{ border = 2, border_glow = {{ width = 12, strength = 1 }}, \
+         widgets = {{ left = {{}}, center = {{}}, right = {{}} }}, {frame} }}"
+    )
+}
+
+/// DP-1's frame with its bar as one surface over the whole monitor would
+/// draw it, the glow first, under the line and the fill, with its layout.
+fn as_one_surface(shell: &Shell) -> (frame::Layout, Scene) {
+    let m = &shell.monitors[&DP1];
+    let (w, h) = m.size();
+    let l = m.screen.layout((w, h)).unwrap();
+    let whole = frame::Tile {
+        rect: [Point::new(0.0, 0.0), Point::new(w, h)],
+        bar: false,
+        logical: None,
+        glow: false,
+    };
+    let mut scene = Scene::new();
+    let f = m.screen.frame.as_ref().unwrap();
+    frame::draw(
+        &mut scene,
+        &l.rim,
+        &[whole],
+        Point::default(),
+        f,
+        &shell.theme,
+    );
+    (l, scene)
+}
+
+/// Round a spanning bar, a shorter one that hangs from the frame, and a
+/// frame without sides: the frame's and the bar's surfaces, with those
+/// that hold only the glow, show together what one surface over the whole
+/// monitor would, the glow past the frame's tiles too, drawn once
+/// everywhere and nowhere cut short.
+#[test]
+fn the_frame_s_glow_falls_beside_it_without_a_seam_between_its_surfaces() {
+    let (w, h) = (1920usize, 1080usize);
+    for frame in [
+        "frame = { width = 8, inverse_radius = 16 }",
+        "bar = { length = 1000, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 }",
+        "frame = { inverse_radius = 20 }",
+    ] {
+        let source = glowing(frame);
+        let (mut shell, lying) = lying_at(&source, 1.0);
+        let shown = shown_by(&mut shell, &lying, 1.0, (w, h));
+        let (l, scene) = as_one_surface(&shell);
+        let mut px = vec![0u8; w * h * 4];
+        renderer::cpu::draw(&mut px, w, h, 1.0, &scene.shapes);
+        let mut beside = 0;
+        for (i, shown) in shown.iter().enumerate() {
+            let want = px[i * 4 + 3];
+            let (x, y) = (i % w, i / w);
+            assert!(
+                shown.abs_diff(want) <= 1,
+                "{source}: ({x}, {y}) shows {shown}, {want} as a whole"
+            );
+            let at = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+            beside += usize::from(want > 0 && l.rim.distance(at) > 1.0);
+        }
+        assert!(beside > 10_000, "{source}: {beside} pixels glow beside it");
+    }
+}
+
+/// How opaque the glow alone is at each pixel of DP-1 with the frame
+/// `frame`, row by row, beside what a plain soft band round the frame's
+/// whole edge would be, and the frame's layout.
+fn glow_alone(frame: &str) -> (frame::Layout, Vec<u8>, Vec<u8>) {
+    let (w, h) = (1920usize, 1080usize);
+    let (shell, _) = lying_at(&glowing(frame), 1.0);
+    let (l, scene) = as_one_surface(&shell);
+    let plain: Box<dyn Shape> = Box::new(renderer::Rim {
+        stroke: 12.0,
+        soft: 12.0,
+        color: scene.shapes[0].color(),
+        ..l.rim
+    });
+    let alpha = |shape: &[Box<dyn Shape>]| {
+        let mut px = vec![0u8; w * h * 4];
+        renderer::cpu::draw(&mut px, w, h, 1.0, shape);
+        px.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect::<Vec<u8>>()
+    };
+    let (glow, plain) = (alpha(&scene.shapes[..1]), alpha(&[plain]));
+    (l, glow, plain)
+}
+
+/// A frame without sides has its line past the monitor's edges, and on the
+/// monitor only where a corner curves and along the bar. A band round its
+/// whole edge would glow all along the monitor's edges, round no line: the
+/// glow fades out along each curve with the line instead, so that no
+/// surface beside the frame is needed for it but along the bar. A frame
+/// with sides, whose line never leaves the monitor, glows as the plain
+/// band does.
+#[test]
+fn the_glow_of_a_frame_without_sides_ends_where_its_line_leaves_the_monitor() {
+    let (w, h) = (1920usize, 1080usize);
+    let (l, glow, plain) = glow_alone("frame = { inverse_radius = 20 }");
+    let at = |px: &[u8], x: usize, y: usize| px[y * w + x];
+    // Below the bar, 46 thick, the corners curve 20 round: none glows along
+    // the left and right edges between the curves, nor along the bottom.
+    assert!(at(&plain, 0, 78) > 128, "{}", at(&plain, 0, 78));
+    for y in 66..h - 20 {
+        for x in [0, w - 1] {
+            assert_eq!(at(&glow, x, y), 0, "({x}, {y})");
+        }
+    }
+    for x in 20..w - 20 {
+        assert_eq!(at(&glow, x, h - 1), 0, "({x}, {})", h - 1);
+    }
+    // Along the bottom-left curve, about (20, 1060): whole at its middle,
+    // and less 10 degrees from either end, where the line is leaving.
+    let middle = at(&glow, 5, 1074);
+    assert!(middle >= 250, "{middle}");
+    for (x, y) in [(0, 1063), (16, 1079)] {
+        let near_end = at(&glow, x, y);
+        assert!((1..128).contains(&near_end), "({x}, {y}): {near_end}");
+    }
+    // The bottom corners' own tiles hold all of their glow.
+    let beside: Vec<_> = l.tiles.iter().filter(|t| t.glow).collect();
+    assert!(!beside.is_empty());
+    for tile in beside {
+        assert!(tile.rect[1].y < 540.0, "{:?}", tile.rect);
+    }
+
+    let (_, glow, plain) = glow_alone("frame = { width = 16, inverse_radius = 20 }");
+    assert!(glow.contains(&255));
+    if let Some(i) = (0..w * h).find(|i| glow[*i] != plain[*i]) {
+        let (x, y) = (i % w, i / w);
+        panic!("({x}, {y}) glows {}, {} as a band", glow[i], plain[i]);
+    }
+}
+
+/// They lie over the windows' edges, where a click is the window's.
+#[test]
+fn the_surfaces_of_the_frame_s_glow_take_no_pointer_and_keep_no_room() {
+    let frames = |text: &str| {
+        let mut shell = shell_on_dp1(text);
+        let specs = specs(&mut shell, DP1);
+        let frames: Vec<_> = specs.into_iter().filter(|s| s.name == "frame").collect();
+        frames
+    };
+    let lined = "return { border = 2, frame = { width = 8, inverse_radius = 16 } }";
+    let glowing = "return { border = 2, border_glow = { width = 12 }, \
+                   frame = { width = 8, inverse_radius = 16 } }";
+    let (plain, with) = (frames(lined), frames(glowing));
+    let beside = layout(glowing).tiles.iter().filter(|t| t.glow).count();
+    assert!(beside > 0);
+    assert_eq!(with.len(), plain.len() + beside);
+    for s in &with {
+        assert_eq!((s.exclusive, s.input, s.gpu), (-1, false, false));
+        assert_eq!(s.shade, (0, 0, 0, 0));
+    }
+    // Without a glow that shows, or a line for it to lie round, none.
+    for text in [
+        lined,
+        "return { border_glow = { width = 12 }, frame = { width = 8 } }",
+        "return { border = 2, border_glow = { width = 12, strength = 0 }, frame = { width = 8 } }",
+    ] {
+        assert!(layout(text).tiles.iter().all(|t| !t.glow), "{text}");
+    }
+}
+
+/// Each surface lays the gradient from its own corner, and all of them
+/// across the one monitor: from its top-left corner to its bottom-right
+/// at 30 degrees.
+#[test]
+fn the_bar_s_line_and_the_frame_s_meet_in_one_colour_under_a_gradient() {
+    let text = r##"return { border = 2, border_color = "#ffc40b",
+        border_gradient = { on = true, to = "#0140ff", angle = 30 },
+        frame = { width = 8 } }"##;
+    let mut shell = shell_on_dp1(text);
+    let specs = specs(&mut shell, DP1);
+    let mut axes = Vec::new();
+    for (i, spec) in specs.iter().enumerate() {
+        if spec.name != "frame" && spec.name != "panel" {
+            continue;
+        }
+        let scene = paint(&mut shell, On::Surface(DP1, SurfaceId(i)));
+        let (top, _, _, left) = spec.margin;
+        let (ox, oy) = (left as f32, top as f32);
+        let lines: Vec<_> = scene.shapes.iter().filter_map(|s| s.gradient()).collect();
+        assert!(!lines.is_empty(), "{} at {:?}", spec.name, spec.margin);
+        for g in lines {
+            let axis = [g.p0.x + ox, g.p0.y + oy, g.p1.x + ox, g.p1.y + oy];
+            axes.push((spec.name, axis, g.to));
+        }
+    }
+    assert!(axes.iter().any(|(name, ..)| *name == "panel"));
+    assert!(axes.iter().filter(|(name, ..)| *name == "frame").count() >= 3);
+    let (_, first, to) = axes[0];
+    for (name, axis, other) in &axes {
+        let apart = (0..4)
+            .map(|i| (axis[i] - first[i]).abs())
+            .fold(0.0, f32::max);
+        assert!(apart < 0.01, "{name}: {axis:?}, not {first:?}");
+        assert_eq!(*other, to, "{name}");
+    }
+    assert_eq!(to, renderer::Rgba::from_hex(0x0140ff, 1.0));
+    // The foot of each corner on the axis is one of its ends.
+    let [x0, y0, x1, y1] = first;
+    let (ax, ay) = (x1 - x0, y1 - y0);
+    let along = |x: f32, y: f32| ((x - x0) * ax + (y - y0) * ay) / (ax * ax + ay * ay);
+    assert!(along(0.0, 0.0).abs() < 1e-4 && (along(1920.0, 1080.0) - 1.0).abs() < 1e-4);
+}
+
 /// Each surface drawn as the engine draws it and placed as the compositor
 /// places it, on the physical pixels of a monitor at 1.25: every pixel
 /// inside the frame's and the bar's shape is covered whole, those along
@@ -658,33 +912,7 @@ fn at_a_scale_of_1_25_no_pixel_between_the_frame_s_surfaces_shows_through() {
             let (mut shell, lying) = lying_at(&source, own);
             let zoom = shell.monitors[&DP1].config.scale;
             let factor = own * zoom;
-            let mut shown = vec![0u8; w * h];
-            let physical = |v: i32| (v as f32 * own).round() as usize;
-            for (id, spec, at) in &lying {
-                let (top, right, bottom, left) = spec.shade;
-                let across = (at[2] - at[0]) as u32 - left - right;
-                let down = (at[3] - at[1]) as u32 - top - bottom;
-                let mut scene = Scene::new();
-                let mut paint = Paint {
-                    scene: &mut scene,
-                    size: (across as f32 / zoom, down as f32 / zoom),
-                    scale: factor,
-                    time: Instant::now(),
-                };
-                shell.draw(DP1, *id, &mut paint);
-                let (x0, y0) = (physical(at[0]), physical(at[1]));
-                let (bw, bh) = (physical(at[2]) - x0, physical(at[3]) - y0);
-                let mut px = vec![0; bw * bh * 4];
-                let origin = (physical(left as i32) as i32, physical(top as i32) as i32);
-                renderer::cpu::draw_at(&mut px, bw, bh, factor, origin, &scene.shapes);
-                for y in 0..bh {
-                    for x in 0..bw {
-                        let over = u32::from(px[(y * bw + x) * 4 + 3]);
-                        let under = &mut shown[(y0 + y) * w + x0 + x];
-                        *under = (over + u32::from(*under) * (255 - over) / 255) as u8;
-                    }
-                }
-            }
+            let shown = shown_by(&mut shell, &lying, own, (w, h));
             let m = &shell.monitors[&DP1];
             let l = m.screen.layout(m.size()).unwrap();
             for y in 0..h {

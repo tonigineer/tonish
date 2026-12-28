@@ -5,7 +5,7 @@
 use renderer::Rgba;
 
 use super::super::overrides::add_rect;
-use super::super::paints::{paint_rects, sheet_cells};
+use super::super::paints::paint_rects;
 use super::*;
 use crate::config::{Mode, Paint, Role};
 use crate::theme::{Theme, schemes};
@@ -207,9 +207,15 @@ fn a_colour_from_the_sheet_sets_the_override_of_its_side() {
     let box_ = s.sheet(size());
     let sheet = s.laid_sheet(box_);
     let light = schemes::named("Nord").light.theme;
-    let want = sheet_cells(&light, &config.theme.palette, None, true, false, box_);
-    let paints = |cells: &[(Paint, [Point; 2])]| cells.iter().map(|c| c.0).collect::<Vec<_>>();
-    assert_eq!(paints(&sheet.cells), paints(&want.cells));
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    for role in [Role::Accent, Role::Surface, Role::Raised] {
+        let (_, cell) = (sheet.cells.iter())
+            .find(|c| c.0 == Paint::Role(role))
+            .unwrap_or_else(|| panic!("no {role:?} in the sheet"));
+        let dot = (scene.shapes.iter())
+            .any(|shape| shape.color() == role.of(&light) && inside(shape.bounds(), *cell));
+        assert!(dot, "{role:?} as Nord's light side has it");
+    }
     let raised = (sheet.cells.iter())
         .find(|c| c.0 == Paint::Role(Role::Raised))
         .expect("a background's sheet offers the backgrounds");

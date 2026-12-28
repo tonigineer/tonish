@@ -165,6 +165,7 @@ pub fn rim() -> Rim {
         }),
         inset: 0.0,
         stroke: 0.0,
+        soft: 0.0,
         clip: [Point::new(0.0, 0.0), Point::new(60.0, 40.0)],
         color: orange(),
     }
@@ -468,6 +469,7 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
         } else {
             dice.between(0.5, 3.0)
         },
+        soft: 0.0,
         clip: [
             Point::new(rect.p0.x - 1.0 + dice.between(0.0, dx), rect.p0.y - 1.0),
             Point::new(rect.p1.x + 1.0 - dice.between(0.0, dx), rect.p1.y + 1.0),
@@ -558,10 +560,11 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
     } else {
         shape
     };
-    // Last, so that the shape, its window and its fade stay those the seeds
-    // gave before there were shadows. A fade narrower than half a pixel
-    // would turn the backends' rounding of the distance into whole steps.
-    if dice.roll() < 1.0 / 6.0 {
+    // Last of what the scene's dice roll, so that the shape, its window and
+    // its fade stay those the seeds gave before there were shadows. A fade
+    // narrower than half a pixel would turn the backends' rounding of the
+    // distance into whole steps.
+    let shape: Box<dyn Shape> = if dice.roll() < 1.0 / 6.0 {
         let offset = Point::new(dice.between(-8.0, 8.0), dice.between(-8.0, 8.0));
         let softness = if dice.roll() < 0.2 {
             0.0
@@ -569,7 +572,24 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
             dice.between(0.5, 16.0)
         };
         let color = Rgba::from_rgb(0, 0, 0, dice.between(0.05, 1.0));
-        return Box::new(shape.shadow(offset, softness, color));
+        Box::new(shape.shadow(offset, softness, color))
+    } else {
+        shape
+    };
+    // Over a shadow too, which is how a glow is painted: a shadow over a
+    // gradient would drop it, drawing in a colour of its own. Rolled by
+    // dice of its own, started where the scene's are, so that every scene
+    // stays the one its seed gave before there were gradients: a roll more
+    // of the scene's would change every shape after this one. The axis may
+    // end anywhere, on the buffer or off it. An xorshift never leaves 0.
+    let dice = &mut Dice((dice.0 ^ 0x5bd1_e995).max(1));
+    if dice.roll() < 0.2 {
+        let opacity = if dice.roll() < 0.5 { 1.0 } else { dice.roll() };
+        let to = Rgba::from_rgb(channel(dice), channel(dice), channel(dice), opacity);
+        let end =
+            |dice: &mut Dice| Point::new(dice.between(-5.0, w + 5.0), dice.between(-5.0, h + 5.0));
+        let (p0, p1) = (end(dice), end(dice));
+        return Box::new(shape.across(to, p0, p1));
     }
     shape
 }

@@ -73,7 +73,7 @@ fn a_row_shows_only_where_it_applies() {
         s.take(&off);
         assert!(s.placed(FLOATING, row.path).is_none(), "{}", row.path);
         // Drawn with other settings, it is back.
-        drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Solar);
+        drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Lucide);
         assert!(s.placed(FLOATING, row.path).is_some(), "{}", row.path);
     }
 }
@@ -306,10 +306,10 @@ fn a_part_its_tab_brought_up_stays_under_the_strip_as_a_row_above_it_goes() {
     let row = above.find(|r| r.when.is_some()).unwrap();
     let (on, off) = both_ways(row.path);
     let mut s = showing(system, 2, &on);
-    drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Solar);
+    drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Lucide);
     let before = s.lay(FLOATING).start(2);
     assert_eq!(s.scrolled().at, before);
-    drawn_in(&mut s, FLOATING, &off, &none(), IconSet::Solar);
+    drawn_in(&mut s, FLOATING, &off, &none(), IconSet::Lucide);
     let after = s.lay(FLOATING).start(2);
     assert!(after < before, "{} took no room", row.path);
     assert_eq!((s.part().name, s.scrolled().at), ("Disks", after));

@@ -2,7 +2,8 @@
 //! 24-unit grid in the same parts as tonish's own symbols, so that each is
 //! drawn in every style and in the icons' colour as the rest of the bar's
 //! icons are, rather than in the app's own colours and weight. No set draws
-//! an app's logo, so every set takes these.
+//! an app's logo, so each set has a drawing of these shapes in its manner
+//! in `assets/icons/tonish/`, and Glyphs Poly's is in the app's colour.
 //!
 //! Each was traced from the app's own icon on the desktop it was made on:
 //! the theme's (`/usr/share/icons/hicolor/*/apps/` for Nextcloud,

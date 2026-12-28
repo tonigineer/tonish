@@ -120,29 +120,17 @@ export type IconStyle =
     | "duotone"
     | "accent_duotone"
     | "filled"
-    | "soft"
     | "glow"
 
 export type IconSet =
     "tonish"
-    | "pixelarticons"
-    | "pepicons"
-    | "game_icons"
-    | "fluent_emoji"
-    | "icon_park"
-    | "solar"
-    | "kameleon"
-    | "plump"
     | "lucide"
-    | "tabler"
-    | "phosphor"
-    | "material_symbols"
-    | "phosphor_fill"
     | "phosphor_thin"
-    | "solar_duotone"
+    | "phosphor_fill"
     | "picon"
+    | "solar_duotone"
+    | "pixelarticons"
     | "glyphs_poly"
-    | "freehand"
 
 export type Radius = number | {
     top_left: number?,
@@ -192,6 +180,16 @@ export type Settings = {
     scale: number?,
     border: number?,
     border_color: string?,
+    border_glow: {
+        width: number?,
+        strength: number?,
+        color: string?,
+    }?,
+    border_gradient: {
+        on: boolean?,
+        to: string?,
+        angle: number?,
+    }?,
     shadow: {
         strength: number?,
         softness: number?,
@@ -206,7 +204,7 @@ export type Settings = {
     theme: {
         scheme: string?,
         mode: Mode?,
-        palette: { string }?,
+        palette: ({ string } | { [string]: { string } })?,
         wallpaper: string?,
         apps: {
             gtk: boolean?,
@@ -791,31 +789,34 @@ declare IconStyle: {
     Duotone: IconStyle,
     AccentDuotone: IconStyle,
     Filled: IconStyle,
-    Soft: IconStyle,
     Glow: IconStyle,
     Shell: "shell",
 }
 
 declare IconSet: {
     Tonish: IconSet,
-    Pixelarticons: IconSet,
-    Pepicons: IconSet,
-    GameIcons: IconSet,
-    FluentEmoji: IconSet,
-    IconPark: IconSet,
-    Solar: IconSet,
-    Kameleon: IconSet,
-    Plump: IconSet,
     Lucide: IconSet,
+    PhosphorThin: IconSet,
+    PhosphorFill: IconSet,
+    Picon: IconSet,
+    SolarDuotone: IconSet,
+    Pixelarticons: IconSet,
+    GlyphsPoly: IconSet,
+    -- Old names, of sets that went. Each reads as the nearest set that
+    -- stays: Tabler, Phosphor, MaterialSymbols, Solar, Plump, IconPark and
+    -- Pepicons as Lucide, Freehand as PhosphorThin, GameIcons as Picon, and
+    -- FluentEmoji and Kameleon as GlyphsPoly.
     Tabler: IconSet,
     Phosphor: IconSet,
     MaterialSymbols: IconSet,
-    PhosphorFill: IconSet,
-    PhosphorThin: IconSet,
-    SolarDuotone: IconSet,
-    Picon: IconSet,
-    GlyphsPoly: IconSet,
+    Solar: IconSet,
+    Plump: IconSet,
+    IconPark: IconSet,
+    Pepicons: IconSet,
     Freehand: IconSet,
+    GameIcons: IconSet,
+    FluentEmoji: IconSet,
+    Kameleon: IconSet,
     Shell: "shell",
 }
 

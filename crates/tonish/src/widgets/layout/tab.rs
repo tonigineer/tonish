@@ -165,6 +165,8 @@ impl Look {
             inverse_radius: c.hover.inverse_radius,
             border: c.border,
             border_color: c.border_color,
+            glow: c.border_glow,
+            gradient: c.border_gradient,
         };
         let depth = (2.0 * ACROSS + DASH) * k;
         let side = layout.side * k;
@@ -280,7 +282,7 @@ pub(crate) fn surface(look: &Look, hang: &Hang) -> SurfaceSpec {
         size: ((p1.x - p0.x) as u32, (p1.y - p0.y).max(1.0) as u32),
         exclusive: -1,
         margin,
-        shade: look.shadow.band(anchor, margin),
+        shade: look.edges.band(&look.shadow, anchor, margin),
         input: false,
         through: None,
         gpu: false,
@@ -313,9 +315,12 @@ pub(crate) fn draw(
     let grow = tab.spring.value;
     let deep = look.depth() * grow.max(0.0);
     let badge = Badge::lined(&look.edges, (a0, a1), 0.0, deep);
-    let outline = look.edges.line_color(pen.theme);
+    let outline = look.edges.line(pen.theme, pen.place);
     // Faded in as it comes out, as a hover's is.
     badge.shadow(scene, edge, &look.shadow.faded(grow.clamp(0.0, 1.0)));
+    if let Some(glow) = look.edges.glow(pen.theme, pen.place) {
+        badge.glow(scene, edge, &glow.faded(grow));
+    }
     badge.draw(scene, edge, look.edges.border, -edge.overlap, fill, outline);
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {

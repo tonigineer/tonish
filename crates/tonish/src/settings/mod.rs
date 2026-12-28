@@ -59,6 +59,7 @@ mod profiles;
 mod schemes;
 mod scroll;
 mod search;
+mod steps;
 #[cfg(test)]
 mod tests;
 
@@ -342,6 +343,11 @@ pub struct Settings {
     /// The colour the picker of any colour shows, while it is open in the
     /// sheet, the part of it held, and its pixels as last drawn.
     mixing: Option<mixer::Hsv>,
+    /// The colour the picker's steps' buttons started from, and the steps
+    /// they have made from it: as many steps back give that colour again,
+    /// which a step from each colour on the way, rounded to its channels,
+    /// would not.
+    stepped_from: Option<(renderer::Rgba, steps::Steps)>,
     held_mix: Option<mixer::Mix>,
     swatches: Option<mixer::Swatches>,
     /// How far down each memory part's list is scrolled, in pixels.
@@ -621,7 +627,7 @@ impl Settings {
             return Response::Redraw;
         }
         if let Some(kind) = self.picking {
-            return self.press_picker(kind, hit);
+            return self.press_picker(kind, hit, config);
         }
         if self.schemes {
             return self.press_schemes(hit);
@@ -670,7 +676,9 @@ impl Settings {
         match hit {
             None | Some(Hit::Sheet) | Some(Hit::Look(_)) | Some(Hit::Scheme(_))
             | Some(Hit::Paint(_)) | Some(Hit::Label(_)) => Response::Nothing,
-            Some(Hit::AnyColour | Hit::Mix(_) | Hit::HexField | Hit::Keep) => Response::Nothing,
+            Some(Hit::AnyColour | Hit::Mix(_) | Hit::HexField | Hit::Keep | Hit::Step(..)) => {
+                Response::Nothing
+            }
             Some(Hit::SchemeButton) => {
                 self.schemes = true;
                 Response::Redraw

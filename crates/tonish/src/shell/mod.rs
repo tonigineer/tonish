@@ -304,6 +304,18 @@ impl Monitor {
         engine::lands(&spec, self.output.size, self.config.scale)
     }
 
+    /// Where the box of the surface `spec` asks for lies on the monitor,
+    /// for what it draws across the monitor, as the line's gradient.
+    pub fn place(&self, spec: &engine::SurfaceSpec) -> crate::hang::Place {
+        let zoom = self.config.scale;
+        let l = engine::lands(spec, self.output.size, zoom);
+        let app = |at: i32, band: i32| (at + band) as f32 / zoom;
+        crate::hang::Place {
+            origin: Point::new(app(l.at.0, l.band.0), app(l.at.1, l.band.1)),
+            screen: self.size(),
+        }
+    }
+
     /// Where `panel`'s box shows on the monitor, by its top-left and
     /// bottom-right corners, in tonish's pixels: what the popup draws
     /// against it, or of it, meets what its own surface draws to the

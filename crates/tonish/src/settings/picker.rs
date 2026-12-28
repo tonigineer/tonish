@@ -5,6 +5,7 @@ use super::draw::Card;
 use super::layout::{Hit, rect};
 use super::*;
 use crate::config::{self, Config};
+use crate::fonts::Family;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{IconStyle, Symbol, Symbols};
 use crate::looks::{self, Look};
@@ -123,8 +124,16 @@ pub(super) fn look_rect(sheet @ [s0, s1]: [Point; 2], kind: Kind, i: usize) -> [
 
 impl Settings {
     /// A press on `hit` while the picker for `kind` is open.
-    pub(super) fn press_picker(&mut self, kind: Kind, hit: Option<Hit>) -> Response {
+    pub(super) fn press_picker(
+        &mut self,
+        kind: Kind,
+        hit: Option<Hit>,
+        config: &Config,
+    ) -> Response {
         match hit {
+            // A dimmed style would change nothing the set draws, so it takes
+            // no press, and the picker stays open for one that does.
+            Some(Hit::Look(i)) if dimmed(kind, i, config) => Response::Nothing,
             Some(Hit::Look(i)) => {
                 self.picking = None;
                 Response::Change(kind.changes(i))
@@ -152,17 +161,21 @@ impl Settings {
         card.fill(s, 10.0, card.ink(0.05));
         let [s0, _] = s;
         let title = card.at(s0.x + 14.0, s0.y + 16.0);
-        card.write(
-            kind.name(),
-            title,
-            Align::Start,
-            self.m.small(),
-            card.ink(0.5),
-        );
+        let title_ink = card.ink(0.5);
+        card.write(kind.name(), title, Align::Start, self.m.small(), title_ink);
+        if let Some(note) = note(kind, config) {
+            let size = self.m.small();
+            let from = 14.0 + card.pen.width(kind.name(), size) + card.pen.width("  ", size);
+            let room = s[1].x - s0.x - from - 14.0;
+            let note = card.pen.fit_in(Family::Sans, &note, room, size);
+            let at = card.at(s0.x + from, s0.y + 16.0);
+            card.write(&note, at, Align::Start, size, card.ink(0.35));
+        }
         let chosen = kind.chosen(config);
         for i in 0..kind.count() {
             let r = look_rect(s, kind, i);
-            let a = if self.lit(Hit::Look(i)) { 0.09 } else { 0.05 };
+            let lit = self.lit(Hit::Look(i)) && !dimmed(kind, i, config);
+            let a = if lit { 0.09 } else { 0.05 };
             card.fill(r, 8.0, card.ink(a));
             let [r0, r1] = r;
             if chosen == Some(i) {
@@ -171,16 +184,73 @@ impl Settings {
             let label = format!("{} {}", i + 1, kind.option_name(i));
             let top = card.at(r0.x + 10.0, r0.y + 12.0);
             // The icons' boxes are as narrow as their samples, which the
-            // longest names, Streamline Kameleon's and Streamline Freehand's
-            // in a wide font, outgrow.
+            // longest name, Solar Bold Duotone's in a wide font, outgrows.
             let (size, room) = (self.m.small(), r1.x - r0.x - 20.0);
             let size = size * (room / card.pen.width(&label, size)).min(1.0);
-            card.write(&label, top, Align::Start, size, card.ink(0.8));
+            let strength = if dimmed(kind, i, config) { DIMMED } else { 1.0 };
+            card.write(&label, top, Align::Start, size, card.ink(0.8 * strength));
             let bottom = card.at(r0.x + 10.0, r1.y - foot(kind));
             let width = r1.x - r0.x - 20.0;
+            let fade = card.fade;
+            card.fade *= strength;
             preview(card, (kind, i), config, bottom, width, Align::Start);
+            card.fade = fade;
         }
     }
+}
+
+/// How strongly a style the applied set draws as plainly as Line shows,
+/// its name and its sample, against one the set draws in a way of its own.
+const DIMMED: f32 = 0.4;
+
+/// The set and the style option `i` of `kind`'s would draw the icons in:
+/// the applied set in each style, and each set in the style chosen. The
+/// shell's, a widget's first option, gives what the shell has of it.
+fn drawn_in(kind: Kind, i: usize, config: &Config) -> (IconSet, IconStyle) {
+    let (set, style) = kind.icons(config);
+    match (kind, kind.option_value(i)) {
+        (Kind::Icons(_), config::SHELL) => (set, config.icons.style),
+        (_, config::SHELL) => (config.icons.set, style),
+        (Kind::Icons(_), value) => (set, style_of(value).unwrap_or(style)),
+        (_, value) => (set_of(value).unwrap_or(set), style),
+    }
+}
+
+/// Whether option `i` is a style that does nothing in the applied icon
+/// set, which shows dimmed and takes no press: one the set draws as it
+/// draws Line. Which styles are dimmed must not change with the choice, or
+/// a style could be pressed at one time and not at another, so three are
+/// never dimmed whatever the set: the chosen one, Line itself where the
+/// set takes Glow's halo, which is the way back from Glow, and the shell's
+/// in a widget's picker, which is the way back from a style of its own.
+fn dimmed(kind: Kind, i: usize, config: &Config) -> bool {
+    let Kind::Icons(_) = kind else {
+        return false;
+    };
+    let (set, style) = drawn_in(kind, i, config);
+    let takes_glow = !IconStyle::Glow.same_in(IconStyle::Line, set);
+    let plain = style == IconStyle::Line && takes_glow;
+    kind.chosen(config) != Some(i)
+        && kind.option_value(i) != config::SHELL
+        && set != IconSet::Tonish
+        && !plain
+        && style.same_in(IconStyle::Line, set)
+}
+
+/// What a style's picker says beside its name while an icon set is
+/// applied, whose drawings take no style but Glow's halo, and none at all
+/// where the set keeps its own colours.
+fn note(kind: Kind, config: &Config) -> Option<String> {
+    let Kind::Icons(_) = kind else {
+        return None;
+    };
+    let (set, _) = kind.icons(config);
+    let takes = match set {
+        IconSet::Tonish => return None,
+        _ if IconStyle::Glow.same_in(IconStyle::Line, set) => "takes no style",
+        _ => "takes only Glow's halo",
+    };
+    Some(format!("{} {takes}", set.name()))
 }
 
 /// The style the settings write as `value`.
@@ -210,15 +280,7 @@ pub(super) fn preview(
     let x = |w: f32| if align == Align::End { at.x - w } else { at.x };
     match kind {
         Kind::Icons(_) | Kind::IconSet(_) => {
-            // A set shows every style alike but Glow, so the styles show in
-            // tonish's own icons, and the sets in the style chosen. The
-            // shell's, a widget's first option, shows as the shell has it.
-            let (set, style) = kind.icons(config);
-            let (set, style) = match (kind, kind.option_value(i)) {
-                (_, config::SHELL) => (config.icons.set, config.icons.style),
-                (Kind::Icons(_), value) => (IconSet::Tonish, style_of(value).unwrap_or(style)),
-                (_, value) => (set_of(value).unwrap_or(set), style),
-            };
+            let (set, style) = drawn_in(kind, i, config);
             let symbols = Symbols {
                 set,
                 style,

@@ -346,7 +346,13 @@ fn strip_rect(p: &Placed) -> [Point; 2] {
 /// The colour of hue `h`, in degrees, at its fullest, as the strip shows
 /// it.
 fn hue(h: f32) -> Rgba {
-    Hsv { h, s: 1.0, v: 1.0 }.rgba()
+    Hsv {
+        h,
+        s: 1.0,
+        v: 1.0,
+        a: 1.0,
+    }
+    .rgba()
 }
 
 fn list(colors: &[Rgba]) -> Value {

@@ -155,6 +155,7 @@ impl Own {
             controls: pen.controls,
             icons: icons.unwrap_or_else(|| self.symbols.clone()),
             shadow: pen.shadow,
+            place: pen.place,
         });
         if let Some((_, shell)) = &self.font {
             pen.fonts.choose(shell);
@@ -273,6 +274,7 @@ mod tests {
                 controls: pen.controls,
                 icons: pen.icons.clone(),
                 shadow: pen.shadow,
+                place: pen.place,
             };
             let mut scene = Scene::new();
             let draw = |pen: &mut Pen| w.draw_panel(&mut scene, rect, 1.0, None, pen);
@@ -551,7 +553,11 @@ mod tests {
                 && matches!(d.symbol, Symbol::Battery | Symbol::BatteryOff)
         };
         for (look, set, style) in [
-            ("{ icons = { set = IconSet.Solar } }", IconSet::Solar, None),
+            (
+                "{ icons = { set = IconSet.Lucide } }",
+                IconSet::Lucide,
+                None,
+            ),
             (
                 "{ icons = { style = IconStyle.Filled } }",
                 IconSet::Tonish,
@@ -575,14 +581,14 @@ mod tests {
 
     #[test]
     fn its_panel_s_icons_take_the_set_too() {
-        let own = looking("{ icons = { set = IconSet.Solar } }", "");
+        let own = looking("{ icons = { set = IconSet.Lucide } }", "");
         let mut drawn = 0;
         for name in widgets() {
             let Some((_, icons)) = on_card(name, &own) else {
                 continue;
             };
             for d in &icons {
-                assert_eq!(d.set, IconSet::Solar, "{name}: {:?}", d.symbol);
+                assert_eq!(d.set, IconSet::Lucide, "{name}: {:?}", d.symbol);
             }
             drawn += icons.len();
         }

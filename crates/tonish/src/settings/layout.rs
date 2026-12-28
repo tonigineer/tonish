@@ -104,10 +104,12 @@ pub(super) enum Hit {
     AddOverride(bool),
     Override(crate::config::Role),
     /// In the sheet of colours: the + beside Yours, which opens the picker
-    /// of any colour, a part of the picker, the field of its hex, and its
-    /// button that keeps the colour among the user's own.
+    /// of any colour, a part of the picker, a button of it that changes its
+    /// colour by a step along an axis, a step on where true, the field of
+    /// its hex, and its button that keeps the colour among the user's own.
     AnyColour,
     Mix(super::mixer::Mix),
+    Step(super::steps::Axis, bool),
     HexField,
     Keep,
     /// The open picker, between its looks.
@@ -588,7 +590,7 @@ impl Settings {
         self.take_lists(config);
         self.previews.take(config);
         self.take_presets(config);
-        self.palette = config.theme.palette.clone();
+        self.palette = (config.theme.palette).of(&config.theme.scheme).to_vec();
         self.own = Some(crate::theme::schemes::named(&config.theme.scheme));
         self.left_out = (areas::rows())
             .filter(|r| {

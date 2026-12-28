@@ -290,7 +290,7 @@ fn the_search_finds_as_it_is_typed_and_keeps_what_it_holds() {
     // Left with Enter and pressed again, it is typed into from its end.
     s.key(Key::Enter);
     glided(&mut s, FLOATING);
-    drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Solar);
+    drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Lucide);
     let field = amid(s.search_rect(FLOATING));
     assert_eq!(s.hit(field, FLOATING, &none()), Some(Hit::Search));
     s.press(field, window(FLOATING), &config, SCREEN, &none());

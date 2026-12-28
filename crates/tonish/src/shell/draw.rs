@@ -4,9 +4,8 @@ use renderer::{Point, Scene, Window};
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
-use crate::config;
 use crate::frame::{self, Tile};
-use crate::hang::Edges;
+use crate::hang::Place;
 use crate::icons::symbols::Symbols;
 use crate::landing;
 use crate::liquid;
@@ -76,19 +75,18 @@ impl Shell {
                 Piece::Panel(_)
                     if self.carried(out, surface) || self.column_carries(out, surface) => {}
                 Piece::Panel(p) => {
+                    // On the frame's grid its surface starts on a whole
+                    // physical pixel and its box a band inside that, which
+                    // the engine rounds to one: up to half a physical pixel
+                    // from where the panel has it, by which a line of the
+                    // frame would step where it runs on from a tile.
+                    let origin = if screen.frame.is_some_and(|f| f.gridded()) {
+                        monitor.shows(p)[0]
+                    } else {
+                        let (x, y) = p.origin(size);
+                        landing::point(Point::new(x, y), monitor.config.scale)
+                    };
                     if let Some(l) = &layout {
-                        // On the frame's grid its surface starts on a whole
-                        // physical pixel and its box a band inside that,
-                        // which the engine rounds to one: up to half a
-                        // physical pixel from where the panel has it, by
-                        // which a line of the frame would step where it
-                        // runs on from a tile.
-                        let origin = if screen.frame.is_some_and(|f| f.gridded()) {
-                            monitor.shows(p)[0]
-                        } else {
-                            let (x, y) = p.origin(size);
-                            landing::point(Point::new(x, y), monitor.config.scale)
-                        };
                         frame(paint.scene, &l.bar, origin);
                     }
                     let now = Zoned::now();
@@ -100,6 +98,10 @@ impl Shell {
                         controls: monitor.config.controls,
                         icons: Symbols::from_config(&monitor.config),
                         shadow: monitor.config.shadow,
+                        place: Some(Place {
+                            origin,
+                            screen: size,
+                        }),
                     };
                     p.draw(paint.scene, paint.size, &mut pen);
                 }
@@ -209,7 +211,15 @@ impl Shell {
                 Some(b) if own == Some(p.edge) => b,
                 _ => p.edge,
             };
-            liquid::add(&mut layers, &edge, bar.as_ref(), &look, &pose, &self.theme);
+            liquid::add(
+                &mut layers,
+                &edge,
+                bar.as_ref(),
+                &look,
+                &pose,
+                &self.theme,
+                Some(Place::whole(m.size())),
+            );
             if own.is_some() && !bars.contains(&p.spec.parent.1) {
                 bars.push(p.spec.parent.1);
             }
@@ -231,6 +241,7 @@ impl Shell {
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
+            place: Some(Place::whole(m.size())),
         };
         // The hovers' badges before the liquid, so that the panel a click on
         // the widget opens grows out of the bar over its badge and the
@@ -267,11 +278,7 @@ impl Shell {
                 // Its line runs on from the bar's, in the bar's colours:
                 // on its card, the widget's own colour takes the accent's
                 // place, which a line in the accent would take on too.
-                let bar = crate::panel::bar_edges(&m.config);
-                let bar = Edges {
-                    border_color: config::Paint::Own(bar.line_color(pen.theme)),
-                    ..bar
-                };
+                let bar = crate::panel::bar_edges(&m.config).resolved(pen.theme);
                 let flush = super::place::hover_flush(p, hover::line(&look, bar));
                 Own::of(name, &m.config).on_card(&mut pen, |pen| {
                     hover::draw_badge(
@@ -477,6 +484,7 @@ impl Shell {
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
             shadow: m.config.shadow,
+            place: Some(Place::whole(m.size())),
         };
         Own::of(name, &m.config).on_card(&mut pen, |pen| {
             w.draw_fullscreen(paint.scene, rect, pointer, pen);

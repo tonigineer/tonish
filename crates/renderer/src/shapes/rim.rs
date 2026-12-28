@@ -1,5 +1,5 @@
 use super::sdf::{clipped, round_union, rounded_box};
-use super::{Shape, center_half, longer, merged, stretch};
+use super::{Shape, Window, center_half, longer, merged, stretch};
 use crate::scene::{Point, Rgba};
 
 /// The space between a rectangle's edge and a rounded rectangle inside it,
@@ -31,6 +31,11 @@ pub struct Rim {
     pub inset: f32,
     /// Above 0, only a band this wide round its edge.
     pub stroke: f32,
+    /// The width of the fade across its edge, as [`Shape::soft`] has it. A
+    /// soft rim shows through `clip` as its window, which cuts its coverage
+    /// square, where the clip folded into the distance would fade along
+    /// every cut and leave a seam between the parts.
+    pub soft: f32,
     pub clip: [Point; 2],
     pub color: Rgba,
 }
@@ -122,7 +127,19 @@ impl Shape for Rim {
         } else {
             d
         };
-        clipped(d, self.clip, p)
+        if self.soft > 0.0 {
+            d
+        } else {
+            clipped(d, self.clip, p)
+        }
+    }
+
+    fn soft(&self) -> f32 {
+        self.soft
+    }
+
+    fn window(&self) -> Option<Window> {
+        (self.soft > 0.0).then(|| Window::new(self.clip))
     }
 
     /// A band has no solid stretch of any length worth the trouble.
@@ -131,7 +148,8 @@ impl Shape for Rim {
         if self.stroke > 0.0 || y < c0.y + depth || y > c1.y - depth {
             return None;
         }
-        let s = self.solid(y, depth + self.inset)?;
+        // Half the softness deeper, where the fade is whole.
+        let s = self.solid(y, depth + self.soft / 2.0 + self.inset)?;
         stretch(s[0].max(c0.x + depth), s[1].min(c1.x - depth))
     }
 
@@ -139,6 +157,7 @@ impl Shape for Rim {
     /// [`Outline`](super::Outline), which is what makes a border round a
     /// large shape cheap.
     fn hole(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
+        let depth = depth + self.soft / 2.0;
         let s = if self.stroke > 0.0 {
             let half = self.stroke / 2.0 + depth;
             longer(
@@ -156,7 +175,89 @@ impl Shape for Rim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shapes::fixtures::rim;
+    use crate::cpu;
+    use crate::shapes::fixtures::{rim, rim_part};
+
+    /// A rim round a box 60 by 40 that reaches 10 past it on every side,
+    /// as a frame's past its monitor, so that only its inner edge, 4 in,
+    /// falls on the box.
+    fn framing() -> Rim {
+        Rim {
+            outer: [Point::new(-10.0, -10.0), Point::new(70.0, 50.0)],
+            ..rim()
+        }
+    }
+
+    fn drawn(shapes: Vec<Box<dyn Shape>>, scale: f32) -> Vec<u8> {
+        let (w, h) = ((60.0 * scale) as usize, (40.0 * scale) as usize);
+        let mut px = vec![0u8; w * h * 4];
+        cpu::draw(&mut px, w, h, scale, &shapes);
+        px
+    }
+
+    /// Whole 2 inside its inner edge at 4, half on it and nothing 2 past
+    /// it, as a shadow fades.
+    #[test]
+    fn a_soft_rim_fades_across_its_width_centred_on_its_edge() {
+        let r = Rim {
+            joined: None,
+            soft: 4.0,
+            ..framing()
+        };
+        assert_eq!(r.soft(), 4.0);
+        let px = drawn(vec![Box::new(r)], 1.0);
+        let a: Vec<u8> = (px.as_chunks::<4>().0[20 * 60..][..60].iter())
+            .map(|p| p[3])
+            .collect();
+        assert_eq!(a[..2], [255; 2]);
+        assert_eq!(a[6..54], [0; 48]);
+        assert!(a[2] > a[3] && a[3] > a[4] && a[4] > a[5], "{a:?}");
+        for (inside, outside) in [(3, 4), (2, 5)] {
+            let sum = a[inside] as i32 + a[outside] as i32;
+            assert!((sum - 255).abs() <= 1, "{inside} {outside}: {a:?}");
+        }
+    }
+
+    /// A fill and a band, each cut in four at whole pixels: a clip folded
+    /// into the distance would fade along every cut.
+    #[test]
+    fn two_tiles_of_a_soft_rim_draw_what_one_draws_whole() {
+        let fill = Rim {
+            soft: 5.0,
+            ..framing()
+        };
+        let band = Rim {
+            stroke: 5.0,
+            ..fill
+        };
+        for whole in [fill, band] {
+            for scale in [1.0, 2.0] {
+                let tiles = [(0.0, 0.0), (30.0, 0.0), (0.0, 20.0), (30.0, 20.0)]
+                    .map(|(x, y)| Rim {
+                        clip: [Point::new(x, y), Point::new(x + 30.0, y + 20.0)],
+                        ..whole
+                    })
+                    .map(|tile| Box::new(tile) as Box<dyn Shape>);
+                assert!(
+                    drawn(tiles.into(), scale) == drawn(vec![Box::new(whole)], scale),
+                    "stroke {} at scale {scale}",
+                    whole.stroke
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_rim_without_softness_has_its_clip_as_an_edge_and_a_soft_one_as_its_window() {
+        // In the rim's right side, past the part's clip at 45.
+        let past = Point::new(58.0, 20.0);
+        let hard = rim_part();
+        assert_eq!((hard.soft(), hard.window()), (0.0, None));
+        assert!(hard.distance(past) > 0.0);
+        let soft = Rim { soft: 3.0, ..hard };
+        assert!(soft.distance(past) < 0.0);
+        assert_eq!(soft.window(), Some(Window::new(hard.clip)));
+    }
 
     #[test]
     fn it_is_the_space_between_the_two_rectangles() {
