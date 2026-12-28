@@ -92,7 +92,7 @@ impl Track {
             };
             let (gx, gy) = (slope(SLOPE, 0.0), slope(0.0, SLOPE));
             let length = gx.hypot(gy);
-            (length.is_finite() && length > 1e-3).then(|| (gx / length, gy / length))
+            (length.is_finite() && length > 1e-3).then_some((gx / length, gy / length))
         };
         // `p` put onto the line the walk keeps to, down the slope.
         let onto = |mut p: Point, turns: usize| {
