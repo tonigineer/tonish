@@ -647,6 +647,11 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 battery_low: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
                 battery_full: Paint::Own(Rgba::from_hex(0x8fbf7f, 1.0)),
                 battery_held: Paint::Own(Rgba::from_hex(0x9aa7b8, 1.0)),
+                synced: Paint::Own(Rgba::from_hex(0x8fbf7f, 1.0)),
+                syncing: Paint::Own(Rgba::from_hex(0x7fa7d9, 1.0)),
+                sync_held: Paint::Own(Rgba::from_hex(0x9aa7b8, 1.0)),
+                sync_warning: Paint::Own(Rgba::from_hex(0xe6c150, 1.0)),
+                sync_error: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
             },
         },
         frame: Frame {
@@ -1085,6 +1090,11 @@ fn the_shipped_file_sets_every_setting() {
         "news",
         "power_over",
         "power_under",
+        "sync_error",
+        "sync_held",
+        "sync_warning",
+        "synced",
+        "syncing",
         "tailnet",
         "unseen",
         "vpn",
@@ -3335,6 +3345,44 @@ fn a_settings_file_without_the_battery_s_badge_colours_reads() {
         err.starts_with("config.luau: icons.badge_colors.battery_held: "),
         "{err}"
     );
+}
+
+/// A file from before Nextcloud's badges, which sets the colours there
+/// were.
+#[test]
+fn a_settings_file_without_the_sync_colours_reads_with_the_shipped_ones() {
+    let old = r##"return { icons = { badge_colors = {
+        vpn = "scheme", battery_held = "#112233",
+    } } }"##;
+    let badges = settings(old).unwrap().icons.badge_colors;
+    let shipped = Config::default().icons.badge_colors;
+    let want = BadgeColors {
+        vpn: Paint::Scheme,
+        battery_held: Paint::Own(Rgba::from_hex(0x112233, 1.0)),
+        ..shipped
+    };
+    assert_eq!(badges, want);
+}
+
+#[test]
+fn a_sync_colour_that_is_no_colour_is_an_error_naming_it() {
+    for name in [
+        "synced",
+        "syncing",
+        "sync_held",
+        "sync_warning",
+        "sync_error",
+    ] {
+        let set = |color: &str| {
+            settings(&format!(
+                "return {{ icons = {{ badge_colors = {{ {name} = \"{color}\" }} }} }}"
+            ))
+        };
+        assert!(set("alert").is_ok(), "{name}");
+        let err = set("hot").unwrap_err();
+        let place = format!("config.luau: icons.badge_colors.{name}: ");
+        assert!(err.starts_with(&place), "{err}");
+    }
 }
 
 /// The scheme's backgrounds by their words, as a tile or a track takes

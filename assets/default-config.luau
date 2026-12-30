@@ -2312,18 +2312,24 @@ local settings: Settings = {
         -- Each badge's colour: a VPN that carries your traffic, Tailscale
         -- up, a connected device, unread news, unseen notifications, the
         -- GPU's power limit set under its default or over it, the cup on
-        -- the power symbol while tonish keeps the machine awake, and the
+        -- the power symbol while tonish keeps the machine awake, the
         -- battery's four: the bolt while it charges, the exclamation mark
         -- while it is low, the tick when it is full on the mains and the
-        -- shield while the charge limit holds it. Each is its own,
+        -- shield while the charge limit holds it, and Nextcloud's five,
+        -- on its logo in the tray where `tray.app_icons` is
+        -- TrayLook.Logos: the tick when it is synced, the arrows while it
+        -- syncs, the pause sign while its sync is paused or the slash
+        -- while it is offline, which share `sync_held`, the exclamation
+        -- mark at a warning and the cross at an error. Each is its own,
         -- "#rrggbb"; one of the scheme's by its word, which follows the
         -- scheme as it changes: "accent", "second", "alert", "good", "bad"
         -- or "text"; or "scheme", the scheme's colour for what it means:
-        -- its good colour for the VPN and a full battery, its second for
-        -- Tailscale and a held battery, its accent for a device and a
-        -- charging battery, its alert colour for news, a limit under and
-        -- staying awake, and its bad colour for notifications, a limit
-        -- over and a low battery. They ship as colours of their own, which
+        -- its good colour for the VPN, a full battery and synced, its
+        -- second for Tailscale, a held battery and a held sync, its accent
+        -- for a device, a charging battery and syncing, its alert colour
+        -- for news, a limit under, staying awake and a sync's warning, and
+        -- its bad colour for notifications, a limit over, a low battery
+        -- and a sync's error. They ship as colours of their own, which
         -- tell apart on a scheme whose colours lie near each other. An app
         -- on the speaker keeps its own icon, or a colour from its name.
         badge_colors = {
@@ -2339,6 +2345,11 @@ local settings: Settings = {
             battery_low = "#e0524f",
             battery_full = "#8fbf7f",
             battery_held = "#9aa7b8",
+            synced = "#8fbf7f",
+            syncing = "#7fa7d9",
+            sync_held = "#9aa7b8",
+            sync_warning = "#e6c150",
+            sync_error = "#e0524f",
         },
     },
 

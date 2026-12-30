@@ -1316,7 +1316,7 @@ fn no_group_holds_more_than_ten_rows_that_apply_at_once() {
             }
         }
     }
-    assert_eq!(long, [("Appearance › Badges".to_owned(), "Colours", 12)]);
+    assert_eq!(long, [("Appearance › Badges".to_owned(), "Colours", 17)]);
 }
 
 /// A group under its part says more than the part's name again, and so

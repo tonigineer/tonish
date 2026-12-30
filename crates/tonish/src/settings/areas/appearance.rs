@@ -765,6 +765,77 @@ pub(in crate::settings) const AREA: Area = Area {
                                 Value::Text(config::paint_text(c.icons.badge_colors.battery_held))
                             },
                         },
+                        Row {
+                            path: "icons.badge_colors.synced",
+                            about: "On Nextcloud's logo in the tray, when it is synced.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.synced =
+                                    config::parse_paint(v.text()).unwrap_or(colors.synced);
+                            },
+                            label: "Synced",
+                            control: Control::Badge(icon_badge::Kind::Synced),
+                            get: |c| Value::Text(config::paint_text(c.icons.badge_colors.synced)),
+                        },
+                        Row {
+                            path: "icons.badge_colors.syncing",
+                            about: "On Nextcloud's logo in the tray, while it syncs.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.syncing =
+                                    config::parse_paint(v.text()).unwrap_or(colors.syncing);
+                            },
+                            label: "Syncing",
+                            control: Control::Badge(icon_badge::Kind::Syncing),
+                            get: |c| Value::Text(config::paint_text(c.icons.badge_colors.syncing)),
+                        },
+                        Row {
+                            path: "icons.badge_colors.sync_held",
+                            about: "On Nextcloud's logo in the tray, while its sync is paused or offline.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.sync_held =
+                                    config::parse_paint(v.text()).unwrap_or(colors.sync_held);
+                            },
+                            label: "Sync Paused",
+                            control: Control::Badge(icon_badge::Kind::SyncHeld),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.sync_held))
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_colors.sync_warning",
+                            about: "On Nextcloud's logo in the tray, at a warning of its sync.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.sync_warning =
+                                    config::parse_paint(v.text()).unwrap_or(colors.sync_warning);
+                            },
+                            label: "Sync Warning",
+                            control: Control::Badge(icon_badge::Kind::SyncWarning),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.sync_warning))
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_colors.sync_error",
+                            about: "On Nextcloud's logo in the tray, at an error of its sync.",
+                            when: None,
+                            set: |c, v| {
+                                let colors = &mut c.icons.badge_colors;
+                                colors.sync_error =
+                                    config::parse_paint(v.text()).unwrap_or(colors.sync_error);
+                            },
+                            label: "Sync Error",
+                            control: Control::Badge(icon_badge::Kind::SyncError),
+                            get: |c| {
+                                Value::Text(config::paint_text(c.icons.badge_colors.sync_error))
+                            },
+                        },
                     ],
                 },
             ],

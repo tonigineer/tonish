@@ -365,6 +365,11 @@ fn every_badge_colour_row_says_where_its_badge_sits_and_when() {
         ("battery_low", Kind::BatteryLow, "Battery Low"),
         ("battery_full", Kind::BatteryFull, "Battery Full"),
         ("battery_held", Kind::BatteryHeld, "Charge Held"),
+        ("synced", Kind::Synced, "Synced"),
+        ("syncing", Kind::Syncing, "Syncing"),
+        ("sync_held", Kind::SyncHeld, "Sync Paused"),
+        ("sync_warning", Kind::SyncWarning, "Sync Warning"),
+        ("sync_error", Kind::SyncError, "Sync Error"),
     ] {
         let r = row(&format!("icons.badge_colors.{name}"));
         assert_eq!(r.label, label, "{name}");

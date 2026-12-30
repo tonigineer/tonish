@@ -21,6 +21,7 @@ use super::*;
 use crate::changes::Value;
 use crate::config::{BadgeColors, Config, Paint, Role, color_text, paint_text, parse_paint};
 use crate::fonts::Family;
+use crate::icons::logos::Logo;
 use crate::icons::symbols::Symbol;
 use crate::panel::Orientation;
 use crate::theme::Theme;
@@ -64,9 +65,12 @@ fn shipped(kind: icon_badge::Kind) -> Paint {
     icon_badge::paint(&SHIPPED, kind)
 }
 
+/// The one app whose sync the tray shows.
+const NEXTCLOUD: Symbol = Symbol::Logo(Logo::Nextcloud);
+
 /// The icon a badge of `kind` sits on, and what it holds there, for its
-/// row's tile: as its widget draws it, with headphones for a device and
-/// three for the count.
+/// row's tile: as its widget draws it, with headphones for a device,
+/// three for the count and the pause sign for a sync that is held.
 fn on_icon(kind: icon_badge::Kind) -> (Symbol, Inside) {
     use icon_badge::Kind;
     match kind {
@@ -81,6 +85,11 @@ fn on_icon(kind: icon_badge::Kind) -> (Symbol, Inside) {
         Kind::BatteryLow => (Symbol::Battery, Inside::Bang),
         Kind::BatteryFull => (Symbol::Battery, Inside::Symbol(Symbol::Check)),
         Kind::BatteryHeld => (Symbol::Battery, Inside::Symbol(Symbol::Shield)),
+        Kind::Synced => (NEXTCLOUD, Inside::Symbol(Symbol::Check)),
+        Kind::Syncing => (NEXTCLOUD, Inside::Symbol(Symbol::Refresh)),
+        Kind::SyncHeld => (NEXTCLOUD, Inside::Symbol(Symbol::Pause)),
+        Kind::SyncWarning => (NEXTCLOUD, Inside::Bang),
+        Kind::SyncError => (NEXTCLOUD, Inside::Symbol(Symbol::Close)),
     }
 }
 

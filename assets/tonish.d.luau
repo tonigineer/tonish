@@ -756,6 +756,11 @@ export type Settings = {
             battery_low: string?,
             battery_full: string?,
             battery_held: string?,
+            synced: string?,
+            syncing: string?,
+            sync_held: string?,
+            sync_warning: string?,
+            sync_error: string?,
         }?,
     }?,
 }

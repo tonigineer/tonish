@@ -273,6 +273,17 @@ pub struct BadgeColors {
     pub battery_full: Paint,
     #[serde(deserialize_with = "paint")]
     pub battery_held: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub synced: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub syncing: Paint,
+    /// A sync that is paused or offline.
+    #[serde(deserialize_with = "paint")]
+    pub sync_held: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub sync_warning: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub sync_error: Paint,
 }
 
 fn icon_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {

@@ -24,6 +24,19 @@ pub(crate) const BANG: Glyph = Glyph("M4.9 1h2.2v6.2H4.9zM4.9 8.8h2.2V11H4.9z");
 
 const BOLT: Glyph = Glyph("M7 1 2.5 7H6l-1 4 4.5-6H6z");
 const CHECK: Glyph = Glyph("M1.8 6.3 3.3 4.8 5 6.5 8.7 2.8l1.5 1.5L5 9.5z");
+const PAUSE: Glyph = Glyph("M3 2h2.2v8H3zM6.8 2H9v8H6.8z");
+const CROSS: Glyph = Glyph(
+    "M2.2 3.6 3.6 2.2 6 4.6 8.4 2.2 9.8 3.6 7.4 6 9.8 8.4 8.4 9.8 6 7.4 3.6 9.8 2.2 8.4 4.6 6z",
+);
+/// The stroke alone that strikes a set's symbol out, since the symbol
+/// under it would not show at this size.
+const SLASH: Glyph = Glyph("M2.3 8.3 8.3 2.3 9.7 3.7 3.7 9.7z");
+/// Two arrows that chase each other round the grid's middle, each a third
+/// of a ring 1.5 units thick with a head, and 1.7 units from the other's
+/// tail, which keeps them two shapes at ten pixels rather than a ring.
+const ARROWS: Glyph = Glyph(
+    "M1.95 6A4.05 4.05 0 0 1 8.03 2.49L8.45 1.76 9.38 4.14 6.85 4.53 7.28 3.79A2.55 2.55 0 0 0 3.45 6zM10.05 6A4.05 4.05 0 0 1 3.98 9.51L3.55 10.24 2.62 7.86 5.15 7.47 4.73 8.21A2.55 2.55 0 0 0 8.55 6z",
+);
 /// Its corners and its point lie about as far from the grid's middle as
 /// each other, so that it stands in the middle of a round disc and not
 /// toward its corners.
@@ -73,6 +86,10 @@ pub(crate) fn glyph(symbol: Symbol) -> Option<Glyph> {
         Symbol::Shield => Some(SHIELD),
         Symbol::Tailnet => Some(TAILNET),
         Symbol::Cup => Some(CUP),
+        Symbol::Pause => Some(PAUSE),
+        Symbol::Close => Some(CROSS),
+        Symbol::Offline => Some(SLASH),
+        Symbol::Refresh => Some(ARROWS),
         _ => None,
     }
 }
@@ -151,13 +168,17 @@ mod tests {
 
     use super::*;
 
-    const ALL: [(&str, Glyph); 6] = [
+    const ALL: [(&str, Glyph); 10] = [
         ("the bang", BANG),
         ("the bolt", BOLT),
         ("the tick", CHECK),
         ("the shield", SHIELD),
         ("Tailscale's dots", TAILNET),
         ("the cup", CUP),
+        ("the pause sign", PAUSE),
+        ("the cross", CROSS),
+        ("the slash", SLASH),
+        ("the arrows", ARROWS),
     ];
 
     /// Ten pixels to the grid's unit.
@@ -223,6 +244,10 @@ mod tests {
             (Symbol::Shield, SHIELD),
             (Symbol::Tailnet, TAILNET),
             (Symbol::Cup, CUP),
+            (Symbol::Pause, PAUSE),
+            (Symbol::Close, CROSS),
+            (Symbol::Offline, SLASH),
+            (Symbol::Refresh, ARROWS),
         ];
         for (symbol, want) in glyphs {
             assert_eq!(glyph(symbol), Some(want), "{symbol:?}");
@@ -262,6 +287,20 @@ mod tests {
             assert_eq!(ink(SHIELD, x, 2.15), 255, "its top at {x}");
         }
         assert_eq!(ink(SHIELD, 6.0, 10.0), 255, "its point");
+    }
+
+    /// Between each one's head and the other's tail, half the grid across
+    /// is clear, so that they don't close up into a ring.
+    #[test]
+    fn the_arrows_are_two_shapes() {
+        for i in 0..60 {
+            let x = i as f32 / 10.0 + 0.05;
+            assert_eq!(ink(ARROWS, x + 6.0, 5.1), 0, "right of the middle, {x}");
+            assert_eq!(ink(ARROWS, x, 6.9), 0, "left of the middle, {x}");
+        }
+        for (x, y) in [(2.7, 5.1), (9.3, 6.9)] {
+            assert_eq!(ink(ARROWS, x, y), 255, "an arrow at {x}, {y}");
+        }
     }
 
     /// At every scale, for a box of an odd and of an even number of
