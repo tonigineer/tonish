@@ -799,7 +799,7 @@ pub(crate) fn size(h: &Hover, fonts: &mut Fonts, em: f32, orientation: Orientati
 /// How long `l` is on its line, `em` to the em.
 fn line_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
     let before = before_width(l, fonts, em);
-    let between = 2.0 * MARK.1 * em + fonts.measure(Family::Sans, DOT, em);
+    let between = 2.0 * MARK.1 * em + fonts.measure_mixed(DOT, em);
     let figures: f32 = (l.shown().iter()).map(|f| figure_width(f, fonts, em)).sum();
     let gaps = l.shown().len().saturating_sub(1) as f32 * between;
     before + figures + gaps
@@ -834,7 +834,7 @@ fn stack_size(l: &Line, fonts: &mut Fonts, em: f32) -> (f32, f32) {
 /// How long what `l` was before is, with its arrow and the room after it,
 /// `em` to the em.
 fn before_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
-    let mut measure = |text: &str| fonts.measure(Family::Sans, text, em);
+    let mut measure = |text: &str| fonts.measure_mixed(text, em);
     (l.before.as_ref()).map_or(0.0, |b| {
         (MARK.0 + MARK.1) * em + measure(&b.value) + measure(ARROW) + 2.0 * MARK.1 * em
     })
@@ -842,7 +842,7 @@ fn before_width(l: &Line, fonts: &mut Fonts, em: f32) -> f32 {
 
 /// How long `f` is as a line's figure, `em` to the em.
 fn figure_width(f: &Figure, fonts: &mut Fonts, em: f32) -> f32 {
-    let mut measure = |text: &str| fonts.measure(Family::Sans, text, em);
+    let mut measure = |text: &str| fonts.measure_mixed(text, em);
     let marked = if f.mark.is_some() {
         (MARK.0 + MARK.1) * em
     } else {
@@ -861,7 +861,7 @@ fn figure_width(f: &Figure, fonts: &mut Fonts, em: f32) -> f32 {
 fn value_width(f: &Figure, fonts: &mut Fonts, size: f32) -> f32 {
     match &f.span {
         Some(span) => span_width(fonts, Family::Sans, span, size),
-        None => fonts.measure(Family::Sans, &f.value, size),
+        None => fonts.measure_mixed(&f.value, size),
     }
 }
 
@@ -869,8 +869,8 @@ fn value_width(f: &Figure, fonts: &mut Fonts, size: f32) -> f32 {
 fn card_size(c: &Card, caps: &Caps, fonts: &mut Fonts, em: f32) -> (f32, f32) {
     let mark = (MARK.0 + MARK.1) * em;
     let aside = c.change().unwrap_or_default() + &c.aside;
-    let title = fonts.measure(Family::Sans, &c.title, TITLE * em);
-    let mut width = title + fonts.measure(Family::Sans, &aside, em);
+    let title = fonts.measure_mixed(&c.title, TITLE * em);
+    let mut width = title + fonts.measure_mixed(&aside, em);
     if !c.title.is_empty() && !aside.is_empty() {
         width += APART * em;
     }
@@ -882,14 +882,14 @@ fn card_size(c: &Card, caps: &Caps, fonts: &mut Fonts, em: f32) -> (f32, f32) {
             Part::Meter(f, _) => (mark + pair(fonts, f, em), (LINE.0 + METER.1 + METER.0) * em),
             Part::Minute(trend, _) => {
                 let spread: f32 = (trend.spread().iter())
-                    .map(|t| fonts.measure(Family::Sans, t, SMALL * em))
+                    .map(|t| fonts.measure_mixed(t, SMALL * em))
                     .sum();
                 let w = (MINUTE.0 * em).max(spread + 2.0 * APART * em);
                 (w, (MINUTE.1 + UNDER_MINUTE + SMALL) * em)
             }
             Part::Traffic(t) => {
                 let peaks: f32 = (t.peaks.iter())
-                    .map(|p| fonts.measure(Family::Sans, p, SMALL * em))
+                    .map(|p| fonts.measure_mixed(p, SMALL * em))
                     .sum();
                 let w = (MINUTE.0 * em).max(peaks + APART * em);
                 (w, (TRAFFIC + UNDER_MINUTE + SMALL) * em)
@@ -918,7 +918,7 @@ fn pair(fonts: &mut Fonts, f: &Figure, size: f32) -> f32 {
     } else {
         APART * size
     };
-    fonts.measure(Family::Sans, &f.label, size) + apart + value_width(f, fonts, size)
+    fonts.measure_mixed(&f.label, size) + apart + value_width(f, fonts, size)
 }
 
 /// The badge's corners and line, as `look` has them, before they are cut
@@ -1183,8 +1183,8 @@ fn draw_line(l: &Line, scene: &mut Scene, pen: &mut Pen, x: f32, y: f32, em: f32
     for (k, f) in l.shown().iter().enumerate() {
         if k > 0 {
             x += MARK.1 * em;
-            pen.write(scene, DOT, Point::new(x, y), Align::Start, em, faint);
-            x += pen.width(DOT, em) + MARK.1 * em;
+            pen.write_mixed(scene, DOT, Point::new(x, y), Align::Start, em, faint);
+            x += pen.fonts.measure_mixed(DOT, em) + MARK.1 * em;
         }
         x = draw_figure(f, scene, pen, x, y, em, inks);
     }
@@ -1225,10 +1225,10 @@ fn draw_before(
         draw_mark(scene, pen, mark, Point::new(x, y), em, inks.paint(b.tone));
         x += (MARK.0 + MARK.1) * em;
     }
-    pen.write(scene, &b.value, Point::new(x, y), Align::Start, em, faint);
-    x += pen.width(&b.value, em) + MARK.1 * em;
-    pen.write(scene, ARROW, Point::new(x, y), Align::Start, em, faint);
-    x + pen.width(ARROW, em) + MARK.1 * em
+    pen.write_mixed(scene, &b.value, Point::new(x, y), Align::Start, em, faint);
+    x += pen.fonts.measure_mixed(&b.value, em) + MARK.1 * em;
+    pen.write_mixed(scene, ARROW, Point::new(x, y), Align::Start, em, faint);
+    x + pen.fonts.measure_mixed(ARROW, em) + MARK.1 * em
 }
 
 /// `f` as a line's figure from `x`, its middle at `y`: its mark, its
@@ -1249,10 +1249,10 @@ fn draw_figure(
     }
     if !f.label.is_empty() {
         let faint = inks.text(FAINT);
-        pen.write(scene, &f.label, Point::new(x, y), Align::Start, em, faint);
-        x += pen.width(&f.label, em);
+        pen.write_mixed(scene, &f.label, Point::new(x, y), Align::Start, em, faint);
+        x += pen.fonts.measure_mixed(&f.label, em);
         if !f.value.is_empty() {
-            x += pen.width(" ", em);
+            x += pen.fonts.measure_mixed(" ", em);
         }
     }
     let value = inks.text(0.92);
@@ -1273,7 +1273,7 @@ fn write_value(
 ) {
     match &f.span {
         Some(span) => pen.write_span(Family::Sans, scene, span, at, align, size, ink),
-        None => pen.write(scene, &f.value, at, align, size, ink),
+        None => pen.write_mixed(scene, &f.value, at, align, size, ink),
     }
 }
 
@@ -1292,7 +1292,7 @@ fn draw_card(
     let tall = LINE.0 * TITLE * em;
     let y = top + tall / 2.0;
     let at = Point::new(x0, y);
-    pen.write(
+    pen.write_mixed(
         scene,
         &c.title,
         at,
@@ -1300,10 +1300,10 @@ fn draw_card(
         TITLE * em,
         inks.text(0.95),
     );
-    pen.write(scene, &c.aside, Point::new(x1, y), Align::End, em, faint);
+    pen.write_mixed(scene, &c.aside, Point::new(x1, y), Align::End, em, faint);
     if let Some(change) = c.change() {
-        let at = Point::new(x1 - pen.width(&c.aside, em), y);
-        pen.write(scene, &change, at, Align::End, em, faint);
+        let at = Point::new(x1 - pen.fonts.measure_mixed(&c.aside, em), y);
+        pen.write_mixed(scene, &change, at, Align::End, em, faint);
     }
     let mut top = top + tall;
     for part in c.shown(caps) {
@@ -1377,7 +1377,7 @@ fn draw_minute(
         (mean, middle, Align::Middle),
         (high, x1, Align::End),
     ] {
-        pen.write(
+        pen.write_mixed(
             scene,
             &text,
             Point::new(x, y),
@@ -1413,8 +1413,8 @@ fn draw_traffic(
     let y = bottom + UNDER_MINUTE * em + small / 2.0;
     let faint = inks.text(FAINT);
     let [first, second] = &t.peaks;
-    pen.write(scene, first, Point::new(x0, y), Align::Start, small, faint);
-    pen.write(scene, second, Point::new(x1, y), Align::End, small, faint);
+    pen.write_mixed(scene, first, Point::new(x0, y), Align::Start, small, faint);
+    pen.write_mixed(scene, second, Point::new(x1, y), Align::End, small, faint);
     bottom + (UNDER_MINUTE + SMALL) * em
 }
 
@@ -1435,7 +1435,14 @@ fn draw_month(
     let y = |r: i8| top + (f32::from(r) + 0.5) * row;
     let (faint, ink) = (inks.text(FAINT), inks.text(0.85));
     for (k, day) in (1..).zip(WEEKDAYS) {
-        pen.text(scene, day, Point::new(x(k), y(0)), small, faint);
+        pen.write_mixed(
+            scene,
+            day,
+            Point::new(x(k), y(0)),
+            Align::Middle,
+            small,
+            faint,
+        );
     }
     let lead = m.first.weekday().to_monday_zero_offset();
     let weeks = weeks_of(m.first);
@@ -1444,7 +1451,7 @@ fn draw_month(
         let day = (week * 7 - lead + 1).max(1);
         let number = (m.first.with().day(day).build()).map_or(0, |d| d.iso_week_date().week());
         let at = Point::new(x(0), y(week + 1));
-        pen.text(scene, &number.to_string(), at, small, faint);
+        pen.write_mixed(scene, &number.to_string(), at, Align::Middle, small, faint);
     }
     let paint = inks.paint(m.tone);
     for day in 1..=m.first.days_in_month() {
@@ -1464,7 +1471,7 @@ fn draw_month(
         } else {
             ink
         };
-        pen.text(scene, &day.to_string(), at, small, color);
+        pen.write_mixed(scene, &day.to_string(), at, Align::Middle, small, color);
         if marked {
             let (under, r) = (MARKED.0 * em, MARKED.1 * em);
             let center = Point::new(at.x, at.y + under);
@@ -1526,7 +1533,7 @@ fn write_pair(
         write_value(f, scene, pen, at, Align::Start, size, value_ink);
         return;
     }
-    pen.write(
+    pen.write_mixed(
         scene,
         &f.label,
         Point::new(x0, y),
@@ -1545,7 +1552,7 @@ fn draw_mark(scene: &mut Scene, pen: &mut Pen, mark: Mark, at: Point, em: f32, c
     let middle = Point::new(at.x + side / 2.0, at.y);
     match mark {
         Mark::Symbol(symbol) => pen.icon(scene, symbol, middle, side, color),
-        Mark::Sign(s) => pen.write(scene, s, middle, Align::Middle, em * 1.05, color),
+        Mark::Sign(s) => pen.write_mixed(scene, s, middle, Align::Middle, em * 1.05, color),
         Mark::Dot => scene.push(Circle {
             center: middle,
             r: side * 0.22,
@@ -2155,6 +2162,70 @@ mod tests {
         let (_, end) = ends(sized(&h).0);
         let last = *text_boxes(&scene).last().unwrap();
         assert!(ends_at(last[1].x, end), "{last:?} to {end}");
+    }
+
+    /// Wherever a hover writes what a widget gives it: a name by itself is
+    /// a run of its own, which shows in the other font.
+    #[test]
+    fn a_hover_writes_a_sign_the_font_lacks_in_one_that_has_it() {
+        let Some(other) = with_pen(|pen| testing::elsewhere(pen.fonts, '五')) else {
+            return;
+        };
+        let written = |scene: &Scene, text: &str, size: f32| {
+            let face = crate::fonts::Face::Named(&other);
+            testing::written_in(scene, face, text, size).unwrap().len()
+        };
+        let accent = Tone::Accent;
+        let line = Hover::Line(Line::new().figure(Mark::Dot, accent, "Workspace", "五"));
+        let whole = Hover::Line(Line::new().figure(Mark::Dot, accent, "", "Workspace 五"));
+        let named = Line::new().figure(Mark::Dot, accent, "五", "五");
+        let from = Hover::Line(named.from(Mark::Dot, "五"));
+        for (h, times) in [(line, 1), (whole, 1), (from, 3)] {
+            for scene in [drawn_on(&h, &look(true)), drawn_beside(&h, &look(true))] {
+                assert_eq!(written(&scene, "五", EM), times, "{h:?}");
+            }
+        }
+        let card =
+            Card::new("Workspace 五")
+                .aside("五")
+                .from("五")
+                .row(Mark::Dot, accent, "五", "五");
+        for h in [Hover::Card(card.clone()), Hover::Pictures(card)] {
+            let scene = drawn_on(&h, &look(true));
+            assert_eq!(written(&scene, "五", TITLE * EM), 1, "{h:?}");
+            assert_eq!(written(&scene, "五", EM), 3, "{h:?}");
+            // What the aside was, with the space before its arrow.
+            assert_eq!(written(&scene, "五 ", EM), 1, "{h:?}");
+        }
+    }
+
+    /// Five signs, whose boxes in the settings' font would leave it far
+    /// from as wide.
+    #[test]
+    fn a_hover_is_as_wide_as_what_it_writes_in_two_fonts() {
+        if with_pen(|pen| testing::elsewhere(pen.fonts, '五')).is_none() {
+            return;
+        }
+        let name = "Workspace 五五五五五";
+        let line = Hover::Line(Line::new().figure(Mark::Dot, Tone::Accent, "", name));
+        let card = Hover::Card(Card::new(name));
+        let row = Hover::Card(Card::new("").row(Mark::Dot, Tone::Accent, name, name));
+        for (h, scene, width) in [
+            (&line, drawn_on(&line, &look(true)), sized(&line).0),
+            (
+                &line,
+                drawn_beside(&line, &look(true)),
+                sized_beside(&line).0,
+            ),
+            (&card, drawn_on(&card, &look(true)), sized(&card).0),
+            (&row, drawn_on(&row, &look(true)), sized(&row).0),
+        ] {
+            let (_, end) = ends(width);
+            let last = (text_boxes(&scene).iter())
+                .map(|b| b[1].x)
+                .fold(0.0, f32::max);
+            assert!(ends_at(last, end), "{h:?}: {last} to {end}");
+        }
     }
 
     /// As the battery's time left, which is a fact after its level.

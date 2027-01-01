@@ -24,6 +24,7 @@ pub mod network;
 pub mod notifications;
 pub mod nzxt;
 pub mod os;
+pub mod player;
 pub mod power;
 pub mod powermode;
 pub(crate) mod rates;
@@ -90,7 +91,7 @@ pub(crate) fn toward_text(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
 /// what it passes. The accent where it stands out, as on icons in the text's
 /// own colour, which a light toward the text would hardly change; the text
 /// where the accent is near the icons' colour, as in a scheme whose accent
-/// is a grey, such as gta-vi's.
+/// is a grey.
 pub(crate) fn toward_light(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
     // As each shows over the bar: the colours keep their opacity apart.
     let shown = |c: Rgba| {
@@ -284,6 +285,39 @@ impl Pen<'_> {
         scene.push(font.text(text, Point::new(x, at.y - h / 2.0), size, scale, color));
     }
 
+    /// As [`Pen::write`], with each sign the settings' font lacks in one
+    /// that has it, as [`Fonts::runs`] cuts `text`, on the baseline of the
+    /// settings' font.
+    pub(crate) fn write_mixed(
+        &mut self,
+        scene: &mut Scene,
+        text: &str,
+        at: Point,
+        align: Align,
+        size: f32,
+        color: Rgba,
+    ) {
+        let scale = self.scale;
+        let w = self.fonts.measure_mixed(text, size);
+        let Some(font) = self.fonts.get(Family::Sans) else {
+            return;
+        };
+        let (top, ascent) = (at.y - font.height(size) / 2.0, font.ascent(size, scale));
+        let mut x = match align {
+            Align::Start => at.x,
+            Align::Middle => at.x - w / 2.0,
+            Align::End => at.x - w,
+        };
+        for (run, pattern) in self.fonts.runs(text) {
+            let Some(font) = self.fonts.face((&pattern).into()) else {
+                continue;
+            };
+            let lower = ascent - font.ascent(size, scale);
+            scene.push(font.text(run, Point::new(x, top + lower), size, scale, color));
+            x += font.width(run, size);
+        }
+    }
+
     /// `span` in `face` as one figure, where [`Pen::write_in`] would set
     /// its text: its numbers at `size` in `color`, and against each its
     /// unit, smaller and fainter, on the numbers' baseline.
@@ -363,7 +397,7 @@ impl Pen<'_> {
     pub(crate) fn fallback(&mut self, text: &str) -> Option<String> {
         let font = self.fonts.get(Family::Sans)?;
         let missing = text.chars().find(|c| !c.is_whitespace() && !font.has(*c))?;
-        Some(format!(":charset={:x}", missing as u32))
+        Some(crate::fonts::charset(missing))
     }
 
     /// `text` in `face` at `size`, cut to `width` with an ellipsis where it
@@ -518,7 +552,7 @@ pub fn sort_spacers(lists: &[Vec<String>; 3], widths: [f32; 3]) -> Option<Sorted
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 25] = [
+pub const KINDS: [Kind; 26] = [
     Kind {
         name: "os",
         title: "OS",
@@ -568,6 +602,11 @@ pub const KINDS: [Kind; 25] = [
         name: "video",
         title: "Video",
         symbol: Some(Symbol::Film),
+    },
+    Kind {
+        name: "player",
+        title: "Player",
+        symbol: Some(Symbol::Music),
     },
     Kind {
         name: "brightness",
@@ -899,9 +938,8 @@ mod tests {
     use super::*;
 
     /// Icons in the text's own colour light toward the accent, which shows
-    /// on them; dimmed icons in a scheme whose accent is a grey, as gta-vi's
-    /// dark side is, light toward the text, which the accent would hardly
-    /// change.
+    /// on them; dimmed icons in a scheme whose accent is a grey light toward
+    /// the text, which the accent would hardly change.
     #[test]
     fn a_wave_lights_toward_whichever_of_the_accent_and_the_text_stands_out() {
         let mut t = Theme::builtin();
@@ -911,6 +949,58 @@ mod tests {
         t.on_surface = Rgba::from_hex(0xf2f2f3, 1.0);
         let dimmed = t.on_surface.alpha(0.62);
         assert_eq!(toward_light(dimmed, 1.0, &t), t.on_surface);
+    }
+
+    /// At a scale of 1, where a pixel is a logical one. The line starts
+    /// where its two fonts' width puts it, and its runs follow on.
+    #[test]
+    fn signs_of_another_font_stand_on_the_baseline_of_the_settings() {
+        crate::testing::with_pen(|pen| {
+            let Some(other) = crate::testing::elsewhere(pen.fonts, '五') else {
+                return;
+            };
+            let size = 20.0;
+            let at = Point::new(200.0, 50.0);
+            let ink = pen.theme.on_surface;
+            let (first, second) = ("Workspace ", "五");
+            let long = pen.width(first, size);
+            let whole = long + pen.width_in(Face::Named(&other), second, size);
+            let mut ascent = |face| pen.fonts.face(face).unwrap().ascent(size, 1.0);
+            let ascents = [ascent(Face::Of(Family::Sans)), ascent(Face::Named(&other))];
+            for (align, start) in [
+                (Align::Start, at.x),
+                (Align::Middle, at.x - whole / 2.0),
+                (Align::End, at.x - whole),
+            ] {
+                let mut scene = Scene::new();
+                pen.write_mixed(&mut scene, "Workspace 五", at, align, size, ink);
+                let [a, b] = &scene.shapes[..] else {
+                    panic!("{} runs", scene.shapes.len());
+                };
+                let (a, b) = (a.bounds()[0], b.bounds()[0]);
+                assert!((a.x - start).abs() <= 0.5, "{align:?}: {a:?} from {start}");
+                assert!((b.x - (start + long)).abs() <= 0.5, "{align:?}: {b:?}");
+                assert_eq!(a.y + ascents[0], b.y + ascents[1], "{align:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_text_its_font_has_whole_is_written_the_same_mixed_or_not() {
+        crate::testing::with_pen(|pen| {
+            let (at, ink) = (Point::new(80.3, 20.7), pen.theme.on_surface);
+            for align in [Align::Start, Align::Middle, Align::End] {
+                let (mut plain, mut mixed) = (Scene::new(), Scene::new());
+                pen.write(&mut plain, "Workspace 5", at, align, 13.0, ink);
+                pen.write_mixed(&mut mixed, "Workspace 5", at, align, 13.0, ink);
+                let drawn = |scene: &Scene| {
+                    let mut px = vec![0; 200 * 40 * 4];
+                    renderer::cpu::draw(&mut px, 200, 40, 1.0, &scene.shapes);
+                    px
+                };
+                assert!(drawn(&plain) == drawn(&mixed), "{align:?}");
+            }
+        });
     }
 
     /// Each widget with a hover, in each form, with a reading stood in for
@@ -1008,6 +1098,7 @@ mod tests {
             "disks",
             "sound",
             "video",
+            "player",
             "brightness",
             "network",
             "bluetooth",

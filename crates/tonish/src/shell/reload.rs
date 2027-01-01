@@ -128,7 +128,7 @@ impl Shell {
 
     fn follow_readers(&mut self) {
         use crate::widgets::{
-            bluetooth, brightness, network, notifications, nzxt, sound, tray, updates,
+            bluetooth, brightness, network, notifications, nzxt, player, sound, tray, updates,
         };
         crate::widgets::net::follow(self.traffic());
         let system = self.wanting("system").map(|m| &m.config.system);
@@ -156,6 +156,7 @@ impl Shell {
         }
         network::follow(self.wanting(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.wanting(bluetooth::NAME).is_some());
+        player::follow(self.wanting(player::NAME).is_some());
         // The lights stand still on battery, with the widget or without.
         let battery = self.wanting(crate::widgets::battery::NAME).is_some();
         crate::widgets::battery::follow(battery || self.light_reads_battery());

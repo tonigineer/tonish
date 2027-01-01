@@ -18,6 +18,7 @@ mod notifications;
 mod nzxt;
 mod paste;
 mod place;
+mod player;
 mod power;
 mod powermode;
 mod profile;

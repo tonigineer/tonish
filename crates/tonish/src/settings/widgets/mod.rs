@@ -16,6 +16,7 @@ pub(super) mod network;
 pub(super) mod notifications;
 pub(super) mod nzxt;
 pub(super) mod os;
+pub(super) mod player;
 pub(super) mod power;
 pub(super) mod powermode;
 pub(super) mod sound;

@@ -372,7 +372,7 @@ impl Tray {
     }
 
     /// `item`'s icon with its badges: the state of its sync, where its
-    /// logo is drawn and it names one, and the dot where it asks for
+    /// logo is drawn and its icon tells one, and the dot where it asks for
     /// attention, after it, so that the state stays whole in the corner.
     fn draw_item(
         &self,

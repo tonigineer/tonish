@@ -54,6 +54,17 @@ fn a_jpeg_and_a_png_decode_and_anything_else_is_none() {
     assert!(decode(&folder.path().join("none.jpg")).is_err());
 }
 
+/// As what curl fetches is, which never was in a file.
+#[test]
+fn bytes_decode_as_their_file_does() {
+    let folder = Folder::new("picture-bytes");
+    let path = folder.path().join("wall.jpg");
+    std::fs::write(&path, JPEG).unwrap();
+    let (file, bytes) = (decode(&path).unwrap(), decode_bytes(JPEG.to_vec()).unwrap());
+    assert_eq!((file.size, file.bytes), (bytes.size, bytes.bytes));
+    assert!(decode_bytes(Vec::new()).is_err());
+}
+
 // ── Scaling ──────────────────────────────────────────────────────────────────
 
 /// A flat colour stays that colour at any size; a checkerboard of black

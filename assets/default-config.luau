@@ -183,14 +183,13 @@ local settings: Settings = {
 
     -- The colours of the bar, the panels and the frame.
     theme = {
-        -- "Tonish", tonish's own, which has GTA VI's colours, or one it
-        -- brings: "Ayu", "Catppuccin", "Dracula", "Eldritch", "Gruvbox",
-        -- "Kanagawa", "Nord", "Rosé Pine" or "Tokyo Night". Or a palette of
-        -- yours in Noctalia's format, by its file's name, from
-        -- ~/.config/tonish/palettes, or "skwd-wall", the colours skwd-wall
-        -- makes from your wallpaper. The settings' Appearance area shows
-        -- them all, under Colours & Text. A name there is none of gives
-        -- tonish's own.
+        -- "Tonish", tonish's own, or one it brings: "Ayu", "Catppuccin",
+        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Nord", "Rosé Pine"
+        -- or "Tokyo Night". Or a palette of yours in Noctalia's format, by
+        -- its file's name, from ~/.config/tonish/palettes, or "skwd-wall",
+        -- the colours skwd-wall makes from your wallpaper. The settings'
+        -- Appearance area shows them all, under Colours & Text. A name there
+        -- is none of gives tonish's own.
         scheme = "Tonish",
 
         -- Mode.Light or Mode.Dark, or Mode.Auto, as your desktop prefers
@@ -1721,6 +1720,29 @@ local settings: Settings = {
         width = 480,
     },
 
+    -- The player, "player" in `widgets`: what any program plays, such as a
+    -- browser, Spotify or mpv with its MPRIS script: the song's cover on
+    -- the bar, and under it a line for how far along the song is. A click
+    -- opens its panel, with a timeline to jump along the song, buttons, and
+    -- every other player in a row; a middle click pauses, and the wheel
+    -- goes to the next song or the one before, as `tonish msg player
+    -- play-pause`, `next` and `previous` do from a key. With nothing
+    -- playing or paused, it takes no room. Covers from the web need curl.
+    player = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
+        },
+    },
+
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
     -- which a click goes to and the wheel steps through, and its special
     -- workspaces, which a click shows or hides. Outside Hyprland it shows
@@ -1850,8 +1872,9 @@ local settings: Settings = {
     -- the workspace in view), "net" (network traffic), "system" (the CPU
     -- and the memory), "gpu", "disks" (the filesystems' space and the
     -- drives' activity), "sound", "video" (a link or a file, played in its
-    -- card), "brightness" (the monitors'), "network" (the connection, the
-    -- VPN and Tailscale), "bluetooth", "updates" (the packages'),
+    -- card), "player" (what other programs play), "brightness" (the
+    -- monitors'), "network" (the connection, the VPN and Tailscale),
+    -- "bluetooth", "updates" (the packages'),
     -- "notifications" (the bell), "tray" (the apps' icons), "clock",
     -- "power" (the menu that locks, logs out, sleeps and powers off),
     -- "battery" (the level and the time left, from UPower),
@@ -1888,7 +1911,7 @@ local settings: Settings = {
         -- reading over it a little bolder; MeterStyle.Duotone, an outline in
         -- the icons' line, filled faintly as the Duotone icons are, with the
         -- reading inside; MeterStyle.Broken, that outline without its fill,
-        -- stopping short at its far end as Solar's lines do; or
+        -- stopping short at its far end; or
         -- MeterStyle.Ring, an arc round the picture, filled clockwise from
         -- the bottom, which with a label of text is Slim. Each widget's
         -- `meter` says where its meter goes.

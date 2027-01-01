@@ -46,7 +46,7 @@ use renderer::{Bitmap, Circle, Cutout, Point, Rect, Rgba, RoundedRect, Scene};
 use tracing::debug;
 
 use super::hover::{Mark, Tone};
-use super::sheet::{self, INSET, Scroll, Sheet};
+use super::sheet::{self, INSET, Notches, Scroll, Sheet, along, along_held};
 use super::{Align, Facts, Fit, Pen, Pressed, Widget};
 use crate::config::VideoSettings;
 use crate::fonts::Family;
@@ -354,25 +354,10 @@ impl Layout {
     }
 }
 
-/// The share of the way along the track that `at` is, if it is on the
-/// track: within half a slider's height of its middle and 2 more, and a
-/// knob's half past either end, which a press there takes to the end.
-fn along(([x0, x1], middle): ([f32; 2], f32), at: Point) -> Option<f32> {
-    let reach = crate::looks::SLIDER / 2.0 + 2.0;
-    let on = (at.y - middle).abs() <= reach && at.x >= x0 - 7.0 && at.x <= x1 + 7.0;
-    on.then(|| ((at.x - x0) / (x1 - x0)).clamp(0.0, 1.0))
-}
-
 /// The volume `share` of the way along its track sets, as a whole number,
 /// which is all a pointer on it can tell apart.
 fn whole(share: f32) -> f64 {
     (f64::from(share) * 100.0).round()
-}
-
-/// The share of the way along the track that `at` is, wherever it is: a
-/// held track follows the pointer anywhere, and stops at its ends.
-fn along_held(([x0, x1], _): ([f32; 2], f32), at: Point) -> f32 {
-    ((at.x - x0) / (x1 - x0)).clamp(0.0, 1.0)
 }
 
 // ── The card ─────────────────────────────────────────────────────────────────
@@ -398,9 +383,10 @@ pub struct Video {
     rested: Cell<Option<Rest>>,
     /// The track a press holds, until the release.
     drag: Cell<Option<Drag>>,
-    /// The fraction of a notch the wheel over the timeline has turned
-    /// since its last whole notch, for a wheel that turns finely.
-    wheel: Cell<f64>,
+    /// The wheel over the timeline: each fraction a finely turning one
+    /// gives would seek to a keyframe of its own, which takes a notch far
+    /// past [`NUDGE`].
+    wheel: Notches,
     /// When a press on the video last came, which a second within
     /// [`DOUBLE`] makes a double click.
     pressed_video: Cell<Option<Instant>>,
@@ -437,7 +423,7 @@ impl Video {
             scroll: Scroll::default(),
             rested: Cell::new(None),
             drag: Cell::new(None),
-            wheel: Cell::new(0.0),
+            wheel: Notches::default(),
             pressed_video: Cell::new(None),
             filled: Cell::new(None),
             pointer: Cell::new(None),
@@ -739,24 +725,6 @@ impl Video {
         let hover = matches!(lit, Some(Hit::Volume(_)));
         let at = Point::new(t0, middle - looks::SLIDER / 2.0);
         looks::slider(s.scene, slider, at, t1 - t0, share, hover, held, ink);
-    }
-
-    /// The whole notches of `notches` over the timeline, with the fractions
-    /// left over from before, which keeps what is left: each fraction a
-    /// finely turning wheel gives would seek to a keyframe of its own,
-    /// which takes a notch far past [`NUDGE`]. A turn the other way starts
-    /// again from none.
-    fn whole_notches(&self, notches: f64) -> f64 {
-        let mut turned = self.wheel.get();
-        if turned * notches < 0.0 {
-            turned = 0.0;
-        }
-        turned += notches;
-        // Short of a whole by a float's noise, as thirds of a notch add up
-        // to, it is one.
-        let whole = (turned.abs() + 1e-6).floor().copysign(turned);
-        self.wheel.set(turned - whole);
-        whole
     }
 
     /// Does what a press on `hit` asks of the video `state` tells of: on a
@@ -1347,7 +1315,7 @@ impl Widget for Video {
             };
             return match hit {
                 Some(Hit::Timeline(_)) => {
-                    let whole = self.whole_notches(notches);
+                    let whole = self.wheel.whole(notches);
                     whole != 0.0 && seek(whole * NUDGE).is_some()
                 }
                 Some(Hit::Speaker | Hit::Volume(_)) => {
@@ -1390,7 +1358,7 @@ impl Widget for Video {
     fn panel_closed(&self) {
         self.leave_fullscreen();
         self.drag.set(None);
-        self.wheel.set(0.0);
+        self.wheel.reset();
         self.pressed_video.set(None);
         self.opening.set(false);
         self.rested.set(None);

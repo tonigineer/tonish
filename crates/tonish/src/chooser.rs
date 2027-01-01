@@ -8,7 +8,6 @@
 //! text field would, or adds it to the list.
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,6 +19,7 @@ use zbus::blocking::{Connection, MessageIterator};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 use crate::sync::{self, lock};
+use crate::uri;
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -270,7 +270,7 @@ fn ask(choose: Choose, start: Option<&Path>, parent: &str, n: u64) -> Result<Vec
 /// The files the portal's `uris` name, in their order, each as its setting
 /// writes it; a URI that names no file here is left out.
 fn files(uris: &[String]) -> Result<Vec<String>, String> {
-    (uris.iter().filter_map(|u| from_uri(u)))
+    (uris.iter().filter_map(|u| uri::file(u)))
         .map(|p| written(&p))
         .collect()
 }
@@ -304,25 +304,6 @@ fn why(e: &zbus::Error) -> String {
     }
 }
 
-/// The path a `file://` URI names, its escapes undone; none for any other.
-fn from_uri(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    // The host, empty or `localhost` for a file here.
-    let path = &rest[rest.find('/')?..];
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut it = path.bytes();
-    while let Some(b) = it.next() {
-        if b != b'%' {
-            bytes.push(b);
-            continue;
-        }
-        let hex = [it.next()?, it.next()?];
-        let hex = std::str::from_utf8(&hex).ok()?;
-        bytes.push(u8::from_str_radix(hex, 16).ok()?);
-    }
-    Some(PathBuf::from(OsStr::from_bytes(&bytes)))
-}
-
 /// `path` as the settings write it: from `~` where it is in the home
 /// folder, which keeps the settings file good for another user's home.
 fn written(path: &Path) -> Result<String, String> {
@@ -343,26 +324,13 @@ fn written(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use super::*;
 
-    /// As the portal answers, escaped, with an empty host or `localhost`;
-    /// written from `~` where it is in the home folder.
+    /// Written from `~` where it is in the home folder.
     #[test]
-    fn a_file_uri_becomes_a_path_from_the_home_folder() {
-        let path = from_uri("file:///srv/My%20Pictures/caf%C3%A9.png").unwrap();
-        assert_eq!(path, Path::new("/srv/My Pictures/café.png"));
-        assert_eq!(
-            from_uri("file://localhost/srv/a.png").unwrap(),
-            Path::new("/srv/a.png")
-        );
-        for wrong in [
-            "https://example.org/a.png",
-            "file:///a%2",
-            "file:///a%zz",
-            "/srv/a.png",
-        ] {
-            assert_eq!(from_uri(wrong), None, "{wrong}");
-        }
+    fn a_path_is_written_from_the_home_folder() {
         let home = crate::xdg::home().expect("a home folder");
         assert_eq!(
             written(&home.join("Pictures/nzxt")),

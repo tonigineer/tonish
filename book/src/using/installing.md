@@ -18,7 +18,7 @@ tonish uses these libraries and programs when it runs, and every Wayland desktop
 - `wl-paste` and `wl-copy`, from wl-clipboard, for Ctrl+V, Ctrl+C and Ctrl+X in the [text fields](settings.md#changing-settings-in-tonish), the launcher's and the [network's](settings.md#the-network) too, and for copying the result of a [sum](settings.md#sums) in the launcher. Without them, nothing pastes or copies, and tonish logs a warning once.
 - `libmpv`, mpv's library, from mpv 0.38 or later, while [the video](settings.md#the-video) plays, which tonish loads as a video starts: a video resumes with the third argument of mpv's `loadfile` command, which mpv 0.38 added. Without it, nothing plays, the card says `needs mpv (libmpv)`, and tonish logs a warning.
 - `yt-dlp`, for a page's video, such as YouTube's, which mpv plays through it, and for your [YouTube recommendations](settings.md#the-recommendations). Without it, a page's video doesn't play, and the card says `needs yt-dlp` in place of the recommendations.
-- `curl`, for the recommendations' thumbnails. Without it, they show without them.
+- `curl`, for the recommendations' thumbnails, and for the covers [the player](settings.md#the-player) shows from the web. Without it, the recommendations show without thumbnails, and the player a note in place of such a cover.
 
 Beside the binary, the package holds:
 - `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).

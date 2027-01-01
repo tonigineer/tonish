@@ -57,6 +57,13 @@ impl From<Family> for Face<'_> {
     }
 }
 
+/// The font of a pattern, or the settings' own where there is none.
+impl<'a> From<&'a Option<String>> for Face<'a> {
+    fn from(pattern: &'a Option<String>) -> Self {
+        (pattern.as_deref()).map_or(Face::Of(Family::Sans), Face::Named)
+    }
+}
+
 pub struct Fonts {
     /// The family chosen, which [`Fonts::weighted`] gives in other weights.
     family: String,
@@ -68,8 +75,8 @@ pub struct Fonts {
     named: HashMap<String, Option<File>>,
     /// By file rather than by pattern, since fontconfig names one file for
     /// several: FreeSans's regular and light are one, as it has no light,
-    /// and the workspaces' `:charset=` patterns for the signs of Chinese
-    /// names all name WenQuanYi Micro Hei.
+    /// and the `:charset=` patterns for the signs the settings' font lacks,
+    /// as in Chinese names, may all name WenQuanYi Micro Hei.
     faces: HashMap<File, Loaded>,
     /// The patterns loading on threads since [`Fonts::choose`] chose them,
     /// with the generation they were last chosen in. A face loaded at its
@@ -361,6 +368,58 @@ impl Fonts {
         }
     }
 
+    /// `text` cut where its font changes, each run with the pattern of its
+    /// own, `None` for the settings': a sign the settings' font lacks is in
+    /// the one fontconfig picks for it, and the signs after it stay in that
+    /// font while it has them and the settings' lacks them, so that a long
+    /// foreign name asks fontconfig once. A sign no font has stays in the
+    /// settings', whose box it then shows.
+    pub(crate) fn runs<'t>(&mut self, text: &'t str) -> Vec<(&'t str, Option<String>)> {
+        let lacking = (self.get(Family::Sans))
+            .and_then(|font| text.find(|c: char| !c.is_whitespace() && !font.has(c)));
+        let Some(lacking) = lacking else {
+            return vec![(text, None)];
+        };
+        let mut runs = Vec::new();
+        let (mut from, mut current) = (0, None);
+        for (at, c) in text.char_indices().skip_while(|&(at, _)| at < lacking) {
+            // A space stays with the run before it, which it would only cut.
+            if c.is_whitespace() {
+                continue;
+            }
+            let next = if self.has(&None, c) {
+                None
+            } else if current.is_some() && self.has(&current, c) {
+                continue;
+            } else {
+                let other = Some(charset(c));
+                if self.has(&other, c) { other } else { None }
+            };
+            if next != current {
+                if at > from {
+                    runs.push((&text[from..at], current));
+                }
+                (from, current) = (at, next);
+            }
+        }
+        runs.push((&text[from..], current));
+        runs
+    }
+
+    /// Whether the font of `pattern`, the settings' where `None`, has a
+    /// glyph for `c`.
+    fn has(&mut self, pattern: &Option<String>, c: char) -> bool {
+        self.face(pattern.into()).is_some_and(|font| font.has(c))
+    }
+
+    /// As [`Fonts::measure`], of `text` in the fonts of its
+    /// [`runs`](Fonts::runs).
+    pub(crate) fn measure_mixed(&mut self, text: &str, size: f32) -> f32 {
+        (self.runs(text).iter())
+            .map(|(run, pattern)| self.measure(pattern, run, size))
+            .sum()
+    }
+
     /// The family the list of fonts' line shows, in [`Face::Preview`],
     /// once it has asked for `family` at `weight`. It never waits for a
     /// face: until the one asked for has loaded, the line shows the family
@@ -595,6 +654,11 @@ pub fn pattern(family: &str, weight: u16) -> String {
         _ => "black",
     };
     format!("{out}:weight={name}")
+}
+
+/// The pattern of the font fontconfig picks for a text with `sign` in it.
+pub(crate) fn charset(sign: char) -> String {
+    format!(":charset={:x}", sign as u32)
 }
 
 /// What fontconfig shows for `family`: the family of the font it picks,
@@ -1004,7 +1068,7 @@ pub(crate) fn families_apart<const N: usize>() -> Option<[String; N]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::until;
+    use crate::testing::{elsewhere, until};
 
     fn font(family: &str) -> config::Font {
         config::Font {
@@ -1361,6 +1425,48 @@ mod tests {
         };
         fonts.choose(&font);
         assert_eq!(fonts.weighted(700), "Noto Sans:weight=bold");
+    }
+
+    /// A space stays with the run before it, and a sign the other font has
+    /// too asks for no font of its own.
+    #[test]
+    fn a_text_is_cut_where_its_font_lacks_a_sign() {
+        let mut fonts = Fonts::default();
+        let Some(other) = elsewhere(&mut fonts, '五') else {
+            return;
+        };
+        let other = Some(other);
+        assert_eq!(
+            fonts.runs("Workspace 五 of 9"),
+            [("Workspace ", None), ("五 ", other.clone()), ("of 9", None)]
+        );
+        assert_eq!(fonts.runs("五"), [("五", other.clone())]);
+        assert_eq!(fonts.runs("五 五"), [("五 五", other.clone())]);
+        if fonts.face((&other).into()).unwrap().has('三') {
+            let named = work().named;
+            assert_eq!(fonts.runs("五三"), [("五三", other)]);
+            assert_eq!(work().named, named);
+        }
+    }
+
+    /// Without asking fontconfig for any other.
+    #[test]
+    fn a_text_the_font_has_whole_is_one_run() {
+        let mut fonts = Fonts::default();
+        fonts.get(Family::Sans);
+        let before = work();
+        for text in ["Workspace 5", "a\tb", " ", ""] {
+            assert_eq!(fonts.runs(text), [(text, None)]);
+        }
+        assert_eq!(work(), before);
+    }
+
+    /// U+10FFFF is never a character, so no font has it.
+    #[test]
+    fn a_sign_no_font_has_stays_in_the_settings_font() {
+        let mut fonts = Fonts::default();
+        let text = "a\u{10ffff}b";
+        assert_eq!(fonts.runs(text), [(text, None)]);
     }
 
     #[test]

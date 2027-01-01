@@ -1,8 +1,9 @@
-//! The Media area: the sound, the monitors' brightness and the video.
+//! The Media area: the sound, the monitors' brightness, the video and the
+//! player.
 
 use super::*;
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::{brightness, sound, video};
+use crate::settings::widgets::{brightness, player, sound, video};
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Media",
@@ -23,6 +24,11 @@ pub(in crate::settings) const AREA: Area = Area {
             name: "Video",
             widget: Some("video"),
             groups: video::GROUPS,
+        },
+        Part {
+            name: "Player",
+            widget: Some("player"),
+            groups: player::GROUPS,
         },
     ],
 };

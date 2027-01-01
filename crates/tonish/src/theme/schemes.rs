@@ -21,8 +21,8 @@ use crate::{desktop, xdg};
 /// Tokyo Night.
 const BUNDLED: &str = include_str!("bundled.json");
 
-/// tonish's own colours, GTA VI's, as a palette file in the format of the
-/// others, which names every colour a side has.
+/// tonish's own colours, as a palette file in the format of the others,
+/// which names every colour a side has.
 const OWN: &str = include_str!("tonish.json");
 
 /// tonish's own scheme's name, which the settings ship with.
@@ -437,7 +437,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::testing::Folder;
+    use crate::testing::{Folder, near};
+    use crate::theme::roles::contrast;
 
     #[test]
     fn a_palette_gives_its_colours_and_tonish_s_where_it_has_none() {
@@ -624,22 +625,84 @@ mod tests {
         assert_eq!(fnv, 0xadc1_9da5_c1d8_4c03);
     }
 
-    /// tonish's own and GTA VI's are one: the scheme the settings ship with
-    /// has the palette's colours on both sides, its terminal's included.
+    /// The desktop tests look for the dark surface and outline and the light
+    /// surface by these values, and the accents are picked to read on them.
     #[test]
-    fn tonish_s_own_scheme_has_gta_vi_s_colours() {
-        let gta: Value = serde_json::from_str(include_str!("fixtures/gta-vi.json")).unwrap();
+    fn tonish_s_own_scheme_keeps_its_backgrounds() {
         let own = named(TONISH);
         assert_eq!(own.source, Source::Tonish);
-        assert_eq!(own.dark, side(&gta, "dark", false));
-        assert_eq!(own.light, side(&gta, "light", true));
-        assert_eq!(own.dark.theme.surface, hex(0x1c1c21));
-        assert_eq!(own.dark.theme.primary, hex(0x9998b3));
-        assert_eq!(own.light.theme.surface, hex(0xe4e3e8));
-        for p in [&own.dark, &own.light] {
+        let sides = [
+            (
+                &own.dark,
+                [0x1c1c21, 0x26262c, 0x1c1c21, 0xf2f2f3, 0xb0b0b5, 0x66676e],
+            ),
+            (
+                &own.light,
+                [0xe4e3e8, 0xc3c2cb, 0xcac9cf, 0x19191a, 0x515055, 0x82818a],
+            ),
+        ];
+        for (p, want) in sides {
+            let (t, k) = (&p.theme, &p.keys);
+            let got = [
+                t.surface,
+                t.raised,
+                t.shadow,
+                t.on_surface,
+                k.on_surface_variant,
+                t.outline,
+            ];
+            assert_eq!(got, want.map(hex), "light {}", t.light);
             let t = &p.terminal;
             let all = (t.normal.iter()).chain(&t.bright).chain(&t.direct);
-            assert_eq!(all.flatten().count(), 22, "{}", p.theme.light);
+            assert_eq!(all.flatten().count(), 22, "light {}", p.theme.light);
+        }
+    }
+
+    /// At WCAG 2's 4.5:1 for text: the bar's colours and the terminal's on
+    /// the surface, and the text on each colour that has text of its own.
+    #[test]
+    fn tonish_s_colours_read_on_its_surface() {
+        let own = named(TONISH);
+        for p in [&own.dark, &own.light] {
+            let (t, k) = (&p.theme, &p.keys);
+            let bar = [t.primary, t.secondary, t.good, t.alert, t.bad];
+            let terminal = p.terminal.normal[1..7].iter().flatten().copied();
+            let on_surface = (bar.into_iter().chain(terminal)).map(|c| (c, t.surface));
+            let on_colours = [
+                (k.on_primary, k.primary),
+                (k.on_secondary, k.secondary),
+                (k.on_tertiary, k.tertiary),
+                (k.on_error, k.error),
+                (k.on_hover, k.hover),
+            ];
+            for (text, behind) in on_surface.chain(on_colours) {
+                let ratio = contrast(text, behind);
+                assert!(ratio >= 4.5, "{text:?} on {behind:?} at {ratio:.2}");
+            }
+        }
+    }
+
+    /// A disk that is nearly full doesn't look like one that is fine: each
+    /// two of the bar's colours are far apart in a channel at least, where
+    /// shades of one grey are within 40 of each other in all of them.
+    #[test]
+    fn tonish_s_colours_tell_apart() {
+        let own = named(TONISH);
+        for t in [&own.dark.theme, &own.light.theme] {
+            let colours = [
+                ("accent", t.primary),
+                ("second", t.secondary),
+                ("good", t.good),
+                ("alert", t.alert),
+                ("bad", t.bad),
+            ];
+            for (i, (a, one)) in colours.iter().enumerate() {
+                for (b, other) in &colours[i + 1..] {
+                    let bytes = |c: &Rgba| [c.r, c.g, c.b, c.a];
+                    let alike = near(bytes(one), bytes(other), 50);
+                    assert!(!alike, "{a} and {b} on light {}", t.light);
+                }
+            }
         }
     }
 

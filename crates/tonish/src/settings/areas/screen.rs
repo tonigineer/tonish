@@ -6,8 +6,9 @@ use crate::icons::symbols::Symbol;
 
 /// What may show outside the monitor's round corners: the black of the
 /// screen's edge, the bar's colour, which the frame has too, and a few more.
-/// Slate and Lavender are Tonish's outline and accent on its dark side,
-/// whichever side shows, since the corners meet the screen's black edge.
+/// Slate is Tonish's outline on its dark side, whichever side shows, since
+/// the corners meet the screen's black edge. Lavender is a colour of its own,
+/// which no scheme's accent changes, since settings files hold it.
 const CORNERS: &[(&str, &str)] = &[
     ("Black", "#000000"),
     ("Bar", "#111318"),
