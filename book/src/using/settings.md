@@ -363,7 +363,7 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `look` | As the clock's. | |
 | `icon` | `false` leaves the glass off the bar: the launcher takes no room there, and only [`tonish msg launcher open`](running.md#messages), such as from a key binding, opens it. | `true` |
 | `width` | How long [the launcher's](#the-launcher) field is, where `room` doesn't make it shorter or longer, and how wide its list, in pixels, from 160 to 800. | `340` |
-| `placeholder` | What the empty field says while it finds apps. | `"Search apps"` |
+| `placeholder` | What the empty field says before a sign or a word. | `"Search, or work out a sum"` |
 | `descriptions` | `true` shows under each row's name what it is: an app's generic name or comment, or when a command last ran. Every row is taller with it. | `true` |
 | `tiles` | `true` puts each app's icon before its name, from your desktop's icon theme, or where the theme has none, a tile with its first letter in a colour of its own. | `true` |
 | `border` | The line round the field, in pixels, from 0 to 4, in the mode's colour. `0` draws none. | `0` |
@@ -373,6 +373,8 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `suggest` | `true` shows the rest of the row chosen faintly after what is typed, the suggestion, which the keys `accept` turns on take. `false` shows none, and only Ctrl+F takes anything: the row chosen, whole. | `true` |
 | `accept` | Which keys take the suggestion: see below. | `{ ctrl_f = true, right = true, tab = false }` |
 | `apps`, `run`, `command` | Each of its three modes: see below. | |
+| `windows` | Finding the open windows: see below. | |
+| `sums` | Working out a sum: see below. | |
 
 | `launcher.position` | Values | Default |
 |---|---|---|
@@ -395,6 +397,27 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `terminal` | `run` only: what runs a command with Shift+Enter, and an app that wants a terminal, with `-e` and the command after it, such as `"kitty"`. `""` takes `$TERMINAL`, or `xterm` without it. | `""` |
 | `frequent` | `apps` only: `true` puts the apps you start most and most lately first among those that match as well, as [Apps](#apps) tells. | `true` |
 | `loose` | `apps` only: `true` lets an app match by its name's letters in order too, as `lw` finds LibreOffice Writer. | `true` |
+
+| `launcher.windows` | Values | Default |
+|---|---|---|
+| `enabled` | `true` finds the open windows too, by their app and their title, and Enter goes to the one chosen. They count among the `results` of `launcher.apps`, but for those listed under their app, which come with it. Outside Hyprland there are none. | `true` |
+| `list` | How they are listed with the apps: `WindowList.Mixed`, in one list, the best match first; `WindowList.Grouped`, in two groups under headings; `WindowList.Under`, each under its app; or `WindowList.Sign`, only after an `@`. | `WindowList.Under` |
+| `first` | `true` puts windows before the apps that match alike, and with `WindowList.Under` chooses the first app's window rather than the app. | `true` |
+| `recent` | `true` lists the windows used last before anything is typed, so that Enter goes back to the one before. | `true` |
+| `mark` | What tells a window from an app: `WindowMark.Workspace`, its workspace at the row's end; `WindowMark.Badge`, a badge on its app's icon; or `WindowMark.Both`. Under its app, a window has no icon to badge. | `WindowMark.Workspace` |
+| `line` | What a window's row says first, `WindowLine.Title` or `WindowLine.App`, with the other under it. Under its app, only the title shows. | `WindowLine.Title` |
+| `current` | `true` lists the window you are on too, as the last. | `false` |
+| `another` | `true` has Shift+Enter on a window open another of its app. | `true` |
+| `label`, `color` | The field's tag and colour after an `@`, as the modes' above, for `WindowList.Sign`. | `"WINDOWS"`, `"accent"` |
+
+| `launcher.sums` | Values | Default |
+|---|---|---|
+| `enabled` | `true` works out a sum typed, such as `12*7,5`, which Enter copies, with wl-clipboard, and Ctrl+F takes into the field. It knows `+ - * / ^`, brackets and `%`, a hundredth. | `true` |
+| `show` | Where the result shows: `SumShow.Row`, as a row of the list; `SumShow.Large`, in large figures; or `SumShow.Field`, in the field, after the sum. | `SumShow.Row` |
+| `sign` | `true` works out only what follows an `=`. | `false` |
+| `decimals` | The result's decimals: `Decimals.Typed`, after the mark you typed, or a comma where you typed none; `Decimals.Comma`; or `Decimals.Point`. | `Decimals.Typed` |
+| `close` | `true` closes the launcher once Enter has copied the result. | `true` |
+| `label`, `color` | The field's tag and colour, as the modes' above. | `"SUM"`, `"second"` |
 
 | `sound` | Values | Default |
 |---|---|---|
