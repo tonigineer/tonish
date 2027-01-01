@@ -1081,6 +1081,34 @@ fn boxes(l: &Launcher, s: &State, color: impl Fn(&Theme) -> Rgba) -> Vec<[Point;
     })
 }
 
+/// The row of a window under its app, and its workspace's pill, which has a
+/// special one's name.
+#[test]
+fn a_row_s_title_and_pill_are_drawn_in_a_font_that_has_their_signs() {
+    use crate::fonts::Face;
+    use crate::testing::{elsewhere, with_pen, written_in};
+    let Some(other) = with_pen(|pen| elsewhere(pen.fonts, '五')) else {
+        return;
+    };
+    let mut desktop = Desktop::sample();
+    desktop.workspaces[3].id = -1337;
+    desktop.workspaces[3].name = "五".into();
+    desktop.clients = vec![window("firefox", "五 docs", -1337, 1)];
+    let apps: Arc<[App]> = Arc::new([app("Firefox")]);
+    let mut s = State::new();
+    s.windows = windows::read(&desktop, &apps);
+    s.open(OutputId(1), apps, Vec::new(), Vec::new());
+    typing(&mut s, "fi");
+    assert_eq!(s.found, [Found::App(0), under(0)]);
+    let l = launcher(|_| {});
+    let mut scene = Scene::new();
+    with_pen(|pen| l.draw_rows(&mut scene, pen, &s, CARD, None, 1.0));
+    for (text, size) in [("五 docs", 11.5), ("五", 10.0)] {
+        let written = written_in(&scene, Face::Named(&other), text, l.grown(size));
+        assert_eq!(written.unwrap().len(), 1, "{text}");
+    }
+}
+
 /// Whatever the rows' heights: windows under their app, headings, rows with
 /// and without descriptions, and a large sum.
 #[test]

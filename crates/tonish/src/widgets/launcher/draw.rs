@@ -7,7 +7,7 @@ use super::run::Line;
 use super::state::{Found, State};
 use super::{Launcher, Mode, ROW_TALL, SEPARATOR, SIDE};
 use crate::config::{SumShow, WindowMark};
-use crate::fonts::{Face, Family};
+use crate::fonts::Face;
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::theme::Theme;
@@ -75,11 +75,6 @@ fn mark(s: &State) -> Option<&'static str> {
         Mode::Sum => (s.typing.text.first() == Some(&'=')).then_some("="),
         Mode::Windows => Some("@"),
     }
-}
-
-/// The font of the text [`Pen::fallback`] gave `fallback` for.
-fn face(fallback: &Option<String>) -> Face<'_> {
-    (fallback.as_deref()).map_or(Face::Of(Family::Sans), Face::Named)
 }
 
 /// As [`Pen::fallback`], for a line of a row, by its letters alone: a title
@@ -449,7 +444,7 @@ impl Launcher {
         let end = self.draw_place(scene, pen, r, place, lit.fade);
         let size = self.grown(11.5);
         let fallback = line_fallback(pen, title);
-        let face = face(&fallback);
+        let face = Face::from(&fallback);
         let shown = pen.fit_in(face, title, end - x, size);
         let ink = pen.theme.on_surface.alpha(0.92 * lit.fade);
         let at = Point::new(x, mid);
@@ -473,7 +468,7 @@ impl Launcher {
         let (mid, size) = ((r0.y + r1.y) / 2.0, self.grown(10.0));
         // A long name is no longer than a third of the row, for the title.
         let fallback = pen.fallback(place);
-        let face = face(&fallback);
+        let face = Face::from(&fallback);
         let place = pen.fit_in(face, place, (r1.x - r0.x) / 3.0, size);
         let start = end - pen.width_in(face, &place, size) - self.grown(14.0);
         let half = self.grown(8.5);
@@ -635,7 +630,7 @@ impl Launcher {
             _ => name_size + 0.5,
         };
         let fallback = line_fallback(pen, says.name);
-        let name_face = face(&fallback);
+        let name_face = Face::from(&fallback);
         let shown = pen.fit_in(name_face, says.name, room, size);
         pen.write_in(name_face, scene, &shown, at, Align::Start, size, ink);
         // Through the capitals' middle, as the NZXT panel crosses out a
@@ -651,7 +646,7 @@ impl Launcher {
         }
         if two {
             let fallback = line_fallback(pen, says.about);
-            let face = face(&fallback);
+            let face = Face::from(&fallback);
             let about = pen.fit_in(face, says.about, room, about_size);
             let at = Point::new(x, mid + self.grown(down));
             pen.write_in(face, scene, &about, at, Align::Start, about_size, faint);

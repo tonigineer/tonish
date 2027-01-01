@@ -9,7 +9,7 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use crate::config::Config;
-use crate::fonts::{Face, Fonts};
+use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::Symbols;
 use crate::theme::Theme;
 use crate::widgets::{Align, Pen};
@@ -224,6 +224,17 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
             pulse: 0.0,
         })
     })
+}
+
+/// The pattern of the font `sign` shows in where the settings' font lacks
+/// it, `None` where that has it, or no font on the machine does.
+pub(crate) fn elsewhere(fonts: &mut Fonts, sign: char) -> Option<String> {
+    if fonts.get(Family::Sans)?.has(sign) {
+        return None;
+    }
+    let pattern = crate::fonts::charset(sign);
+    let has = fonts.face(Face::Named(&pattern))?.has(sign);
+    has.then_some(pattern)
 }
 
 /// Where `text` is written in `scene` in `face` at `size`, in whatever
