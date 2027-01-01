@@ -24,6 +24,7 @@ mod pulse;
 mod reload;
 mod scale;
 mod theme;
+mod timing;
 mod unheld;
 mod updates;
 mod video;

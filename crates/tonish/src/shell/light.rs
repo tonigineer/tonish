@@ -134,7 +134,7 @@ impl Light {
 /// it, from its side away from the bar, where no card that hangs from the
 /// bar moves the start; or without a frame, the bar's own box, from its
 /// far side.
-fn laid(m: &Monitor) -> Option<(Vec<Box<dyn Shape>>, Point)> {
+pub(super) fn laid(m: &Monitor) -> Option<(Vec<Box<dyn Shape>>, Point)> {
     let size = m.size();
     let bar = m.screen.bar();
     let side = bar.map_or(engine::Side::Below, |p| p.side());

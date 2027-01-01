@@ -94,16 +94,26 @@ impl Track {
             let length = gx.hypot(gy);
             (length.is_finite() && length > 1e-3).then_some((gx / length, gy / length))
         };
-        // `p` put onto the line the walk keeps to, down the slope.
+        // `p` put onto the line the walk keeps to, down the slope, and
+        // whether it lay on the line to the last bit, as it does along a
+        // straight side. No turn moves it then, so the slope, which is four
+        // distances a turn and most of the walk's time, is not taken there:
+        // one walk of a frame on a monitor 1920 by 1080 asks for 17,663
+        // distances, and with the slope taken at every turn for 61,544,
+        // counted on an Intel Core Ultra 7 155U. Whether that place has a
+        // slope at all is left to whoever takes the slope there next.
         let onto = |mut p: Point, turns: usize| {
             for _ in 0..turns {
-                let (gx, gy) = out(p)?;
                 let off = distance(p) - OUT;
+                if off == 0.0 {
+                    return Some((p, true));
+                }
+                let (gx, gy) = out(p)?;
                 p = Point::new(p.x - off * gx, p.y - off * gy);
             }
-            ((distance(p) - OUT).abs() < 0.25).then_some(p)
+            ((distance(p) - OUT).abs() < 0.25).then_some((p, false))
         };
-        let first = onto(from, 8)?;
+        let (first, _) = onto(from, 8)?;
         let inward = OUT + border / 2.0;
         let mut points = Vec::new();
         let mut at = first;
@@ -124,9 +134,15 @@ impl Track {
                 }
                 step /= 2.0;
             };
-            at = onto(next, 3)?;
+            let (to, unsloped) = onto(next, 3)?;
+            at = to;
             let round = points.len() > 4 && (at.x - first.x).hypot(at.y - first.y) < 0.75 * STEP;
             if round {
+                // The walk ends here, where no next point takes the slope:
+                // without one, a place has no outline to be on.
+                if unsloped {
+                    out(at)?;
+                }
                 break;
             }
             if points.len() > MOST {
@@ -305,6 +321,7 @@ impl Track {
 mod tests {
     use std::f32::consts::TAU;
 
+    use renderer::shapes::{Joined, Rim};
     use renderer::{Rgba, RoundedRect};
 
     use super::*;
@@ -337,6 +354,120 @@ mod tests {
     /// reaches past it, as one without a frame does.
     fn hung_bar() -> RoundedRect {
         rounded((200.0, -20.0), (1700.0, 40.0), 10.0)
+    }
+
+    /// A frame 8 wide round the monitor, with a bar 1320 long and 40 deep
+    /// joined into its top.
+    fn frame_with_its_bar() -> Rim {
+        let outer = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+        Rim {
+            outer,
+            inner: [
+                Point::new(8.0, 8.0),
+                Point::new(SCREEN.0 - 8.0, SCREEN.1 - 8.0),
+            ],
+            radii: [16.0; 4],
+            joined: Some(Joined {
+                p0: Point::new(300.0, 0.0),
+                p1: Point::new(1620.0, 40.0),
+                radii: [0.0, 0.0, 12.0, 12.0],
+                blend: 8.0,
+            }),
+            inset: 0.0,
+            stroke: 0.0,
+            soft: 0.0,
+            clip: outer,
+            color: Rgba::from_hex(0, 1.0),
+        }
+    }
+
+    /// `shape`, but for a stretch of it where the distance is that of the
+    /// walk's line everywhere, so that it has no slope there and no outline
+    /// to be on.
+    struct Flat {
+        shape: RoundedRect,
+        over: [Point; 2],
+    }
+
+    impl Shape for Flat {
+        fn bounds(&self) -> [Point; 2] {
+            self.shape.bounds()
+        }
+
+        fn color(&self) -> Rgba {
+            self.shape.color()
+        }
+
+        fn distance(&self, p: Point) -> f32 {
+            let [p0, p1] = self.over;
+            if p.x > p0.x && p.x < p1.x && p.y > p0.y && p.y < p1.y {
+                OUT
+            } else {
+                self.shape.distance(p)
+            }
+        }
+    }
+
+    /// The walk with the slope taken at every turn onto the line, whether
+    /// the point lies on the line or not: the track `Track::walk` has to
+    /// give, to the last bit.
+    fn with_every_slope(
+        shapes: &[&dyn Shape],
+        from: Point,
+        border: f32,
+        screen: (f32, f32),
+    ) -> Option<Track> {
+        let distance = |p: Point| {
+            (shapes.iter())
+                .filter(|s| {
+                    let [p0, p1] = s.bounds();
+                    let near = 2.0 * STEP;
+                    p.x > p0.x - near && p.x < p1.x + near && p.y > p0.y - near && p.y < p1.y + near
+                })
+                .map(|s| s.distance(p))
+                .fold(f32::INFINITY, f32::min)
+        };
+        let out = |p: Point| {
+            let slope = |dx: f32, dy: f32| {
+                distance(Point::new(p.x + dx, p.y + dy)) - distance(Point::new(p.x - dx, p.y - dy))
+            };
+            let (gx, gy) = (slope(SLOPE, 0.0), slope(0.0, SLOPE));
+            let length = gx.hypot(gy);
+            (length.is_finite() && length > 1e-3).then_some((gx / length, gy / length))
+        };
+        let onto = |mut p: Point, turns: usize| {
+            for _ in 0..turns {
+                let (gx, gy) = out(p)?;
+                let off = distance(p) - OUT;
+                p = Point::new(p.x - off * gx, p.y - off * gy);
+            }
+            ((distance(p) - OUT).abs() < 0.25).then_some(p)
+        };
+        let first = onto(from, 8)?;
+        let inward = OUT + border / 2.0;
+        let mut points = Vec::new();
+        let mut at = first;
+        loop {
+            let (gx, gy) = out(at)?;
+            points.push(Point::new(at.x - inward * gx, at.y - inward * gy));
+            let mut step = STEP;
+            let next = loop {
+                let next = Point::new(at.x + step * gy, at.y - step * gx);
+                if distance(next) > SHORTEST || step < SHORTEST {
+                    break next;
+                }
+                step /= 2.0;
+            };
+            at = onto(next, 3)?;
+            let round = points.len() > 4 && (at.x - first.x).hypot(at.y - first.y) < 0.75 * STEP;
+            if round {
+                break;
+            }
+            if points.len() > MOST {
+                return None;
+            }
+        }
+        Track::on_monitor(points, screen)
     }
 
     fn long(points: &[Point]) -> f32 {
@@ -419,6 +550,38 @@ mod tests {
             let d = shape.distance(*p);
             assert!((-1.1..=0.1).contains(&d), "{p:?} is {d} from the edge");
         }
+    }
+
+    #[test]
+    fn a_point_on_the_line_is_kept_without_its_slope_and_the_track_is_the_same() {
+        let (boxed, frame, bar) = (rounded_box(), frame_with_its_bar(), hung_bar());
+        let cases: [(&dyn Shape, (f32, f32)); 3] = [
+            (&boxed, (300.0, 401.0)),
+            (&frame, (960.0, 1071.0)),
+            (&bar, (950.0, 41.0)),
+        ];
+        for (shape, from) in cases {
+            let from = Point::new(from.0, from.1);
+            let track = Track::walk(&[shape], from, BORDER, SCREEN).expect("an outline");
+            assert!(track.points.len() > 600, "{}", track.points.len());
+            let reference = with_every_slope(&[shape], from, BORDER, SCREEN);
+            assert!(Some(track) == reference, "from {from:?}");
+        }
+    }
+
+    /// The walk comes round to its start along the box's bottom, and ends
+    /// 1.2 before it, on the flat stretch. The point lies on the line
+    /// there, so its slope is left out on the way, and only the walk's end
+    /// asks for it.
+    #[test]
+    fn a_place_without_an_outline_still_gives_no_track() {
+        let flat = Flat {
+            shape: rounded_box(),
+            over: [Point::new(298.5, 399.0), Point::new(300.0, 402.0)],
+        };
+        let from = Point::new(300.0, 400.5);
+        assert_eq!(Track::walk(&[&flat], from, BORDER, SCREEN), None);
+        assert_eq!(with_every_slope(&[&flat], from, BORDER, SCREEN), None);
     }
 
     /// A tail 50 long behind a head 10 past the track's start.
