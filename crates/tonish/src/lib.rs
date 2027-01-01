@@ -40,6 +40,7 @@ pub mod theme;
 pub mod track;
 mod typing;
 mod units;
+mod uri;
 mod wallpaper;
 pub mod widgets;
 mod windows;

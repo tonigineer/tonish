@@ -255,3 +255,55 @@ fn the_bluetooth_message_prints_what_is_connected() {
         assert_eq!(shell.message("bluetooth show").text, on, "{source}");
     }
 }
+
+/// The player in the middle of the bar, beside the clock.
+const PLAYER: &str = r#"return { widgets = { center = { "player", "clock" } } }"#;
+
+/// Under its cover where a bar holds it, and from the middle of the bar
+/// where none does.
+#[test]
+fn a_message_opens_and_closes_the_player_s_panel() {
+    crate::widgets::player::stand_in();
+    for source in [PLAYER.to_owned(), clock_and("")] {
+        let mut shell = shell_on_dp1(&source);
+        let name = crate::widgets::player::NAME;
+        assert_eq!(shell.message("player open").text, "ok", "{source}");
+        assert!(shell.shows(Content::Widget(name)), "{source}");
+        play(&mut shell, 1.5);
+        assert_eq!(shell.message("player toggle").text, "closed");
+        assert_eq!(shell.message("player toggle").text, "opened");
+        assert_eq!(shell.message("player close").text, "ok");
+        assert!(!shell.shows(Content::Widget(name)), "{source}");
+    }
+}
+
+/// Whether a bar holds the widget or not, and with nothing playing too.
+#[test]
+fn the_player_message_prints_what_plays_and_refuses_what_it_cannot_do() {
+    use crate::widgets::player;
+    let mut shell = shell_on_dp1(&clock_and(""));
+    assert_eq!(shell.message("player").text, "nothing plays");
+    let none = "error: nothing plays";
+    assert_eq!(shell.message("player play-pause").text, none);
+    player::stand_in();
+    for source in [PLAYER.to_owned(), clock_and("")] {
+        let mut shell = shell_on_dp1(&source);
+        let playing = "Paper Lanterns, Northbound, playing";
+        assert_eq!(shell.message("player").text, playing, "{source}");
+        for action in ["play-pause", "play", "pause", "next", "previous"] {
+            let reply = shell.message(&format!("player {action}")).text;
+            assert_eq!(reply, "ok", "{action}: {source}");
+        }
+    }
+    player::stand_in_bound();
+    for (action, cannot) in [
+        ("play-pause", "cannot be paused"),
+        ("pause", "cannot be paused"),
+        ("next", "has no next song"),
+        ("previous", "has no previous song"),
+    ] {
+        let reply = shell.message(&format!("player {action}")).text;
+        assert_eq!(reply, format!("error: Spotify {cannot}"));
+    }
+    assert_eq!(shell.message("player play").text, "ok", "it plays already");
+}

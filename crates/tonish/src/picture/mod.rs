@@ -1,9 +1,9 @@
 //! Pictures from files, decoded and scaled in pure Rust, for the
-//! wallpaper the settings window shows ([`crate::wallpaper`]) and the
-//! pictures the NZXT Kraken's screen shows ([`crate::widgets::nzxt`]): a
-//! JPEG or a PNG decoded as it is, a GIF frame by frame as it shows, and
-//! scaled down with a box filter, since a bitmap is never resampled once it
-//! is drawn.
+//! wallpaper the settings window shows ([`crate::wallpaper`]), the
+//! pictures the NZXT Kraken's screen shows ([`crate::widgets::nzxt`]) and
+//! the players' covers ([`crate::widgets::player`]): a JPEG or a PNG
+//! decoded as it is, a GIF frame by frame as it shows, and scaled down with
+//! a box filter, since a bitmap is never resampled once it is drawn.
 
 use std::path::Path;
 
@@ -33,11 +33,15 @@ impl Picture {
     }
 }
 
-/// The picture in the file at `path`, a JPEG or a PNG by its first bytes.
-/// Wallpapers and photos are nearly always one or the other, and WebP,
-/// BMP and SVG would each need another decoder.
+/// The picture in the file at `path`, as [`decode_bytes`] reads it.
 pub(crate) fn decode(path: &Path) -> Result<Picture, String> {
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    decode_bytes(std::fs::read(path).map_err(|e| e.to_string())?)
+}
+
+/// The picture whose file holds `data`, a JPEG or a PNG by its first bytes.
+/// Wallpapers, photos and covers are nearly always one or the other, and
+/// WebP, BMP and SVG would each need another decoder.
+pub(crate) fn decode_bytes(data: Vec<u8>) -> Result<Picture, String> {
     match data.as_slice() {
         [0xff, 0xd8, 0xff, ..] => jpeg(data),
         [0x89, b'P', b'N', b'G', ..] => png(&data),

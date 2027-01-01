@@ -635,6 +635,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             volume: 70.0,
             width: 480.0,
         },
+        player: PlayerSettings {
+            capsule: false,
+            look: look.clone(),
+        },
         settings: SettingsSettings {
             window: SettingsWindow::Maximized,
         },
@@ -747,6 +751,7 @@ fn the_shipped_file_sets_every_setting() {
             "nzxt",
             "os",
             "panel",
+            "player",
             "power",
             "powermode",
             "scale",

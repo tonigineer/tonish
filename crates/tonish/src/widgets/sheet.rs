@@ -697,6 +697,49 @@ impl Scroll {
     }
 }
 
+/// The share of the way along a slider's track that `at` is, if it is on
+/// the track, which is given as its ends across and its middle down: within
+/// half a slider's height of its middle and 2 more, and a knob's half past
+/// either end, which a press there takes to the end.
+pub(crate) fn along(([x0, x1], middle): ([f32; 2], f32), at: Point) -> Option<f32> {
+    let reach = crate::looks::SLIDER / 2.0 + 2.0;
+    let on = (at.y - middle).abs() <= reach && at.x >= x0 - 7.0 && at.x <= x1 + 7.0;
+    on.then(|| ((at.x - x0) / (x1 - x0)).clamp(0.0, 1.0))
+}
+
+/// The share of the way along the track that `at` is, wherever it is: a
+/// held track follows the pointer anywhere, and stops at its ends.
+pub(crate) fn along_held(([x0, x1], _): ([f32; 2], f32), at: Point) -> f32 {
+    ((at.x - x0) / (x1 - x0)).clamp(0.0, 1.0)
+}
+
+/// How far a wheel has turned since its last whole notch, for a wheel that
+/// turns finely, over what moves a notch at a time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Notches(Cell<f64>);
+
+impl Notches {
+    /// The whole notches of `notches`, with the fractions left over from
+    /// before, which keeps what is left. A turn the other way starts again
+    /// from none.
+    pub fn whole(&self, notches: f64) -> f64 {
+        let mut turned = self.0.get();
+        if turned * notches < 0.0 {
+            turned = 0.0;
+        }
+        turned += notches;
+        // Short of a whole by a float's noise, as thirds of a notch add up
+        // to, it is one.
+        let whole = (turned.abs() + 1e-6).floor().copysign(turned);
+        self.0.set(turned - whole);
+        whole
+    }
+
+    pub fn reset(&self) {
+        self.0.set(0.0);
+    }
+}
+
 /// A list from `top` down the panel at the shipped size, `content` high in
 /// a window `view` high, scrolled `scroll` down: what `rows` draws, clipped
 /// to the window, its top and bottom edges fading over as much as `edge`

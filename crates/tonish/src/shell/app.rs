@@ -16,7 +16,7 @@ use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::theme::schemes;
-use crate::widgets::{launcher, notifications, power, video};
+use crate::widgets::{launcher, notifications, player, power, video};
 
 /// A touchpad's pixels to a notch of the wheel where they zoom a graph:
 /// about as far as a flick of two fingers takes.
@@ -204,6 +204,7 @@ impl App for Shell {
             ),
             (crate::widgets::nzxt::changed, crate::widgets::nzxt::NAME),
             (video::changed, video::NAME),
+            (player::changed, player::NAME),
         ] {
             if changed() {
                 if name == crate::widgets::brightness::NAME {
@@ -222,6 +223,11 @@ impl App for Shell {
                     if self.content == Content::Widget(crate::widgets::battery::NAME) {
                         self.panel_resized();
                     }
+                }
+                // The pending tick was set by how the song before ran, up
+                // to a minute ahead where nothing played.
+                if name == player::NAME {
+                    self.tick = None;
                 }
                 let nzxt = name == crate::widgets::nzxt::NAME;
                 // A device found or gone, with or without the widget, which
@@ -961,6 +967,7 @@ impl App for Shell {
             Some(Message::Video { action, what }) => {
                 reply(self.video_message(action, &what.join(" ")))
             }
+            Some(Message::Player { action }) => reply(self.player_message(action)),
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             Some(Message::Colours { action }) => reply(super::colours::colours_message(action)),
             None => reply(format!("error: unknown message {text:?}")),

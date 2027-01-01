@@ -24,6 +24,7 @@ pub mod network;
 pub mod notifications;
 pub mod nzxt;
 pub mod os;
+pub mod player;
 pub mod power;
 pub mod powermode;
 pub(crate) mod rates;
@@ -518,7 +519,7 @@ pub fn sort_spacers(lists: &[Vec<String>; 3], widths: [f32; 3]) -> Option<Sorted
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 25] = [
+pub const KINDS: [Kind; 26] = [
     Kind {
         name: "os",
         title: "OS",
@@ -568,6 +569,11 @@ pub const KINDS: [Kind; 25] = [
         name: "video",
         title: "Video",
         symbol: Some(Symbol::Film),
+    },
+    Kind {
+        name: "player",
+        title: "Player",
+        symbol: Some(Symbol::Music),
     },
     Kind {
         name: "brightness",
@@ -1008,6 +1014,7 @@ mod tests {
             "disks",
             "sound",
             "video",
+            "player",
             "brightness",
             "network",
             "bluetooth",

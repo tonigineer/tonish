@@ -125,6 +125,11 @@ pub enum Message {
         #[arg(value_name = "WHAT", allow_negative_numbers = true)]
         what: Vec<String>,
     },
+    /// What any program plays, such as a browser or Spotify: print the song, open, close or toggle the panel with its controls, pause it or play it on, or go to the next song or the one before
+    Player {
+        #[arg(value_enum, default_value_t)]
+        action: PlayerAction,
+    },
     /// Game mode: print whether it is on, turn it on, off or over, or set Hyprland's values for it again; what it does while it is on is set in the settings' Game Mode part
     Gamemode {
         #[arg(value_enum, default_value_t)]
@@ -374,6 +379,30 @@ pub enum VideoAction {
     Refresh,
 }
 
+/// What the player answers to, as in `tonish msg player play-pause`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum PlayerAction {
+    /// Print the title, the artist and whether it plays
+    #[default]
+    Show,
+    /// Open its panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
+    Open,
+    /// Close its panel
+    Close,
+    /// Open its panel, or close it if it is open
+    Toggle,
+    /// Pause it if it plays, or play it on if it is paused
+    PlayPause,
+    /// Play it on
+    Play,
+    /// Pause it
+    Pause,
+    /// Go to the next song
+    Next,
+    /// Go to the previous song
+    Previous,
+}
+
 /// What the game mode answers to, as in `tonish msg gamemode toggle`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum GamemodeAction {
@@ -561,6 +590,15 @@ impl VideoAction {
     }
 }
 
+impl PlayerAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
 impl Switch {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -629,6 +667,7 @@ impl Message {
             Message::Video { action, what } => {
                 format!("video {} {}", action.name(), what.join(" "))
             }
+            Message::Player { action } => format!("player {}", action.name()),
             Message::Colours { action } => format!("colours {}", action.name()),
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
@@ -833,6 +872,9 @@ mod tests {
             action: VideoAction::Play,
             what: vec!["/home/me/A".into(), "clip.mkv".into()],
         });
+        for &action in PlayerAction::value_variants() {
+            messages.push(Message::Player { action });
+        }
         messages
     }
 

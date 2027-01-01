@@ -57,7 +57,11 @@ fn the_sidebar_holds_the_fifteen_areas_in_four_sections_and_each_its_parts() {
                 "OS Logo",
             ],
         ),
-        (Widgets, "Media", vec!["Sound", "Brightness", "Video"]),
+        (
+            Widgets,
+            "Media",
+            vec!["Sound", "Brightness", "Video", "Player"],
+        ),
         (
             Widgets,
             "Network",

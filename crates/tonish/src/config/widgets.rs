@@ -151,6 +151,7 @@ impl Config {
             "nzxt" => &self.nzxt.look,
             "gamemode" => &self.gamemode.look,
             "video" => &self.video.look,
+            "player" => &self.player.look,
             _ => return None,
         })
     }
@@ -1565,6 +1566,17 @@ pub struct BluetoothSettings {
     pub look: WidgetLook,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
+}
+
+/// The player, "player" in the widget lists: what any program plays, over
+/// MPRIS.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlayerSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
 }
 
 /// The battery, "battery" in the widget lists: UPower's display device on

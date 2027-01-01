@@ -464,6 +464,10 @@ export type Settings = {
         volume: number?,
         width: number?,
     }?,
+    player: {
+        capsule: boolean?,
+        look: WidgetLook?,
+    }?,
     updates: {
         capsule: boolean?,
         look: WidgetLook?,

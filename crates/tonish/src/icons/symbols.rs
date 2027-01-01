@@ -193,6 +193,10 @@ pub enum Symbol {
     Pause,
     Fullscreen,
     Windowed,
+    /// To the song before and to the next, for what other programs play: a
+    /// triangle against a bar.
+    Previous,
+    Next,
     /// An app's logo, for its icon in the tray. No set draws one, so every
     /// set takes tonish's own.
     Logo(Logo),
@@ -203,7 +207,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 105] = [
+    pub const ALL: [Symbol; 107] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -297,6 +301,8 @@ impl Symbol {
         Symbol::Pause,
         Symbol::Fullscreen,
         Symbol::Windowed,
+        Symbol::Previous,
+        Symbol::Next,
         Symbol::Palette,
         Symbol::Bar,
         Symbol::Info,
@@ -650,6 +656,14 @@ impl Symbol {
             Symbol::Windowed => vec![line(
                 "M9.75 4.25v5.5h-5.5M19.75 9.75h-5.5v-5.5M14.25 19.75v-5.5h5.5M4.25 14.25h5.5v5.5",
             )],
+            Symbol::Previous => vec![
+                shape(Outline::Path("M18.75 5v14L8.25 12Z")),
+                line("M5.25 5v14"),
+            ],
+            Symbol::Next => vec![
+                shape(Outline::Path("M5.25 5v14L15.75 12Z")),
+                line("M18.75 5v14"),
+            ],
             Symbol::Logo(logo) => logo.parts(),
             Symbol::Tile => vec![shape(rect(3.25, 3.25, 17.5, 17.5, 4.5))],
         }
