@@ -152,19 +152,22 @@ coverage-desktop *args:
     echo "Running the failed tests once more" >&2
     uv run pytest --last-failed "$@"
 
-# Three reports from the profiles the runs left: lcov for Codecov, the
-# summary for a pull request's table, and the HTML for the book's site. The
-# folder is emptied first, so that the report keeps no page of a file that is
-# gone.
+# Two reports from the profiles the runs left: the summary for a pull
+# request's table and the README's badge, and the HTML for the book's site.
+# The folder is emptied first, so that the report keeps no page of a file that
+# is gone. cargo-llvm-cov merges every profile again for each report, and the
+# unit tests leave one for each of their 3000 processes. The first report's
+# merge therefore takes their place, under a profile's name, so that the
+# second has one file to read and a later run's profiles still add to it.
 [doc("Write the coverage reports to target/coverage.")]
 [group("check")]
 coverage-report:
     rm -rf target/coverage
     mkdir -p target/coverage
     cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
-        --lcov --output-path target/coverage/lcov.info
-    cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
         --json --summary-only --output-path target/coverage/summary.json
+    mv target/llvm-cov-target/*.profdata target/llvm-cov-target/merged.profraw
+    find target/llvm-cov-target -maxdepth 1 -name '*.profraw' ! -name merged.profraw -delete
     cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
         --html --output-dir target/coverage
 

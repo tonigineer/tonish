@@ -1,10 +1,15 @@
 """Turns the summary that `just coverage-report` writes into what CI shows.
 
     python3 .github/scripts/coverage.py table SUMMARY [MAIN]
+    python3 .github/scripts/coverage.py badge SUMMARY
 
 `table` prints the line coverage of each crate and the total as Markdown, for
 a pull request's run summary, with the change against MAIN, the summary that
 main published, where it is given.
+
+`badge` prints the total as the JSON that shields.io draws a badge from
+(https://shields.io/badges/endpoint-badge), for the README's, which reads it
+from the book's site.
 
 SUMMARY is target/coverage/summary.json, llvm-cov's export as cargo-llvm-cov
 writes it with --json --summary-only. Main's copy also has the commit it was
@@ -23,6 +28,9 @@ from pathlib import Path, PurePosixPath
 MINUS = "−"
 
 TOTAL = "Total"
+
+# The badge's colours, each from the percentage it starts at.
+COLORS = [(90, "brightgreen"), (75, "green"), (60, "yellow"), (0, "red")]
 
 LEFT_OUT = (
     "The figures leave out the GPU unit tests, the doctests, and the desktop"
@@ -108,6 +116,19 @@ def table(summary: dict, main: dict | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def badge(summary: dict) -> str:
+    figure = percent(*total(summary))
+    color = next(color for least, color in COLORS if figure >= least)
+    return json.dumps(
+        {
+            "schemaVersion": 1,
+            "label": "coverage",
+            "message": f"{figure:.1f}%",
+            "color": color,
+        }
+    )
+
+
 def read(path: str) -> dict:
     return json.loads(Path(path).read_text())
 
@@ -118,6 +139,8 @@ def main() -> None:
             print(table(read(summary)), end="")
         case ["table", summary, on_main]:
             print(table(read(summary), read(on_main)), end="")
+        case ["badge", summary]:
+            print(badge(read(summary)))
         case _:
             raise SystemExit(__doc__)
 

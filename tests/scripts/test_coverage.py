@@ -1,11 +1,13 @@
 """The script that turns the coverage's summary into the table on a pull
-request's run, run as CI runs it, on summaries in the shape of llvm-cov's
-export."""
+request's run and the README's badge, run as CI runs it, on summaries in the
+shape of llvm-cov's export."""
 
 import json
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
+
+import pytest
 
 SCRIPT = Path(__file__).parents[2] / ".github" / "scripts" / "coverage.py"
 
@@ -141,3 +143,25 @@ def test_a_crate_main_lacks_shows_as_new(tmp_path):
     found = rows(run("table", this, main))
     assert found["panels"] == ["1 of 2", "50.0%", "new"]
     assert found["engine"][2] == "0.0"
+
+
+@pytest.mark.parametrize(
+    ("covered", "message", "color"),
+    [
+        (1000, "100.0%", "brightgreen"),
+        (921, "92.1%", "brightgreen"),
+        (899, "89.9%", "green"),
+        (600, "60.0%", "yellow"),
+        (0, "0.0%", "red"),
+    ],
+)
+def test_the_badge_shows_the_total_in_the_colour_of_its_figure(
+    tmp_path, covered, message, color
+):
+    this = summary(tmp_path / "this.json", {"crates/a/src/lib.rs": (covered, 1000)})
+    assert json.loads(run("badge", this)) == {
+        "schemaVersion": 1,
+        "label": "coverage",
+        "message": message,
+        "color": color,
+    }
