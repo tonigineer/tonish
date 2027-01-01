@@ -260,6 +260,25 @@ fn a_choice_on_a_power_modes_row_writes_powermode_nzxt() {
     }
 }
 
+/// A window under its app has one line, and only windows found after a sign
+/// have a mode of their own.
+#[test]
+fn the_launcher_s_windows_show_only_the_rows_their_list_uses() {
+    use crate::config::WindowList;
+    let shown = |list: WindowList| {
+        let mut c = Config::default();
+        c.launcher.windows.list = list;
+        ["first", "line", "label", "color"].map(|name| {
+            let path = format!("launcher.windows.{name}");
+            let row = rows().find(|r| r.path == path).unwrap();
+            row.when.is_none_or(|when| when(&c))
+        })
+    };
+    assert_eq!(shown(WindowList::Under), [true, false, false, false]);
+    assert_eq!(shown(WindowList::Mixed), [true, true, false, false]);
+    assert_eq!(shown(WindowList::Sign), [false, true, true, true]);
+}
+
 /// The launcher's label for what it runs, which hangs on whether it runs
 /// anything.
 #[test]
@@ -365,6 +384,11 @@ fn every_badge_colour_row_says_where_its_badge_sits_and_when() {
         ("battery_low", Kind::BatteryLow, "Battery Low"),
         ("battery_full", Kind::BatteryFull, "Battery Full"),
         ("battery_held", Kind::BatteryHeld, "Charge Held"),
+        ("synced", Kind::Synced, "Synced"),
+        ("syncing", Kind::Syncing, "Syncing"),
+        ("sync_held", Kind::SyncHeld, "Sync Paused"),
+        ("sync_warning", Kind::SyncWarning, "Sync Warning"),
+        ("sync_error", Kind::SyncError, "Sync Error"),
     ] {
         let r = row(&format!("icons.badge_colors.{name}"));
         assert_eq!(r.label, label, "{name}");

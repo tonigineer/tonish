@@ -916,7 +916,8 @@ local settings: Settings = {
 
         -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
         -- the style, the set and the colour of the tray's other icons, or
-        -- its first letter on a tile for an app tonish has no logo for;
+        -- its first letter on a tile for an app tonish has no logo for,
+        -- with the state of Nextcloud's sync as a badge on its logo;
         -- TrayLook.Own, the app's own icon, in its own colours; or
         -- TrayLook.Mono, the app's own icon in the colour of the text. Each
         -- is as large as the bar's other icons, times the tray's
@@ -2090,12 +2091,13 @@ local settings: Settings = {
     -- The launcher, "launcher" in `widgets`: a click on it opens a field to
     -- type into, and what matches shows in a list under it. Enter, or a
     -- click on one, takes it. It has three modes, by what is typed first:
-    -- apps by their names; after a !, a command for bash, which Enter runs
-    -- on its own and Shift+Enter in a terminal; and after a :, the shell's
-    -- command line, such as :theme light, which `tonish msg vim` opens.
-    -- Tab chooses the next row, and Shift+Tab the one before, and what is
-    -- typed stays as it is; Ctrl+F then takes the row chosen into the
-    -- field, and Enter runs it.
+    -- apps by their names, and the open windows with them; after a !, a
+    -- command for bash, which Enter runs on its own and Shift+Enter in a
+    -- terminal; and after a :, the shell's command line, such as :theme
+    -- light, which `tonish msg vim` opens. A sum, such as 12*7,5, shows its
+    -- result. Tab chooses the next row, and Shift+Tab the one before, and
+    -- what is typed stays as it is; Ctrl+F then takes the row chosen into
+    -- the field, and Enter runs it.
     launcher = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -2120,7 +2122,7 @@ local settings: Settings = {
         width = 340,
 
         -- What the empty field says.
-        placeholder = "Search apps",
+        placeholder = "Search, or work out a sum",
 
         -- Whether each row shows what it is under its name, and an app its
         -- icon before it, from the desktop's icon theme, or where the theme
@@ -2193,6 +2195,74 @@ local settings: Settings = {
             color = "second",
             results = 8,
             history = 50,
+        },
+
+        -- The open windows, found by their app and their title, which Enter
+        -- goes to; they count among the `results` of `apps`, but for those
+        -- listed under their app. Only on Hyprland.
+        windows = {
+            enabled = true,
+
+            -- How they are listed with the apps: WindowList.Mixed, in one
+            -- list, the best match first; WindowList.Grouped, in two groups
+            -- under headings; WindowList.Under, each under its app; or
+            -- WindowList.Sign, only after an @.
+            list = WindowList.Under,
+
+            -- Whether windows come before the apps that match alike. With
+            -- WindowList.Under, Enter then goes to the first app's window
+            -- rather than starting the app again.
+            first = true,
+
+            -- Whether the windows used last show before anything is typed,
+            -- so that Enter goes back to the one before.
+            recent = true,
+
+            -- What marks a window: WindowMark.Workspace, its workspace at
+            -- the row's end; WindowMark.Badge, a badge on its app's icon; or
+            -- WindowMark.Both. Under its app, a window has no icon to badge.
+            mark = WindowMark.Workspace,
+
+            -- What its row says first, WindowLine.Title or WindowLine.App,
+            -- with the other under it. Under its app, only the title shows.
+            line = WindowLine.Title,
+
+            -- Whether the window you are on is listed too, as the last.
+            current = false,
+
+            -- Whether Shift+Enter on a window opens another of its app.
+            another = true,
+
+            -- The field's tag and colour after an @, for WindowList.Sign.
+            label = "WINDOWS",
+            color = "accent",
+        },
+
+        -- A sum, such as 12*7,5, shows its result, which Enter copies, with
+        -- wl-clipboard, and Ctrl+F takes into the field. It knows + - * / ^,
+        -- brackets and %, a hundredth, so that 240*19% is 45,6, and takes a
+        -- comma or a point for decimals.
+        sums = {
+            enabled = true,
+
+            -- Where the result shows: SumShow.Row, as a row of the list;
+            -- SumShow.Large, in large figures; or SumShow.Field, in the
+            -- field, after the sum.
+            show = SumShow.Row,
+
+            -- Whether only what follows an = is worked out.
+            sign = false,
+
+            -- The result's decimals: Decimals.Typed, after the mark you
+            -- typed, or a comma where you typed none; Decimals.Comma; or
+            -- Decimals.Point.
+            decimals = Decimals.Typed,
+
+            -- Whether Enter closes the launcher once it has copied.
+            close = true,
+
+            label = "SUM",
+            color = "second",
         },
     },
 
@@ -2312,18 +2382,24 @@ local settings: Settings = {
         -- Each badge's colour: a VPN that carries your traffic, Tailscale
         -- up, a connected device, unread news, unseen notifications, the
         -- GPU's power limit set under its default or over it, the cup on
-        -- the power symbol while tonish keeps the machine awake, and the
+        -- the power symbol while tonish keeps the machine awake, the
         -- battery's four: the bolt while it charges, the exclamation mark
         -- while it is low, the tick when it is full on the mains and the
-        -- shield while the charge limit holds it. Each is its own,
+        -- shield while the charge limit holds it, and Nextcloud's five,
+        -- on its logo in the tray where `tray.app_icons` is
+        -- TrayLook.Logos: the tick when it is synced, the arrows while it
+        -- syncs, the pause sign while its sync is paused or the slash
+        -- while it is offline, which share `sync_held`, the exclamation
+        -- mark at a warning and the cross at an error. Each is its own,
         -- "#rrggbb"; one of the scheme's by its word, which follows the
         -- scheme as it changes: "accent", "second", "alert", "good", "bad"
         -- or "text"; or "scheme", the scheme's colour for what it means:
-        -- its good colour for the VPN and a full battery, its second for
-        -- Tailscale and a held battery, its accent for a device and a
-        -- charging battery, its alert colour for news, a limit under and
-        -- staying awake, and its bad colour for notifications, a limit
-        -- over and a low battery. They ship as colours of their own, which
+        -- its good colour for the VPN, a full battery and synced, its
+        -- second for Tailscale, a held battery and a held sync, its accent
+        -- for a device, a charging battery and syncing, its alert colour
+        -- for news, a limit under, staying awake and a sync's warning, and
+        -- its bad colour for notifications, a limit over, a low battery
+        -- and a sync's error. They ship as colours of their own, which
         -- tell apart on a scheme whose colours lie near each other. An app
         -- on the speaker keeps its own icon, or a colour from its name.
         badge_colors = {
@@ -2339,6 +2415,11 @@ local settings: Settings = {
             battery_low = "#e0524f",
             battery_full = "#8fbf7f",
             battery_held = "#9aa7b8",
+            synced = "#8fbf7f",
+            syncing = "#7fa7d9",
+            sync_held = "#9aa7b8",
+            sync_warning = "#e6c150",
+            sync_error = "#e0524f",
         },
     },
 

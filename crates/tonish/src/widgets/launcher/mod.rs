@@ -1,9 +1,10 @@
 //! The launcher: an icon on the bar, which a click opens into a field to
-//! type into, with what matches it in the card below. It has three modes,
-//! by what is typed first: apps by their names, as their desktop files
-//! describe them; after a `!`, a command for bash; after a `:`, the shell's
-//! own command line. Each has its colour, its tag in the field, the most
-//! rows it shows, and the commands of the last two are kept.
+//! type into, with what matches it in the card below. Its modes go by what is
+//! typed first: apps by their names, as their desktop files describe them,
+//! with the open windows, or those after an `@` where the settings set them
+//! apart; after a `!`, a command for bash; after a `:`, the shell's own
+//! command line; and a sum, which shows its result. Each has its colour and
+//! its tag in the field, and the commands of bash and the shell are kept.
 //!
 //! The field lies along a bar along the top, or, on a bar down a side, off
 //! the bar or where the settings ask, in the card, which then drops from the
@@ -15,11 +16,12 @@ mod draw;
 mod history;
 mod run;
 mod state;
+mod sum;
 #[cfg(test)]
 mod tests;
 mod used;
+mod windows;
 
-use std::ops::Range;
 use std::time::Duration;
 
 use jiff::Zoned;
@@ -27,22 +29,29 @@ use renderer::{Point, Rgba, Scene, Window};
 
 use super::hover::{Mark, Tone};
 use super::{Card, Fit, Line, Pen, Pressed, Widget};
-use crate::config::{self, LauncherPosition, LauncherRoom};
+use crate::config::{
+    self, LauncherPosition, LauncherRoom, SumShow, SumsMode, WindowList, WindowsMode,
+};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::theme::Theme;
 pub use command::{Act, With};
-use state::state;
+use state::{Found, State, state};
 pub use state::{Typed, close, key, on_monitor, open, output, paste, start_command};
 
 pub const NAME: &str = "launcher";
 
 /// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a
-/// row of the list with its description and without; the room above the
-/// rows, below them and at their sides; and the field's band in a card that
-/// holds it.
+/// row of the list with its description and without, a window's under its
+/// app, a heading and a large sum; the room a line takes between an app's
+/// windows and the next app; the room above the rows, below them and at
+/// their sides; and the field's band in a card that holds it.
 const ROW_TALL: f32 = 44.0;
 const ROW_SHORT: f32 = 32.0;
+const ROW_UNDER: f32 = 28.0;
+const HEADING: f32 = 22.0;
+const ROW_LARGE: f32 = 64.0;
+const SEPARATOR: f32 = 7.0;
 const TOP: f32 = 8.0;
 const BOTTOM: f32 = 10.0;
 const SIDE: f32 = 10.0;
@@ -54,6 +63,8 @@ pub enum Mode {
     Apps,
     Run,
     Command,
+    Sum,
+    Windows,
 }
 
 /// Where the card opens: hanging from the field on the bar, dropping from
@@ -116,7 +127,9 @@ pub struct Launcher {
     border: f32,
     fill: f32,
     /// Each mode's, by [`Mode`].
-    looks: [Look; 3],
+    looks: [Look; 5],
+    windows: WindowsMode,
+    sums: SumsMode,
     placement: Placement,
 }
 
@@ -172,7 +185,11 @@ impl Launcher {
                 look(&settings.apps.label, &settings.apps.color),
                 look(&settings.run.label, &settings.run.color),
                 look(&settings.command.label, &settings.command.color),
+                look(&settings.sums.label, &settings.sums.color),
+                look(&settings.windows.label, &settings.windows.color),
             ],
+            windows: settings.windows.clone(),
+            sums: settings.sums.clone(),
             placement,
         }
     }
@@ -193,7 +210,48 @@ impl Launcher {
     /// Whether the card folds into the bar for now: with nothing to show,
     /// and the field on the bar, not in the card.
     pub fn tucks(&self) -> bool {
-        !self.inline() && state().rows() == 0
+        !self.inline() && self.list_height(&state()) == 0.0
+    }
+
+    /// How high the row of `found` is: none for a sum the field shows.
+    fn height(&self, found: &Found) -> f32 {
+        match found {
+            Found::App(_) | Found::Window { under: false, .. } => self.row(),
+            Found::Window { under: true, .. } => self.grown(ROW_UNDER),
+            Found::Sum(_) => match self.sums.show {
+                SumShow::Row => self.row(),
+                SumShow::Large => self.grown(ROW_LARGE),
+                SumShow::Field => 0.0,
+            },
+            Found::Heading(_) => self.grown(HEADING),
+        }
+    }
+
+    /// How high row `i` of `s` is, by its place among every row that
+    /// matches.
+    fn row_height(&self, s: &State, i: usize) -> f32 {
+        s.found.get(i).map_or(self.row(), |f| self.height(f))
+    }
+
+    /// The rows the list shows, each by its place among every row that
+    /// matches, with its top and its bottom from the list's top. What a line
+    /// over a row takes is no row's.
+    fn laid_out(&self, s: &State) -> impl Iterator<Item = (usize, f32, f32)> {
+        let mut below = 0.0;
+        s.shown().map(move |i| {
+            if s.separated(i) {
+                below += self.grown(SEPARATOR);
+            }
+            let top = below;
+            below += self.row_height(s, i);
+            (i, top, below)
+        })
+    }
+
+    /// How high the rows the list shows are together, with the lines
+    /// between them.
+    fn list_height(&self, s: &State) -> f32 {
+        self.laid_out(s).last().map_or(0.0, |(.., bottom)| bottom)
     }
 
     fn row(&self) -> f32 {
@@ -264,7 +322,7 @@ impl Launcher {
     /// Mode `mode`'s colour: one of the scheme's, by its role, or its own,
     /// which falls back on the mode's role where it cannot be read.
     fn color(&self, t: &Theme, mode: Mode) -> Rgba {
-        let role = [t.primary, t.alert, t.secondary][mode as usize];
+        let role = [t.primary, t.alert, t.secondary, t.secondary, t.primary][mode as usize];
         match self.looks[mode as usize].color.as_str() {
             "accent" => t.primary,
             "second" => t.secondary,
@@ -273,13 +331,17 @@ impl Launcher {
         }
     }
 
-    /// The row of the list at `at`, on the card `rect`, of those `shown`,
-    /// by its place among every row that matches.
-    fn row_at(&self, shown: Range<usize>, at: Point, [p0, p1]: [Point; 2]) -> Option<usize> {
-        let top = p0.y + self.list_top();
-        let i = ((at.y - top) / self.row()).floor();
+    /// The row of the list at `at`, on the card `rect`, of those `s` shows,
+    /// by its place among every row that matches: none on a heading, or on a
+    /// line between two rows.
+    fn row_at(&self, s: &State, at: Point, [p0, p1]: [Point; 2]) -> Option<usize> {
         let inside = at.x >= p0.x + self.grown(SIDE) && at.x <= p1.x - self.grown(SIDE);
-        (inside && i >= 0.0 && (i as usize) < shown.len()).then(|| shown.start + i as usize)
+        if !inside {
+            return None;
+        }
+        let y = at.y - p0.y - self.list_top();
+        let (row, ..) = (self.laid_out(s)).find(|&(_, top, bottom)| top <= y && y < bottom)?;
+        s.can_choose(row).then_some(row)
     }
 
     /// Where the list starts below the card's top: below its grip, and
@@ -294,6 +356,26 @@ impl Launcher {
     }
 }
 
+impl Launcher {
+    /// What its field finds without a sign.
+    fn finds(&self) -> &'static str {
+        match self.windows.enabled && !self.apart() {
+            true => "an app or a window",
+            false => "an app",
+        }
+    }
+
+    /// Whether the windows are found only after their sign.
+    fn apart(&self) -> bool {
+        self.windows.enabled && self.windows.list == WindowList::Sign
+    }
+
+    /// Whether sums are worked out only after their sign.
+    fn signed(&self) -> bool {
+        self.sums.enabled && self.sums.sign
+    }
+}
+
 impl Widget for Launcher {
     fn name(&self) -> &'static str {
         NAME
@@ -301,42 +383,57 @@ impl Widget for Launcher {
 
     /// What its field finds, and the signs that start its other modes.
     fn hover_line(&self, _now: &Zoned) -> Option<Line> {
+        let signs = match (self.apart(), self.signed()) {
+            (false, false) => "! or :",
+            (true, false) => "!, : or @",
+            (false, true) => "!, : or =",
+            (true, true) => "!, :, @ or =",
+        };
         Some(
             Line::new()
                 .figure(
                     Mark::Symbol(Symbol::Search),
                     Tone::Accent,
                     "",
-                    "Find an app",
+                    format!("Find {}", self.finds()),
                 )
-                .figure(None, Tone::Second, "Start with", "! or :"),
+                .figure(None, Tone::Second, "Start with", signs),
         )
     }
 
     /// What its field finds, and what each sign that starts a mode runs.
     fn hover_card(&self, _now: &Zoned) -> Option<Card> {
-        Some(
-            Card::new("Launcher")
-                .aside("click to open")
-                .row(
-                    Mark::Symbol(Symbol::Search),
-                    Tone::Accent,
-                    "Type",
-                    "find an app",
-                )
-                .row(
-                    Mark::Sign("!"),
-                    Tone::Second,
-                    "Start with !",
-                    "run a command",
-                )
-                .row(
-                    Mark::Sign(":"),
-                    Tone::Alert,
-                    "Start with :",
-                    "tonish's commands",
-                ),
-        )
+        // In one row together, as a card has room for no more.
+        let more = match (self.apart(), self.signed()) {
+            (false, false) => None,
+            (true, false) => Some(("@", "Start with @", "find a window")),
+            (false, true) => Some(("=", "Start with =", "work out a sum")),
+            (true, true) => Some(("@", "With @ or =", "a window or a sum")),
+        };
+        let card = Card::new("Launcher")
+            .aside("click to open")
+            .row(
+                Mark::Symbol(Symbol::Search),
+                Tone::Accent,
+                "Type",
+                format!("find {}", self.finds()),
+            )
+            .row(
+                Mark::Sign("!"),
+                Tone::Second,
+                "Start with !",
+                "run a command",
+            )
+            .row(
+                Mark::Sign(":"),
+                Tone::Alert,
+                "Start with :",
+                "tonish's commands",
+            );
+        Some(match more {
+            Some((sign, label, value)) => card.row(Mark::Sign(sign), Tone::Accent, label, value),
+            None => card,
+        })
     }
 
     /// None, so that this form shows no hover: it has no picture to show,
@@ -394,17 +491,17 @@ impl Widget for Launcher {
     /// moves along; on the bar, one row while it shows nothing, folded into
     /// it; holding the field, the field alone.
     fn panel_size(&self) -> (f32, f32) {
-        let rows = state().shown().len();
+        let rows = self.list_height(&state());
         if self.inline() {
-            let list = if rows > 0 {
-                self.grown(6.0) + rows as f32 * self.row()
+            let list = if rows > 0.0 {
+                self.grown(6.0) + rows
             } else {
                 0.0
             };
             (self.width, self.grown(TOP + FIELD + BOTTOM) + list)
         } else {
-            let h = self.grown(TOP + BOTTOM) + rows.max(1) as f32 * self.row();
-            (self.width, h)
+            let rows = if rows > 0.0 { rows } else { self.row() };
+            (self.width, self.grown(TOP + BOTTOM) + rows)
         }
     }
 
@@ -428,7 +525,7 @@ impl Widget for Launcher {
             let h = self.grown(FIELD) - self.grown(8.0);
             self.draw_field(scene, pen, &s, (p0.x + side, p1.x - side), cy, h, fade);
         }
-        let hovered = pointer.and_then(|at| self.row_at(s.shown(), at, rect));
+        let hovered = pointer.and_then(|at| self.row_at(&s, at, rect));
         self.draw_rows(scene, pen, &s, rect, hovered, fade);
         scene.set_window(before);
     }
@@ -437,13 +534,12 @@ impl Widget for Launcher {
         if button != engine::Button::Left {
             return Pressed::Nothing;
         }
-        let shown = state().shown();
-        self.row_at(shown, at, rect)
-            .map_or(Pressed::Nothing, state::press)
+        let row = self.row_at(&state(), at, rect);
+        row.map_or(Pressed::Nothing, state::press)
     }
 
     fn pressable(&self, at: Point, rect: [Point; 2]) -> bool {
-        self.row_at(state().shown(), at, rect).is_some()
+        self.row_at(&state(), at, rect).is_some()
     }
 
     fn follows_pointer(&self) -> bool {

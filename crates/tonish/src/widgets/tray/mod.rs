@@ -371,7 +371,9 @@ impl Tray {
         pen.text(scene, &letter, at, size, ink);
     }
 
-    /// `item`'s icon with its badge, where it asks for attention.
+    /// `item`'s icon with its badges: the state of its sync, where its
+    /// logo is drawn and it names one, and the dot where it asks for
+    /// attention, after it, so that the state stays whole in the corner.
     fn draw_item(
         &self,
         scene: &mut Scene,
@@ -382,9 +384,21 @@ impl Tray {
         fade: f32,
     ) {
         self.draw_look(scene, pen, &item.look, &item.title, c, side, fade);
-        if item.status == "NeedsAttention" {
-            attention(scene, pen, c, side, self.orientation);
-        }
+        let state = match self.app_icons {
+            TrayLook::Logos => {
+                logos::logo(&item.title).and_then(|logo| logos::sync(logo, &item.look))
+            }
+            TrayLook::Own | TrayLook::Mono => None,
+        };
+        let state = state.map(|state| {
+            let (kind, inside) = state.badge();
+            (inside, icon_badge::color(pen, kind))
+        });
+        let dot = (item.status == "NeedsAttention").then(|| attention(pen));
+        let badges = state.into_iter().chain(dot).collect();
+        let from = scene.shapes.len();
+        icon_badge::stack(scene, pen, c, side, self.orientation, badges);
+        scene.fade(from, fade);
     }
 
     /// What `showing` takes on the panel, at the size it is drawn.
@@ -404,13 +418,11 @@ impl Tray {
 /// its capitals stand about as high as a logo's details.
 const LETTER: f32 = 11.0 / 24.0;
 
-/// The dot on the corner of the icon `side` across round `c` of an app
-/// that asks for attention, as a chat with a new message does: in the
-/// colour of the bell's unseen notifications, which say the same.
-fn attention(scene: &mut Scene, pen: &mut Pen, c: Point, side: f32, orientation: Orientation) {
-    let color = icon_badge::color(pen, Kind::Unseen);
-    let badges = vec![(Inside::Nothing, color)];
-    icon_badge::stack(scene, pen, c, side, orientation, badges);
+/// The dot on the corner of the icon of an app that asks for attention,
+/// as a chat with a new message does: in the colour of the bell's unseen
+/// notifications, which say the same.
+fn attention(pen: &Pen) -> (Inside, Rgba) {
+    (Inside::Nothing, icon_badge::color(pen, Kind::Unseen))
 }
 
 /// Shows `item`'s app: where it has a window, the workspace it is on
@@ -481,7 +493,8 @@ impl Widget for Tray {
             // its own badge.
             let out = self.overflow.opens == Overflow::Bar && view.out();
             if !out && a.hidden.iter().any(|i| i.status == "NeedsAttention") {
-                attention(scene, pen, c, side, self.orientation);
+                let badges = vec![attention(pen)];
+                icon_badge::stack(scene, pen, c, side, self.orientation, badges);
             }
         }
         // On the bar, the icon dragged follows the pointer, as far as the
@@ -723,13 +736,18 @@ impl Widget for Tray {
 
 /// Has the widget show an app for each of `titles` on this thread, as if
 /// its thread had read them, for the tests, whose thread never starts.
+/// Nextcloud names the icon its client names when all is synced, so that
+/// the widget's picture shows the badge of a sync.
 #[cfg(test)]
 pub(crate) fn stand_in(titles: &[&str]) {
     let item = |title: &&str| Item {
         key: format!("org.example.{title}/StatusNotifierItem"),
         title: (*title).into(),
         status: "Active".into(),
-        look: Look::Nothing,
+        look: match logos::logo(title) {
+            Some(crate::icons::logos::Logo::Nextcloud) => Look::Named("state-ok".into()),
+            _ => Look::Nothing,
+        },
         menu: true,
         is_menu: false,
         tooltip: String::new(),
@@ -741,27 +759,145 @@ pub(crate) fn stand_in(titles: &[&str]) {
 mod tests {
     use super::*;
     use crate::config::{BadgeCorner, Config};
-    use crate::icons::symbols::drawn;
+    use crate::icons::badge;
+    use crate::icons::logos::Logo;
+    use crate::icons::symbols::{Drawn, drawn};
     use crate::panel::Orientation;
     use crate::testing::with_pen;
+
+    fn item(title: &str, status: &str, look: Look) -> Item {
+        Item {
+            key: format!("org.example.{title}/StatusNotifierItem"),
+            title: title.into(),
+            status: status.into(),
+            look,
+            menu: true,
+            is_menu: false,
+            tooltip: String::new(),
+        }
+    }
+
+    /// The shipped tray on a bar along the top, its icons as `looks` has
+    /// them.
+    fn tray(looks: TrayLook) -> Tray {
+        let mut config = Config::default();
+        config.tray.app_icons = looks;
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let symbols = Symbols::from_config(&config);
+        Tray::new(&config.tray, &symbols, config.font.size, fit)
+    }
+
+    /// Nextcloud with `status`, naming the icon `name`, as a tray whose
+    /// icons are as `looks` has them draws it at `fade`: its shapes, the
+    /// icons among them, and the badges' glyphs.
+    fn nextcloud(
+        looks: TrayLook,
+        status: &str,
+        name: &str,
+        fade: f32,
+    ) -> (Scene, Vec<Drawn>, Vec<badge::Drawn>) {
+        let item = item("Nextcloud", status, Look::Named(name.into()));
+        let tray = tray(looks);
+        let ((scene, icons), glyphs) = badge::drawn(|| {
+            drawn(|| {
+                with_pen(|pen| {
+                    let mut scene = Scene::new();
+                    let c = Point::new(100.0, 20.0);
+                    tray.draw_item(&mut scene, pen, &item, c, tray.icon, fade);
+                    scene
+                })
+            })
+        });
+        (scene, icons, glyphs)
+    }
+
+    /// The middle of the one shape in `color`.
+    fn middle_in(scene: &Scene, color: Rgba) -> Point {
+        let mut found = scene.shapes.iter().filter(|s| s.color() == color);
+        let [a, b] = found.next().expect("a badge in its colour").bounds();
+        assert!(found.next().is_none(), "one badge in its colour");
+        Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+    }
+
+    fn color_of(kind: Kind) -> Rgba {
+        with_pen(|pen| icon_badge::color(pen, kind))
+    }
+
+    #[test]
+    fn nextcloud_syncing_wears_the_arrows_in_the_syncing_colour() {
+        let (scene, icons, glyphs) = nextcloud(TrayLook::Logos, "Active", "state-sync", 1.0);
+        let logo = Symbol::Logo(Logo::Nextcloud);
+        assert!(icons.iter().any(|i| i.symbol == logo), "on its logo");
+        let [arrows] = glyphs[..] else {
+            panic!("one badge: {glyphs:?}");
+        };
+        assert_eq!(Some(arrows.glyph), badge::glyph(Symbol::Refresh));
+        let disc = middle_in(&scene, color_of(Kind::Syncing));
+        let off = (disc.x - arrows.center.x).abs() + (disc.y - arrows.center.y).abs();
+        assert!(off < 1e-3, "{disc:?} round {:?}", arrows.center);
+    }
+
+    /// The state on the corner, over the dot, which peeks out from under it
+    /// away from the icon.
+    #[test]
+    fn nextcloud_that_asks_for_attention_wears_its_state_and_the_dot_beside_it() {
+        let (scene, icons, glyphs) =
+            nextcloud(TrayLook::Logos, "NeedsAttention", "state-error", 1.0);
+        let held: Vec<_> = glyphs.iter().map(|g| Some(g.glyph)).collect();
+        assert_eq!(held, [badge::glyph(Symbol::Close)]);
+        let (state, unseen) = (color_of(Kind::SyncError), color_of(Kind::Unseen));
+        let logo = icons[0];
+        let corner = icon_badge::corner(logo.center, logo.side, BadgeCorner::BottomRight);
+        let cross = middle_in(&scene, state);
+        // A glyph is seated on whole pixels, half a pixel off at the most.
+        assert!((cross.x - corner.x).abs() <= 0.5 + 1e-3, "on the corner");
+        assert!(middle_in(&scene, unseen).x > cross.x + 1.0, "beside it");
+        let place = |color| scene.shapes.iter().position(|s| s.color() == color);
+        assert!(place(unseen) < place(state), "the state over the dot");
+    }
+
+    #[test]
+    fn with_the_apps_own_icons_nextcloud_wears_no_state() {
+        for looks in [TrayLook::Own, TrayLook::Mono] {
+            let (_, _, glyphs) = nextcloud(looks, "Active", "state-sync", 1.0);
+            assert_eq!(glyphs, [], "{looks:?}");
+        }
+    }
+
+    #[test]
+    fn nextcloud_with_a_name_tonish_does_not_know_shows_its_plain_logo() {
+        let (scene, icons, glyphs) = nextcloud(TrayLook::Logos, "Active", "nextcloud", 1.0);
+        assert_eq!(glyphs, []);
+        let symbols: Vec<_> = icons.iter().map(|i| i.symbol).collect();
+        assert_eq!(symbols, [Symbol::Logo(Logo::Nextcloud)]);
+        let badged = nextcloud(TrayLook::Logos, "Active", "state-ok", 1.0).0;
+        assert!(scene.shapes.len() < badged.shapes.len(), "the logo alone");
+    }
+
+    /// As the panel under the chevron opens, and as the apps slide out from
+    /// under it onto the bar, where a badge at its full opacity would lie on
+    /// the chevron before its icon shows.
+    #[test]
+    fn the_badges_fade_with_their_icon() {
+        let at = |fade| nextcloud(TrayLook::Logos, "NeedsAttention", "state-sync", fade).0;
+        let opacities = |scene: &Scene| -> Vec<u8> {
+            let colors = [Kind::Syncing, Kind::Unseen].map(color_of);
+            (scene.shapes.iter().map(|s| s.color()))
+                .filter(|c| colors.iter().any(|k| c.alpha(1.0) == *k))
+                .map(|c| c.a)
+                .collect()
+        };
+        assert_eq!(opacities(&at(1.0)), [255, 255], "the dot and the state");
+        assert_eq!(opacities(&at(0.5)), [128, 128]);
+        assert!(at(0.0).shapes.iter().all(|s| s.color().a == 0));
+    }
 
     /// On its icon's corner, the one every badge takes, in the colour of
     /// the bell's unseen notifications.
     #[test]
     fn an_app_that_asks_for_attention_wears_a_dot_on_the_badges_corner() {
-        sni::pretend(vec![Item {
-            key: "org.example.Chat/StatusNotifierItem".into(),
-            title: "Chat".into(),
-            status: "NeedsAttention".into(),
-            look: Look::Nothing,
-            menu: true,
-            is_menu: false,
-            tooltip: String::new(),
-        }]);
-        let config = Config::default();
-        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
-        let symbols = Symbols::from_config(&config);
-        let tray = Tray::new(&config.tray, &symbols, config.font.size, fit);
+        sni::pretend(vec![item("Chat", "NeedsAttention", Look::Nothing)]);
+        let tray = tray(TrayLook::Logos);
         let unseen = with_pen(|pen| icon_badge::color(pen, Kind::Unseen));
         for corner in [BadgeCorner::BottomRight, BadgeCorner::TopLeft] {
             let (scene, icons) = drawn(|| {

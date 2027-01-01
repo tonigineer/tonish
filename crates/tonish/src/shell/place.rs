@@ -5,6 +5,7 @@ use super::{Content, Shell, Spot};
 use crate::config::{Along, HoverLook, Opens};
 use crate::frame;
 use crate::hud;
+use crate::hyprland;
 use crate::landing;
 use crate::liquid;
 use crate::motion::smoothstep;
@@ -922,7 +923,7 @@ impl Shell {
         if !launcher::start_command() {
             return "error: the command line is off in the launcher's settings".into();
         }
-        self.launcher_changed(true);
+        self.launcher_changed();
         "ok".into()
     }
 
@@ -944,7 +945,7 @@ impl Shell {
         }
     }
 
-    /// Does what the command line asked, once it has closed.
+    /// Does what the launcher asked, once it has closed.
     pub(super) fn shell_act(&mut self, act: launcher::Act) {
         self.close();
         match act {
@@ -990,6 +991,9 @@ impl Shell {
                 self.from_line = false;
             }
             launcher::Act::Profile(act) => self.profile_act(act),
+            // After the launcher closed above, whose keyboard grab would
+            // take the focus back.
+            launcher::Act::Show(client) => hyprland::show_window(&client),
             launcher::Act::Message(text) => {
                 // Enter runs it, not a press, so that a panel it opens
                 // takes the keyboard without the grab, as from a key.
@@ -1051,17 +1055,16 @@ impl Shell {
         self.draw_popup_again();
     }
 
-    /// The launcher's field changed: the bar it is on draws again, and the
-    /// card, which grows or shrinks to the apps that match where `resize`.
-    pub(super) fn launcher_changed(&mut self, resize: bool) {
+    /// The launcher's field changed, or the row chosen: the bar it is on
+    /// draws again, and the card, which grows or shrinks to the rows it
+    /// shows. Moving along the list changes them too, as not every row is
+    /// as high.
+    pub(super) fn launcher_changed(&mut self) {
         let Some((output, surface)) = self.popup.as_ref().map(|p| p.spec.parent) else {
             return;
         };
         self.redraw_also(engine::On::Surface(output, surface));
         self.draw_popup_again();
-        if !resize {
-            return;
-        }
         let Some(l) = (self.monitors.get(&output)).and_then(|m| m.launcher(surface)) else {
             return;
         };
@@ -1103,7 +1106,7 @@ impl Shell {
             // What the launcher's list holds shows in its field too, which
             // may be on the bar.
             Pressed::Redraw if self.content == Content::Widget(launcher::NAME) => {
-                self.launcher_changed(true);
+                self.launcher_changed();
             }
             // A press may change what the panel holds, such as the sound's
             // list unrolling.

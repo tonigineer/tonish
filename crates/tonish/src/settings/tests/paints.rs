@@ -12,6 +12,7 @@ use crate::config::{
     BadgeCorner, BadgeStyle, PALETTE, Paint, Palette, Role, color_text, paint_text, parse_paint,
 };
 use crate::icons::badge;
+use crate::icons::logos::Logo;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::theme::Theme;
 use crate::theme::roles::moved;
@@ -664,7 +665,7 @@ fn escape_drops_the_hex_typed() {
 // ── The badges ───────────────────────────────────────────────────────────────
 
 /// Each badge's row, by its path's last word, and its badge.
-const BADGES: [(&str, Kind); 12] = [
+const BADGES: [(&str, Kind); 17] = [
     ("vpn", Kind::Vpn),
     ("tailnet", Kind::Tailnet),
     ("device", Kind::Device),
@@ -677,6 +678,11 @@ const BADGES: [(&str, Kind); 12] = [
     ("battery_low", Kind::BatteryLow),
     ("battery_full", Kind::BatteryFull),
     ("battery_held", Kind::BatteryHeld),
+    ("synced", Kind::Synced),
+    ("syncing", Kind::Syncing),
+    ("sync_held", Kind::SyncHeld),
+    ("sync_warning", Kind::SyncWarning),
+    ("sync_error", Kind::SyncError),
 ];
 
 fn badge_row(name: &str) -> &'static Row {
@@ -689,7 +695,7 @@ fn badge_row(name: &str) -> &'static Row {
 fn the_badge_colour_rows_set_their_colours() {
     let shipped = Config::default();
     let mut config = shipped.clone();
-    let own = |i: u8| Rgba::from_rgb(i * 20, 40, 50, 1.0);
+    let own = |i: u8| Rgba::from_rgb(i * 15, 40, 50, 1.0);
     let mut s = Settings::default();
     for (i, (name, kind)) in (1..).zip(BADGES) {
         let r = badge_row(name);
@@ -725,8 +731,13 @@ fn the_badge_colour_rows_set_their_colours() {
         c.battery_low,
         c.battery_full,
         c.battery_held,
+        c.synced,
+        c.syncing,
+        c.sync_held,
+        c.sync_warning,
+        c.sync_error,
     ];
-    let want: Vec<Paint> = (1..=12).map(|i| Paint::Own(own(i))).collect();
+    let want: Vec<Paint> = (1..=17).map(|i| Paint::Own(own(i))).collect();
     assert_eq!(set.to_vec(), want);
 }
 
@@ -776,6 +787,11 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
         Symbol::Battery,
         Symbol::Battery,
         Symbol::Battery,
+        Symbol::Logo(Logo::Nextcloud),
+        Symbol::Logo(Logo::Nextcloud),
+        Symbol::Logo(Logo::Nextcloud),
+        Symbol::Logo(Logo::Nextcloud),
+        Symbol::Logo(Logo::Nextcloud),
     ];
     let surface = Theme::builtin().surface;
     for (style, corner) in [
@@ -806,7 +822,11 @@ fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
             assert_eq!(symbol.is_some(), name == "device", "{of}");
             let held = match name {
                 "battery_held" | "vpn" => badge::glyph(Symbol::Shield),
-                "battery_low" => Some(badge::BANG),
+                "battery_low" | "sync_warning" => Some(badge::BANG),
+                "synced" => badge::glyph(Symbol::Check),
+                "syncing" => badge::glyph(Symbol::Refresh),
+                "sync_held" => badge::glyph(Symbol::Pause),
+                "sync_error" => badge::glyph(Symbol::Close),
                 _ => glyph.map(|g| g.glyph),
             };
             assert_eq!(glyph.map(|g| g.glyph), held, "{of}: as its widget wears it");

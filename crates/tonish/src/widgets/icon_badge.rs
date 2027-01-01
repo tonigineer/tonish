@@ -3,14 +3,18 @@
 //! network's picture, a power limit on the GPU's chip, unread news on the
 //! updates' box, the count of unseen notifications on the bell, an app in
 //! the tray that asks for attention, a cup on the power symbol while
-//! tonish keeps the machine awake, and on the battery a bolt while it
+//! tonish keeps the machine awake, on the battery a bolt while it
 //! charges, an exclamation mark while it is low, a tick when it is full
-//! and a shield while the charge limit holds it. Each is in the colour of
-//! what it means, in the style `icons.badge_style` gives: a disc in the
-//! colour, what it holds cut out of it in the bar's colour; a line in the
-//! colour round the bar's, what it holds in the colour; or what it holds
-//! alone, in the colour. In every style it is ringed by the bar's colour,
-//! so that the icon's lines stop short of it rather than run into it.
+//! and a shield while the charge limit holds it, and on Nextcloud's logo
+//! in the tray a tick when it is synced, two arrows while it syncs, a
+//! pause sign while its sync is paused, a slash while it is offline, an
+//! exclamation mark at a warning and a cross at an error. Each is in the
+//! colour of what it means, in the style `icons.badge_style` gives: a disc
+//! in the colour, what it holds cut out of it in the bar's colour; a line
+//! in the colour round the bar's, what it holds in the colour; or what it
+//! holds alone, in the colour. In every style it is ringed by the bar's
+//! colour, so that the icon's lines stop short of it rather than run into
+//! it.
 //!
 //! A symbol in a badge is tonish's own bold drawing of it for that size
 //! ([`badge::glyph`]), the same in every icon set. A symbol without one,
@@ -83,6 +87,16 @@ pub(crate) enum Kind {
     BatteryFull,
     /// The battery held at its charge limit.
     BatteryHeld,
+    /// An app's files all synced.
+    Synced,
+    /// An app syncing its files.
+    Syncing,
+    /// An app's sync paused or offline: not syncing, with nothing wrong.
+    SyncHeld,
+    /// An app's sync with a warning.
+    SyncWarning,
+    /// An app's sync failed.
+    SyncError,
 }
 
 /// What a badge holds.
@@ -219,6 +233,11 @@ pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
         Kind::BatteryLow => colors.battery_low,
         Kind::BatteryFull => colors.battery_full,
         Kind::BatteryHeld => colors.battery_held,
+        Kind::Synced => colors.synced,
+        Kind::Syncing => colors.syncing,
+        Kind::SyncHeld => colors.sync_held,
+        Kind::SyncWarning => colors.sync_warning,
+        Kind::SyncError => colors.sync_error,
     }
 }
 
@@ -226,11 +245,11 @@ pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
 /// means.
 pub(crate) fn role(kind: Kind) -> Role {
     match kind {
-        Kind::Vpn | Kind::BatteryFull => Role::Good,
-        Kind::Tailnet | Kind::BatteryHeld => Role::Second,
-        Kind::Device | Kind::BatteryCharging => Role::Accent,
-        Kind::News | Kind::PowerUnder | Kind::Awake => Role::Alert,
-        Kind::Unseen | Kind::PowerOver | Kind::BatteryLow => Role::Bad,
+        Kind::Vpn | Kind::BatteryFull | Kind::Synced => Role::Good,
+        Kind::Tailnet | Kind::BatteryHeld | Kind::SyncHeld => Role::Second,
+        Kind::Device | Kind::BatteryCharging | Kind::Syncing => Role::Accent,
+        Kind::News | Kind::PowerUnder | Kind::Awake | Kind::SyncWarning => Role::Alert,
+        Kind::Unseen | Kind::PowerOver | Kind::BatteryLow | Kind::SyncError => Role::Bad,
     }
 }
 
@@ -1257,6 +1276,11 @@ mod tests {
                 Kind::BatteryLow,
                 Kind::BatteryFull,
                 Kind::BatteryHeld,
+                Kind::Synced,
+                Kind::Syncing,
+                Kind::SyncHeld,
+                Kind::SyncWarning,
+                Kind::SyncError,
             ]
             .map(|kind| color(pen, kind))
             .to_vec()
@@ -1278,12 +1302,17 @@ mod tests {
             battery_low: paint,
             battery_full: paint,
             battery_held: paint,
+            synced: paint,
+            syncing: paint,
+            sync_held: paint,
+            sync_warning: paint,
+            sync_error: paint,
         }
     }
 
     #[test]
     fn each_kind_takes_its_colour() {
-        let own = |i: u8| Rgba::from_rgb(i * 20, 40, 50, 1.0);
+        let own = |i: u8| Rgba::from_rgb(i * 15, 40, 50, 1.0);
         let colors = BadgeColors {
             vpn: Paint::Own(own(1)),
             tailnet: Paint::Own(own(2)),
@@ -1297,10 +1326,15 @@ mod tests {
             battery_low: Paint::Own(own(10)),
             battery_full: Paint::Own(own(11)),
             battery_held: Paint::Own(own(12)),
+            synced: Paint::Own(own(13)),
+            syncing: Paint::Own(own(14)),
+            sync_held: Paint::Own(own(15)),
+            sync_warning: Paint::Own(own(16)),
+            sync_error: Paint::Own(own(17)),
         };
-        assert_eq!(kinds(colors), (1..=12).map(own).collect::<Vec<_>>());
+        assert_eq!(kinds(colors), (1..=17).map(own).collect::<Vec<_>>());
         let text = Theme::builtin().on_surface;
-        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 12]);
+        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 17]);
     }
 
     #[test]
@@ -1319,6 +1353,11 @@ mod tests {
             Role::Bad,
             Role::Good,
             Role::Second,
+            Role::Good,
+            Role::Accent,
+            Role::Second,
+            Role::Alert,
+            Role::Bad,
         ];
         let want: Vec<Rgba> = roles.iter().map(|r| r.of(&t)).collect();
         assert_eq!(kinds(every(Paint::Scheme)), want);
@@ -1327,7 +1366,7 @@ mod tests {
     // ── The glyphs ───────────────────────────────────────────────────────────
 
     /// What a badge with a glyph holds, by the symbols and by the bang.
-    fn glyphs() -> [(Glyph, fn() -> Inside); 6] {
+    fn glyphs() -> [(Glyph, fn() -> Inside); 10] {
         let of = |symbol| badge::glyph(symbol).unwrap();
         [
             (of(Symbol::Bolt), || Inside::Symbol(Symbol::Bolt)),
@@ -1335,6 +1374,10 @@ mod tests {
             (of(Symbol::Shield), || Inside::Symbol(Symbol::Shield)),
             (of(Symbol::Tailnet), || Inside::Symbol(Symbol::Tailnet)),
             (of(Symbol::Cup), || Inside::Symbol(Symbol::Cup)),
+            (of(Symbol::Pause), || Inside::Symbol(Symbol::Pause)),
+            (of(Symbol::Close), || Inside::Symbol(Symbol::Close)),
+            (of(Symbol::Offline), || Inside::Symbol(Symbol::Offline)),
+            (of(Symbol::Refresh), || Inside::Symbol(Symbol::Refresh)),
             (badge::BANG, || Inside::Bang),
         ]
     }

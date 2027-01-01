@@ -15,11 +15,13 @@ BAR = (900, 30)
 # there and clear of its tile.
 IN_BRIGHTNESS = (8, 150)
 # The launcher at the bar's start, the sound's speaker three of the widest
-# spacers after it, where the middle of the field comes once it opens, clear
-# of what the field says, and the system's chips, the CPU's and the
-# memory's, at the bar's end, as pictures alone, so that each stretch of ink
-# along the bar is one picture.
+# spacers after it, where the middle of the field comes once it opens, and
+# the system's chips, the CPU's and the memory's, at the bar's end, as
+# pictures alone, so that each stretch of ink along the bar is one picture.
+# The empty field says nothing, or its words would lie where the speaker was
+# and pass for it.
 COVERED = """return {
+    launcher = { placeholder = "" },
     system = { label = Label.Icon, meter = Meter.None, values = false },
     sound = { percent = false },
     spacer = { width = 40 },

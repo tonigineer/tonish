@@ -46,6 +46,11 @@ export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
 export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
 export type Room = "over" | "rest" | "part"
+export type WindowList = "mixed" | "grouped" | "under" | "sign"
+export type WindowMark = "workspace" | "badge" | "both"
+export type WindowLine = "title" | "app"
+export type SumShow = "row" | "large" | "field"
+export type Decimals = "typed" | "comma" | "point"
 export type Source = "liquid" | "cpu"
 export type Turn = "none" | "right" | "over" | "left"
 export type Screen = "liquid" | "black" | "picture"
@@ -722,6 +727,27 @@ export type Settings = {
             results: number?,
             history: number?,
         }?,
+        windows: {
+            enabled: boolean?,
+            list: WindowList?,
+            first: boolean?,
+            recent: boolean?,
+            mark: WindowMark?,
+            line: WindowLine?,
+            current: boolean?,
+            another: boolean?,
+            label: string?,
+            color: string?,
+        }?,
+        sums: {
+            enabled: boolean?,
+            show: SumShow?,
+            sign: boolean?,
+            decimals: Decimals?,
+            close: boolean?,
+            label: string?,
+            color: string?,
+        }?,
     }?,
     settings: {
         window: SettingsWindow?,
@@ -756,6 +782,11 @@ export type Settings = {
             battery_low: string?,
             battery_full: string?,
             battery_held: string?,
+            synced: string?,
+            syncing: string?,
+            sync_held: string?,
+            sync_warning: string?,
+            sync_error: string?,
         }?,
     }?,
 }
@@ -882,6 +913,36 @@ declare Room: {
     Over: Room,
     Rest: Room,
     Part: Room,
+}
+
+declare WindowList: {
+    Mixed: WindowList,
+    Grouped: WindowList,
+    Under: WindowList,
+    Sign: WindowList,
+}
+
+declare WindowMark: {
+    Workspace: WindowMark,
+    Badge: WindowMark,
+    Both: WindowMark,
+}
+
+declare WindowLine: {
+    Title: WindowLine,
+    App: WindowLine,
+}
+
+declare SumShow: {
+    Row: SumShow,
+    Large: SumShow,
+    Field: SumShow,
+}
+
+declare Decimals: {
+    Typed: Decimals,
+    Comma: Decimals,
+    Point: Decimals,
 }
 
 declare Source: {

@@ -11,11 +11,13 @@ use clap::ValueEnum;
 
 use super::history::Past;
 use crate::changes::Value;
+use crate::hyprland::Client;
 use crate::ipc::{self, VideoAction};
 use crate::profiles;
 use crate::settings::{Offer, PARTS, Widget};
 
-/// What the command line asks of the shell.
+/// What the launcher asks of the shell: a command of its command line, or
+/// to go to a window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     /// Sets settings, as the settings' window does: a row's setting stands
@@ -35,6 +37,8 @@ pub enum Act {
     Profile(profiles::Act),
     /// Runs this line as `tonish msg` sends it.
     Message(String),
+    /// Goes to a window, from its row in the list.
+    Show(Client),
 }
 
 /// A command the command line offers, with what it does, and when it was

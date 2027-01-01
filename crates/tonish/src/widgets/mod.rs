@@ -356,6 +356,16 @@ impl Pen<'_> {
             .map_or(0.0, |font| font.width(text, size))
     }
 
+    /// The pattern of the font to set `text` in, for a [`Face::Named`],
+    /// where the settings' lacks a sign of it, as a Latin font lacks the
+    /// Chinese names a workspace may have: the one fontconfig picks for that
+    /// sign, as tonish's text has no fallback.
+    pub(crate) fn fallback(&mut self, text: &str) -> Option<String> {
+        let font = self.fonts.get(Family::Sans)?;
+        let missing = text.chars().find(|c| !c.is_whitespace() && !font.has(*c))?;
+        Some(format!(":charset={:x}", missing as u32))
+    }
+
     /// `text` in `face` at `size`, cut to `width` with an ellipsis where it
     /// is longer.
     pub fn fit_in<'f>(
@@ -411,7 +421,7 @@ pub enum Pressed {
     ChangeAndClose(Vec<(&'static str, crate::changes::Value)>),
     /// Closes the panel, as after the launcher started an app.
     Close,
-    /// Closes the panel and does what the launcher's command line asks.
+    /// Closes the panel and does what the launcher asks of the shell.
     Shell(launcher::Act),
     /// Closes the panel and opens the settings at the part of the widget
     /// named, for what the panel has no room for, as the NZXT presets.
