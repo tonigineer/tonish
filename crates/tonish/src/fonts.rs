@@ -75,8 +75,8 @@ pub struct Fonts {
     named: HashMap<String, Option<File>>,
     /// By file rather than by pattern, since fontconfig names one file for
     /// several: FreeSans's regular and light are one, as it has no light,
-    /// and the workspaces' `:charset=` patterns for the signs of Chinese
-    /// names all name WenQuanYi Micro Hei.
+    /// and the `:charset=` patterns for the signs the settings' font lacks,
+    /// as in Chinese names, may all name WenQuanYi Micro Hei.
     faces: HashMap<File, Loaded>,
     /// The patterns loading on threads since [`Fonts::choose`] chose them,
     /// with the generation they were last chosen in. A face loaded at its

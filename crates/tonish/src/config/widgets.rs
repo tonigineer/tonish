@@ -698,8 +698,7 @@ pub enum MeterStyle {
     /// An outline one line wide, filled faintly inside as a Duotone icon
     /// is, with the reading inside it.
     Duotone,
-    /// Duotone's outline without the fill, stopping short at its far end,
-    /// as Solar Broken's lines do.
+    /// Duotone's outline without the fill, stopping short at its far end.
     Broken,
     /// An arc round a smaller picture, filled clockwise from the bottom.
     /// Without a picture, a figure's meter is Slim.

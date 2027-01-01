@@ -12,7 +12,7 @@
 | sway, grim, Mesa | `just desktop`, the [tests on a headless sway](testing.md#desktop-tests). |
 | A monospace font | The desktop test of the text in the figures in the corner, which is skipped without one. |
 | foot 1.26 or later, or kitty | The desktop tests that need a window, such as a fullscreen one, which are skipped without either. |
-| `dbus-daemon`, `gdbus`, `dbus-test-tool`, and the system's Python with PyGObject | The desktop tests that speak D-Bus, each skipped without what it needs: the tray's need `dbus-daemon`, the notifications' `gdbus` and `dbus-test-tool` too, and the power mode's, the file chooser's and one of the tray's PyGObject too, since their stand-ins run in the system's Python, and uv's has none. |
+| `dbus-daemon`, `gdbus`, `dbus-test-tool`, and the system's Python with PyGObject | The desktop tests that speak D-Bus, each skipped without what it needs: the tray's need `dbus-daemon`, the notifications' `gdbus` and `dbus-test-tool` too, and the power mode's, the player's, the file chooser's and one of the tray's PyGObject too, since their stand-ins run in the system's Python, and uv's has none. |
 | wl-clipboard | The desktop test that pastes into a field of the settings, which `wl-copy` puts the text on the clipboard for, and which is skipped without it. |
 | ffmpeg, and mpv's library, libmpv, 0.38 or later | The desktop tests of [the video](../using/settings.md#the-video), in `test_video.py`, which make a clip with ffmpeg and play it with libmpv, and are skipped without either. |
 | [uv](https://docs.astral.sh/uv/) | The Python tools: pytest and pytest-xdist for `just desktop`, ruff for `just fmt` and `just lint`, and Python itself for `just fetch-icons`. uv installs them at the versions in `uv.lock`. |
@@ -28,7 +28,7 @@
 | `just build [args]` | Builds the whole workspace. Arguments go to cargo, such as `--release`. |
 | `just fmt` | Formats all the code: Rust with rustfmt, Python with ruff. |
 | `just install [dir]` | Builds tonish for this machine and installs it to `~/.local/bin`, or to the folder you give. |
-| `just fetch-icons folder names...` | Copies the drawings `names` of the icon set in `assets/icons/folder` from the set's Iconify package, at the version the README there gives, such as `just fetch-icons solar battery-full-broken`; see [Adding an icon](drawing.md#adding-an-icon). |
+| `just fetch-icons folder names...` | Copies the drawings `names` of the icon set in `assets/icons/folder` from the set's Iconify package, at the version the README there gives, such as `just fetch-icons solar skip-next-bold-duotone`; see [Adding an icon](drawing.md#adding-an-icon). |
 | `just clean` | Removes what building and testing left behind, the book and the Python tools included. |
 | `just lint` | Formatting, clippy and ruff, with warnings as errors. |
 | `just test` | The [unit tests](testing.md#unit-tests). |

@@ -1911,7 +1911,7 @@ local settings: Settings = {
         -- reading over it a little bolder; MeterStyle.Duotone, an outline in
         -- the icons' line, filled faintly as the Duotone icons are, with the
         -- reading inside; MeterStyle.Broken, that outline without its fill,
-        -- stopping short at its far end as Solar's lines do; or
+        -- stopping short at its far end; or
         -- MeterStyle.Ring, an arc round the picture, filled clockwise from
         -- the bottom, which with a label of text is Slim. Each widget's
         -- `meter` says where its meter goes.
