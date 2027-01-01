@@ -834,6 +834,8 @@ struct RawClient {
     #[serde(default)]
     floating: bool,
     #[serde(default)]
+    xwayland: bool,
+    #[serde(default)]
     monitor: i64,
     class: String,
     title: String,
@@ -843,6 +845,17 @@ struct RawClient {
     focus: i64,
     #[serde(default)]
     fullscreen: Option<FullscreenMode>,
+}
+
+impl RawClient {
+    /// Whether it is an app's menu rather than a window. X11 has an app open
+    /// each menu as a window of its own, and Hyprland lists those XWayland
+    /// shows among the others: Steam's come floating and without a title
+    /// (v0.57.2). `j/clients` doesn't give X11's override-redirect, which
+    /// would tell a menu for certain.
+    fn is_menu(&self) -> bool {
+        self.xwayland && self.floating && self.title.is_empty()
+    }
 }
 
 /// A window's `fullscreen`: since Hyprland v0.42 its mode, 1 maximized and
@@ -970,16 +983,27 @@ fn desktop_of(
             }
         })
         .collect();
+    // Only after the monitors: a fullscreen window without a title covers
+    // one, though it is taken for a menu here.
+    let (menus, clients): (Vec<RawClient>, Vec<RawClient>) =
+        (clients.into_iter()).partition(RawClient::is_menu);
     let mut workspaces: Vec<Workspace> = (workspaces.into_iter())
-        .map(|w| Workspace {
-            // Special workspaces have negative ids, and names that start so.
-            special: w.id.is_none_or(|id| id < 0) || w.name.starts_with("special"),
-            id: w.id.unwrap_or_else(|| special_id(&w.name)),
-            name: w.name,
-            monitor: w.monitor,
-            windows: w.windows,
-            title: w.lastwindowtitle,
-            layout: w.tiled_layout,
+        .map(|w| {
+            let menus = (menus.iter())
+                .filter(|m| m.workspace.name == w.name)
+                .count() as u32;
+            Workspace {
+                // Special workspaces have negative ids, and names that start so.
+                special: w.id.is_none_or(|id| id < 0) || w.name.starts_with("special"),
+                id: w.id.unwrap_or_else(|| special_id(&w.name)),
+                name: w.name,
+                monitor: w.monitor,
+                // Hyprland counts the menus too. A menu that opened between
+                // its two answers is in the windows but not in the count.
+                windows: w.windows.saturating_sub(menus),
+                title: w.lastwindowtitle,
+                layout: w.tiled_layout,
+            }
         })
         .collect();
     workspaces.sort_by_key(|w| (w.special, w.id));
@@ -1930,6 +1954,73 @@ mod tests {
         let workspaces = r#"[{ "id": 1, "name": "1", "monitor": "DP-1", "windows": 1 }]"#;
         let d = desktop_of(&monitors(""), workspaces, "[]", None).unwrap();
         assert!(d.monitors.iter().all(|m| !m.fullscreen));
+    }
+
+    /// The titles of the windows listed, and how many workspace 1 counts,
+    /// where Hyprland counts `counted` on it and lists `windows`, each by
+    /// its title, whether it floats, and what it gives for `xwayland`.
+    fn listed(counted: u32, windows: &[(&str, bool, &str)]) -> (Vec<String>, u32) {
+        let workspaces =
+            format!(r#"[{{ "id": 1, "name": "1", "monitor": "DP-1", "windows": {counted} }}]"#);
+        let clients: Vec<String> = (windows.iter().enumerate())
+            .map(|(i, (title, floating, xwayland))| {
+                format!(
+                    r#"{{ "address": "0x{i}", "at": [391, 244], "size": [136, 201],
+                        "workspace": {{ "id": 1, "name": "1" }}, "class": "steam",
+                        "title": "{title}", "floating": {floating}{xwayland} }}"#
+                )
+            })
+            .collect();
+        let clients = format!("[{}]", clients.join(", "));
+        let d = desktop_of(&monitors(""), &workspaces, &clients, None).unwrap();
+        let titles = d.clients.iter().map(|c| c.title.clone()).collect();
+        (titles, d.workspace(1).unwrap().windows)
+    }
+
+    const X11: &str = r#", "xwayland": true"#;
+    const WAYLAND: &str = r#", "xwayland": false"#;
+
+    /// As Hyprland v0.57.2 listed Steam with one of its menus open.
+    #[test]
+    fn a_menu_an_x11_app_opens_is_no_window_and_isn_t_counted() {
+        let steam = ("Steam", false, X11);
+        let menu = ("", true, X11);
+        assert_eq!(listed(2, &[steam, menu]), (vec!["Steam".into()], 1));
+        // Opened after Hyprland counted, before it listed.
+        assert_eq!(listed(0, &[menu]), (vec![], 0));
+    }
+
+    /// A dialog has a title, a window that tiles is no menu, and a Wayland
+    /// app's menus are popups, which Hyprland lists as no windows.
+    #[test]
+    fn a_window_with_a_title_or_tiled_or_wayland_s_own_is_no_menu() {
+        for window in [
+            ("Friends", true, X11),
+            ("", false, X11),
+            ("", true, WAYLAND),
+            ("", true, ""),
+        ] {
+            assert_eq!(listed(1, &[window]), (vec![window.0.to_owned()], 1));
+        }
+    }
+
+    /// Left out of the windows as a menu is, such as a game that never names
+    /// its window, it still covers the bar and holds the notifications back.
+    #[test]
+    fn a_fullscreen_x11_window_without_a_title_still_covers_its_monitor() {
+        let on_1 = |fullscreen: u8| {
+            let client = format!(
+                r#"[{{ "address": "0x1", "at": [0, 0], "size": [1920, 1080],
+                    "workspace": {{ "id": 1, "name": "1" }}, "class": "game",
+                    "title": "", "xwayland": true, "floating": true,
+                    "fullscreen": {fullscreen} }}]"#
+            );
+            let d = desktop_of(&monitors(""), &workspaces(&["1"]), &client, None).unwrap();
+            let dp1 = &d.monitors[0];
+            (dp1.fullscreen, dp1.app_fullscreen)
+        };
+        assert_eq!(on_1(2), (true, true));
+        assert_eq!(on_1(1), (false, false), "maximized, which covers nothing");
     }
 
     /// Hyprland sends `fullscreen>>1` as a window enters fullscreen and
