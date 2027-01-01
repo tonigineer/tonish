@@ -91,7 +91,7 @@ pub(crate) fn toward_text(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
 /// what it passes. The accent where it stands out, as on icons in the text's
 /// own colour, which a light toward the text would hardly change; the text
 /// where the accent is near the icons' colour, as in a scheme whose accent
-/// is a grey, such as gta-vi's.
+/// is a grey.
 pub(crate) fn toward_light(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
     // As each shows over the bar: the colours keep their opacity apart.
     let shown = |c: Rgba| {
@@ -938,9 +938,8 @@ mod tests {
     use super::*;
 
     /// Icons in the text's own colour light toward the accent, which shows
-    /// on them; dimmed icons in a scheme whose accent is a grey, as gta-vi's
-    /// dark side is, light toward the text, which the accent would hardly
-    /// change.
+    /// on them; dimmed icons in a scheme whose accent is a grey light toward
+    /// the text, which the accent would hardly change.
     #[test]
     fn a_wave_lights_toward_whichever_of_the_accent_and_the_text_stands_out() {
         let mut t = Theme::builtin();

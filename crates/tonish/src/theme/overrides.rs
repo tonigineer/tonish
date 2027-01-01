@@ -99,15 +99,15 @@ mod tests {
         }
     }
 
-    /// tonish's own scheme, whose keys in [`copied`] are its theme's
-    /// colours as [`Keys::of`] maps them, and whose terminal has colours of
-    /// its own.
+    /// tonish's own scheme, whose `secondary` key is a colour of its own
+    /// rather than its alert, which [`Keys::of`] would make it, and whose
+    /// terminal has colours of its own.
     fn tonish() -> Scheme {
         read_in(&[], None).swap_remove(0)
     }
 
-    /// The keys that are one of the theme's colours as it is, by
-    /// [`Keys::of`].
+    /// The keys that [`Keys::of`] takes from the theme as they are, each of
+    /// which an override of its colour sets.
     fn copied(k: &Keys) -> [Rgba; 9] {
         [
             k.primary,
@@ -163,7 +163,14 @@ mod tests {
                     assert_eq!(other.of(t), want, "{role:?} {light}: {other:?}");
                 }
                 assert_eq!(t.light, light);
-                assert_eq!(copied(&side.keys), copied(&Keys::of(t)), "{role:?} {light}");
+                let (before, after) = (copied(&Keys::of(&was.theme)), copied(&Keys::of(t)));
+                let mut keys = copied(&was.keys);
+                for (i, key) in keys.iter_mut().enumerate() {
+                    if before[i] != after[i] {
+                        *key = c;
+                    }
+                }
+                assert_eq!(copied(&side.keys), keys, "{role:?} {light}");
                 assert_eq!(made(&side.keys), made(&was.keys), "{role:?} {light}");
                 assert_eq!(side.marks, [t.good, t.alert, t.bad], "{role:?} {light}");
                 let mut terminal = was.terminal.clone();

@@ -31,7 +31,7 @@ TONISH = Path(os.environ.get("TONISH", ROOT / "target/release/tonish"))
 OUT = Path(__file__).resolve().parent / "out"
 # As `Theme::builtin` has them, which no test's settings change.
 SURFACE = (0x1C, 0x1C, 0x21)
-PRIMARY = (0x99, 0x98, 0xB3)
+PRIMARY = (0xAD, 0x9C, 0xF3)
 OUTLINE = (0x66, 0x67, 0x6E)
 # A window's colour light enough for a shadow over it to show.
 LIGHT = (0xF0, 0xF0, 0xF0)
