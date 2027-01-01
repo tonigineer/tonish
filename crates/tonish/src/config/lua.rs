@@ -107,6 +107,37 @@ pub(super) const POSITION: [(&str, &str); 3] =
 /// [`LauncherRoom`].
 pub(super) const ROOM: [(&str, &str); 3] = [("Over", "over"), ("Rest", "rest"), ("Part", "part")];
 
+/// The global `WindowList`, as [`ORIENTATION`] is `Orientation`, for
+/// [`WindowList`].
+pub(super) const WINDOW_LIST: [(&str, &str); 4] = [
+    ("Mixed", "mixed"),
+    ("Grouped", "grouped"),
+    ("Under", "under"),
+    ("Sign", "sign"),
+];
+
+/// The global `WindowMark`, as [`ORIENTATION`] is `Orientation`, for
+/// [`WindowMark`].
+pub(super) const WINDOW_MARK: [(&str, &str); 3] = [
+    ("Workspace", "workspace"),
+    ("Badge", "badge"),
+    ("Both", "both"),
+];
+
+/// The global `WindowLine`, as [`ORIENTATION`] is `Orientation`, for
+/// [`WindowLine`].
+pub(super) const WINDOW_LINE: [(&str, &str); 2] = [("Title", "title"), ("App", "app")];
+
+/// The global `SumShow`, as [`ORIENTATION`] is `Orientation`, for
+/// [`SumShow`].
+pub(super) const SUM_SHOW: [(&str, &str); 3] =
+    [("Row", "row"), ("Large", "large"), ("Field", "field")];
+
+/// The global `Decimals`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Decimals`].
+pub(super) const DECIMALS: [(&str, &str); 3] =
+    [("Typed", "typed"), ("Comma", "comma"), ("Point", "point")];
+
 /// The global `Source`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NzxtSource`].
 pub(super) const SOURCE: [(&str, &str); 2] = [("Liquid", "liquid"), ("Cpu", "cpu")];
@@ -521,6 +552,11 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Mode", &MODE)?;
     constants(&lua, "Position", &POSITION)?;
     constants(&lua, "Room", &ROOM)?;
+    constants(&lua, "WindowList", &WINDOW_LIST)?;
+    constants(&lua, "WindowMark", &WINDOW_MARK)?;
+    constants(&lua, "WindowLine", &WINDOW_LINE)?;
+    constants(&lua, "SumShow", &SUM_SHOW)?;
+    constants(&lua, "Decimals", &DECIMALS)?;
     constants(&lua, "Source", &SOURCE)?;
     constants(&lua, "Turn", &TURN)?;
     constants(&lua, "Screen", &SCREEN)?;

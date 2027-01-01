@@ -208,7 +208,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             look: look.clone(),
             icon: true,
             width: 340.0,
-            placeholder: "Search apps".into(),
+            placeholder: "Search, or work out a sum".into(),
             descriptions: true,
             tiles: true,
             border: 0.0,
@@ -245,6 +245,27 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 color: "second".into(),
                 results: 8.0,
                 history: 50.0,
+            },
+            windows: WindowsMode {
+                enabled: true,
+                list: WindowList::Under,
+                first: true,
+                recent: true,
+                mark: WindowMark::Workspace,
+                line: WindowLine::Title,
+                current: false,
+                another: true,
+                label: "WINDOWS".into(),
+                color: "accent".into(),
+            },
+            sums: SumsMode {
+                enabled: true,
+                show: SumShow::Row,
+                sign: false,
+                decimals: Decimals::Typed,
+                close: true,
+                label: "SUM".into(),
+                color: "second".into(),
             },
         },
         clock: Clock {
@@ -906,8 +927,10 @@ fn the_shipped_file_sets_every_setting() {
         "room",
         "run",
         "suggest",
+        "sums",
         "tiles",
         "width",
+        "windows",
     ];
     assert_eq!(keys(&launcher), looks);
     let position = ["horizontal", "vertical"];
@@ -922,6 +945,15 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&launcher.get("run").unwrap()), run);
     let command = ["color", "enabled", "history", "label", "results"];
     assert_eq!(keys(&launcher.get("command").unwrap()), command);
+    let windows = [
+        "another", "color", "current", "enabled", "first", "label", "line", "list", "mark",
+        "recent",
+    ];
+    assert_eq!(keys(&launcher.get("windows").unwrap()), windows);
+    let sums = [
+        "close", "color", "decimals", "enabled", "label", "show", "sign",
+    ];
+    assert_eq!(keys(&launcher.get("sums").unwrap()), sums);
     let widgets: Table = shipped.get("widgets").unwrap();
     let parts = [
         "capsule",
@@ -1267,6 +1299,26 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in ROOM {
         assert!(TYPES.contains(&format!("{constant}: Room")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in WINDOW_LIST {
+        assert!(TYPES.contains(&format!("{constant}: WindowList")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in WINDOW_MARK {
+        assert!(TYPES.contains(&format!("{constant}: WindowMark")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in WINDOW_LINE {
+        assert!(TYPES.contains(&format!("{constant}: WindowLine")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in SUM_SHOW {
+        assert!(TYPES.contains(&format!("{constant}: SumShow")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in DECIMALS {
+        assert!(TYPES.contains(&format!("{constant}: Decimals")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in TURN {
@@ -2603,6 +2655,66 @@ fn the_room_is_one_of_its_constants() {
     let err = settings(r#"return { launcher = { room = "all" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: launcher.room: "), "{err}");
     assert!(err.contains("`over`, `rest`, `part`"), "{err}");
+}
+
+#[test]
+fn every_window_list_has_a_constant() {
+    let lists = [
+        WindowList::Mixed,
+        WindowList::Grouped,
+        WindowList::Under,
+        WindowList::Sign,
+    ];
+    assert_eq!(WINDOW_LIST.len(), lists.len());
+    for ((constant, _), list) in WINDOW_LIST.into_iter().zip(lists) {
+        let text =
+            format!("return {{ launcher = {{ windows = {{ list = WindowList.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.windows.list, list);
+    }
+    let err = settings(r#"return { launcher = { windows = { list = "all" } } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: launcher.windows.list: "),
+        "{err}"
+    );
+}
+
+#[test]
+fn every_window_mark_and_first_line_has_a_constant() {
+    let marks = [WindowMark::Workspace, WindowMark::Badge, WindowMark::Both];
+    assert_eq!(WINDOW_MARK.len(), marks.len());
+    for ((constant, _), mark) in WINDOW_MARK.into_iter().zip(marks) {
+        let text =
+            format!("return {{ launcher = {{ windows = {{ mark = WindowMark.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.windows.mark, mark);
+    }
+    let lines = [WindowLine::Title, WindowLine::App];
+    assert_eq!(WINDOW_LINE.len(), lines.len());
+    for ((constant, _), line) in WINDOW_LINE.into_iter().zip(lines) {
+        let text =
+            format!("return {{ launcher = {{ windows = {{ line = WindowLine.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.windows.line, line);
+    }
+}
+
+#[test]
+fn every_way_a_sum_shows_has_a_constant() {
+    let shows = [SumShow::Row, SumShow::Large, SumShow::Field];
+    assert_eq!(SUM_SHOW.len(), shows.len());
+    for ((constant, _), show) in SUM_SHOW.into_iter().zip(shows) {
+        let text = format!("return {{ launcher = {{ sums = {{ show = SumShow.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.sums.show, show);
+    }
+}
+
+#[test]
+fn every_decimal_mark_has_a_constant() {
+    let marks = [Decimals::Typed, Decimals::Comma, Decimals::Point];
+    assert_eq!(DECIMALS.len(), marks.len());
+    for ((constant, _), mark) in DECIMALS.into_iter().zip(marks) {
+        let text =
+            format!("return {{ launcher = {{ sums = {{ decimals = Decimals.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.sums.decimals, mark);
+    }
 }
 
 #[test]

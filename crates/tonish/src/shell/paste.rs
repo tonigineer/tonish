@@ -21,7 +21,7 @@ impl Shell {
             }
             To::Launcher => {
                 if open(launcher::NAME) && launcher::paste(text) {
-                    self.launcher_changed(true);
+                    self.launcher_changed();
                 }
             }
             // Drawn again at the network's change, which the page tells.

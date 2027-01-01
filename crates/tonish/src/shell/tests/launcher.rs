@@ -371,6 +371,28 @@ fn youtube_alone_opens_the_card_on_the_recommendations() {
     assert_eq!(shell.message("video").text, "nothing playing");
 }
 
+/// Its keyboard grab would otherwise take the focus back from the window.
+#[test]
+fn going_to_a_window_closes_the_launcher_first() {
+    let _alone = alone();
+    let answering = hyprland::Answering::new(true, &[]);
+    let mut desktop = Desktop::sample();
+    desktop.clients.truncate(1);
+    let client = &mut desktop.clients[0];
+    client.address = "5ca1ab1e".into();
+    client.title = "Qzxv minutes".into();
+    client.workspace = 3;
+    hyprland::stand_in(desktop);
+    let mut shell = shell_on_dp1(LAUNCHER);
+    shell.message("launcher open");
+    typing(&mut shell, "qzxv");
+    shell.key(POPUP, Key::Enter);
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+    let focus = r#"dispatch hl.dsp.focus({ window = "address:0x5ca1ab1e" })"#;
+    let asked = || answering.asked().iter().any(|a| a == focus);
+    assert!(crate::testing::until(asked), "{:?}", answering.asked());
+}
+
 // ── Off the bar ──────────────────────────────────────────────────────────────
 
 /// Whether the launcher's card, at rest, holds the field, which starts with

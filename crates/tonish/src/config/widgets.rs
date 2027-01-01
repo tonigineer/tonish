@@ -194,6 +194,8 @@ pub struct LauncherSettings {
     pub apps: AppsMode,
     pub run: RunMode,
     pub command: CommandMode,
+    pub windows: WindowsMode,
+    pub sums: SumsMode,
 }
 
 /// The keys that take the launcher's suggestion: Ctrl+F, the right arrow
@@ -241,7 +243,7 @@ pub enum LauncherRoom {
     Part,
 }
 
-/// Finding apps, what is typed without a `!` or a `:`.
+/// Finding apps, what is typed without another mode's sign.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppsMode {
@@ -290,6 +292,100 @@ pub struct CommandMode {
     pub history: f32,
 }
 
+/// Finding the open windows, among the apps or after an `@`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowsMode {
+    pub enabled: bool,
+    pub list: WindowList,
+    /// Windows before the apps that match alike.
+    pub first: bool,
+    /// The windows used last, before anything is typed.
+    pub recent: bool,
+    pub mark: WindowMark,
+    pub line: WindowLine,
+    /// The window that has the focus among them, last.
+    pub current: bool,
+    /// Shift+Enter on a window starts its app rather than going to it.
+    pub another: bool,
+    /// The tag and the colour of [`WindowList::Sign`], the one list that is
+    /// a mode of its own.
+    pub label: String,
+    #[serde(deserialize_with = "mode_color")]
+    pub color: String,
+}
+
+/// How the launcher lists windows with apps: in one list, the best match
+/// first; in two groups under headings; each app's under it; or apart, only
+/// after an `@`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowList {
+    Mixed,
+    Grouped,
+    #[default]
+    Under,
+    Sign,
+}
+
+/// What tells a window from an app: its workspace at the row's end, a badge
+/// on its app's icon, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowMark {
+    #[default]
+    Workspace,
+    Badge,
+    Both,
+}
+
+/// What a window's row says first, the other under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowLine {
+    #[default]
+    Title,
+    App,
+}
+
+/// Working out a sum.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SumsMode {
+    pub enabled: bool,
+    pub show: SumShow,
+    /// Only after an `=`, rather than whatever reads as a sum.
+    pub sign: bool,
+    pub decimals: Decimals,
+    /// Enter closes the launcher once it has copied the result.
+    pub close: bool,
+    pub label: String,
+    #[serde(deserialize_with = "mode_color")]
+    pub color: String,
+}
+
+/// Where a sum's result shows: as a row of the list, as a taller one with
+/// large figures, or in the field after the sum.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SumShow {
+    #[default]
+    Row,
+    Large,
+    Field,
+}
+
+/// The mark before a result's decimals: the one typed, or a comma where
+/// none was; or always the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decimals {
+    #[default]
+    Typed,
+    Comma,
+    Point,
+}
+
 /// A mode's colour: one of the scheme's, by its role, or one of its own.
 pub(super) fn mode_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let text = String::deserialize(d)?;
@@ -310,8 +406,11 @@ pub(super) fn launcher_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::
     within("width", 160.0, 800.0, f32::deserialize(d)?)
 }
 
+/// The most rows the launcher's list can be set to show at once.
+pub const MOST_RESULTS: f32 = 20.0;
+
 pub(super) fn launcher_results<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("results", 1.0, 20.0, f32::deserialize(d)?).map(f32::round)
+    within("results", 1.0, MOST_RESULTS, f32::deserialize(d)?).map(f32::round)
 }
 
 pub(super) fn launcher_border<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

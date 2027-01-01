@@ -260,6 +260,25 @@ fn a_choice_on_a_power_modes_row_writes_powermode_nzxt() {
     }
 }
 
+/// A window under its app has one line, and only windows found after a sign
+/// have a mode of their own.
+#[test]
+fn the_launcher_s_windows_show_only_the_rows_their_list_uses() {
+    use crate::config::WindowList;
+    let shown = |list: WindowList| {
+        let mut c = Config::default();
+        c.launcher.windows.list = list;
+        ["first", "line", "label", "color"].map(|name| {
+            let path = format!("launcher.windows.{name}");
+            let row = rows().find(|r| r.path == path).unwrap();
+            row.when.is_none_or(|when| when(&c))
+        })
+    };
+    assert_eq!(shown(WindowList::Under), [true, false, false, false]);
+    assert_eq!(shown(WindowList::Mixed), [true, true, false, false]);
+    assert_eq!(shown(WindowList::Sign), [false, true, true, true]);
+}
+
 /// The launcher's label for what it runs, which hangs on whether it runs
 /// anything.
 #[test]

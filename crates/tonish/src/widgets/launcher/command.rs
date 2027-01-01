@@ -11,6 +11,7 @@ use clap::ValueEnum;
 
 use super::history::Past;
 use crate::changes::Value;
+use crate::hyprland::Client;
 use crate::ipc::{self, VideoAction};
 use crate::profiles;
 use crate::settings::{Offer, PARTS, Widget};
@@ -35,6 +36,8 @@ pub enum Act {
     Profile(profiles::Act),
     /// Runs this line as `tonish msg` sends it.
     Message(String),
+    /// Goes to a window, from its row in the list.
+    Show(Client),
 }
 
 /// A command the command line offers, with what it does, and when it was

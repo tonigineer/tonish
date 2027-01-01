@@ -31,6 +31,15 @@ pub(crate) struct App {
     more: String,
 }
 
+impl App {
+    /// How well it matches `q`, as [`rank`] has it.
+    pub(super) fn rank(&self, q: &str, loose: bool) -> Option<u32> {
+        rank(&self.lower, q, loose, || {
+            self.more.split_whitespace().any(|w| w.starts_with(q))
+        })
+    }
+}
+
 /// The apps read last, and every folder they were read from with the time
 /// it last changed, by which the next open tells whether to read them all
 /// again. Installing or removing an app adds or removes a file, which
@@ -225,25 +234,7 @@ pub(super) fn matching(
         return Vec::new();
     }
     let mut scored: Vec<(u32, usize)> = (apps.iter().enumerate())
-        .filter_map(|(i, a)| {
-            let name = &a.lower;
-            let score = if *name == q {
-                0
-            } else if name.starts_with(&q) {
-                1
-            } else if name.split_whitespace().any(|w| w.starts_with(&q)) {
-                2
-            } else if name.contains(&q) {
-                3
-            } else if a.more.split_whitespace().any(|w| w.starts_with(&q)) {
-                4
-            } else if loose && in_order(name, &q) {
-                5
-            } else {
-                return None;
-            };
-            Some((score, i))
-        })
+        .filter_map(|(i, a)| Some((a.rank(&q, loose)?, i)))
         .collect();
     let used = |i: usize| uses.get(&apps[i].id).copied().unwrap_or(0.0);
     scored.sort_by(|&(sa, a), &(sb, b)| {
@@ -253,6 +244,69 @@ pub(super) fn matching(
             .then(a.cmp(&b))
     });
     scored.into_iter().map(|(_, i)| i).collect()
+}
+
+/// How well something of the name `name` matches `q`, both in lower case,
+/// from 0, the best: by its name whole, its start, a word's start in it, or
+/// anywhere in it; by what else describes it, as `described` tells; or,
+/// where `loose`, by its name's letters in order.
+pub(super) fn rank(
+    name: &str,
+    q: &str,
+    loose: bool,
+    described: impl FnOnce() -> bool,
+) -> Option<u32> {
+    if name == q {
+        Some(0)
+    } else if name.starts_with(q) {
+        Some(1)
+    } else if name.split_whitespace().any(|w| w.starts_with(q)) {
+        Some(2)
+    } else if name.contains(q) {
+        Some(3)
+    } else if described() {
+        Some(4)
+    } else if loose && in_order(name, q) {
+        Some(5)
+    } else {
+        None
+    }
+}
+
+/// The app a window of `class` of process `pid` is of, by its place in
+/// `apps`: found by the class its desktop file says its windows have, by its
+/// name, or by the program the process runs, as the sound finds an app's. A
+/// browser such as Zen has the class "zen", the program "zen-bin" and the
+/// icon "zen-browser", none of them the others.
+pub(crate) fn of_window(apps: &[App], class: &str, pid: i64) -> Option<usize> {
+    let lower = class.to_lowercase();
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .and_then(|p| Some(p.file_name()?.to_str()?.to_lowercase()))
+        .filter(|_| pid > 0)
+        .unwrap_or_default();
+    let program = |exec: &str| {
+        let first = exec.split_whitespace().next().unwrap_or_default();
+        (Path::new(first).file_name())
+            .and_then(|f| f.to_str())
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    // A window may name no class, as many a desktop file names none.
+    let classed = !lower.is_empty();
+    // By its name before its program: a game's shortcut runs Steam's
+    // program too, with its own icon.
+    let tries: [&dyn Fn(&App) -> bool; 5] = [
+        &|a| classed && a.wm_class.eq_ignore_ascii_case(class),
+        &|a| classed && (a.lower == lower || a.icon.to_lowercase() == lower),
+        &|a| !exe.is_empty() && program(&a.exec) == exe,
+        &|a| classed && program(&a.exec) == lower,
+        &|a| {
+            let p = program(&a.exec);
+            p.len() > 2 && lower.starts_with(&p)
+        },
+    ];
+    tries.iter().find_map(|t| apps.iter().position(t))
 }
 
 /// Whether `q`'s letters are in `name` in order, each at the start of a
@@ -366,6 +420,38 @@ mod tests {
         let none = HashMap::new();
         assert_eq!(matching(std::slice::from_ref(&a), "tty", &none, true), [0]);
         assert_eq!(matching(&[a], "term", &none, true), [0]);
+    }
+
+    /// By its name before its program, which a game's shortcut shares with
+    /// Steam. The process is the test's own, whose program is known.
+    #[test]
+    fn a_window_s_app_is_found_by_its_class_its_program_or_its_name() {
+        let own = std::env::current_exe().unwrap();
+        let apps: Vec<App> = [
+            "Name=Steam\nExec=/usr/bin/steam %U\nIcon=steam".to_owned(),
+            "Name=Portal\nExec=steam steam://rungameid/400\nIcon=steam_icon_400".to_owned(),
+            "Name=Zen Browser\nExec=/opt/zen/zen-bin\nIcon=zen-browser\nStartupWMClass=zen"
+                .to_owned(),
+            "Name=Files\nExec=nautilus --new-window\nIcon=org.gnome.Nautilus".to_owned(),
+            format!("Name=Own\nExec={}", own.display()),
+        ]
+        .map(|lines| parse(&entry(&lines), &[]).unwrap())
+        .into();
+        let found = |class: &str, pid: i64| of_window(&apps, class, pid).map(|i| &*apps[i].name);
+        for (class, name) in [
+            ("Zen", "Zen Browser"),
+            ("portal", "Portal"),
+            ("steam_icon_400", "Portal"),
+            ("org.gnome.Nautilus", "Files"),
+            ("nautilus", "Files"),
+            ("steamwebhelper", "Steam"),
+        ] {
+            assert_eq!(found(class, 0), Some(name), "{class}");
+        }
+        let pid = i64::from(std::process::id());
+        assert_eq!(found("unheard-of", pid), Some("Own"));
+        assert_eq!(found("unheard-of", 0), None);
+        assert_eq!(found("", 0), None, "no app is without a name");
     }
 
     #[test]

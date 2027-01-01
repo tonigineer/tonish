@@ -16,9 +16,10 @@ use engine::Button;
 use jiff::Zoned;
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
+use super::launcher::apps;
 use super::{Align, BarPress, Fit, Pen, Pressed, Widget};
 use crate::config;
-use crate::fonts::{Face, Family};
+use crate::fonts::Face;
 use crate::hyprland::{self, Desktop, short};
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
@@ -443,46 +444,18 @@ fn picture_of(name: &str) -> Symbol {
     }
 }
 
-/// The icon's name for a window of `class` of process `pid`: its desktop
-/// file's, found by the class it says its windows have, by the program the
-/// process runs, as the sound finds an app's, or by its name; else the
-/// class itself, which many themes name their icons after. A browser such
-/// as Zen has the class "zen", the program "zen-bin" and the icon
-/// "zen-browser", none of them the others.
+/// The icon's name for a window of `class` of process `pid`: its app's, by
+/// its desktop file; else the class itself, which many themes name their
+/// icons after.
 fn icon_name(class: &str, pid: i64) -> String {
     static KEPT: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     let lower = class.to_lowercase();
     if let Some(found) = lock(&KEPT).as_ref().and_then(|k| k.get(&lower)) {
         return found.clone();
     }
-    let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
-        .ok()
-        .and_then(|p| Some(p.file_name()?.to_str()?.to_lowercase()))
-        .filter(|_| pid > 0)
-        .unwrap_or_default();
-    let program = |exec: &str| {
-        let first = exec.split_whitespace().next().unwrap_or_default();
-        (std::path::Path::new(first).file_name())
-            .and_then(|f| f.to_str())
-            .unwrap_or_default()
-            .to_lowercase()
-    };
-    let apps = crate::widgets::launcher::apps::all();
-    // By its name before its program: a game's shortcut runs Steam's
-    // program too, with its own icon.
-    let tries: [&dyn Fn(&crate::widgets::launcher::apps::App) -> bool; 5] = [
-        &|a| a.wm_class.eq_ignore_ascii_case(class),
-        &|a| a.name.to_lowercase() == lower || a.icon.to_lowercase() == lower,
-        &|a| !exe.is_empty() && program(&a.exec) == exe,
-        &|a| program(&a.exec) == lower,
-        &|a| {
-            let p = program(&a.exec);
-            p.len() > 2 && lower.starts_with(&p)
-        },
-    ];
-    let found = (tries.iter())
-        .find_map(|t| apps.iter().find(|a| t(a)))
-        .map_or_else(|| lower.clone(), |a| a.icon.clone());
+    let apps = apps::all();
+    let found =
+        apps::of_window(&apps, class, pid).map_or_else(|| lower.clone(), |i| apps[i].icon.clone());
     lock(&KEPT)
         .get_or_insert_with(HashMap::new)
         .insert(lower, found.clone());
@@ -547,16 +520,8 @@ fn ring(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, width: f32, color: Rgba
     );
 }
 
-/// The font to set `text` in where the settings' lacks a sign of it, as a
-/// Latin font lacks the Chinese names a workspace may have: the one
-/// fontconfig picks for that sign, as tonish's text has no fallback.
-fn fallback(pen: &mut Pen, text: &str) -> Option<String> {
-    let font = pen.fonts.get(Family::Sans)?;
-    let missing = text.chars().find(|c| !c.is_whitespace() && !font.has(*c))?;
-    Some(format!(":charset={:x}", missing as u32))
-}
-
-/// As [`Pen::write`], in the fallback font where the settings' lacks a sign.
+/// As [`Pen::write`], in [`Pen::fallback`]'s font where the settings' lacks a
+/// sign.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write(
     scene: &mut Scene,
@@ -567,7 +532,7 @@ pub(super) fn write(
     size: f32,
     color: Rgba,
 ) {
-    match fallback(pen, text) {
+    match pen.fallback(text) {
         Some(pattern) => pen.write_in(Face::Named(&pattern), scene, text, at, align, size, color),
         None => pen.write(scene, text, at, align, size, color),
     }

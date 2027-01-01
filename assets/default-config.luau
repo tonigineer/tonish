@@ -2120,7 +2120,7 @@ local settings: Settings = {
         width = 340,
 
         -- What the empty field says.
-        placeholder = "Search apps",
+        placeholder = "Search, or work out a sum",
 
         -- Whether each row shows what it is under its name, and an app its
         -- icon before it, from the desktop's icon theme, or where the theme
@@ -2193,6 +2193,74 @@ local settings: Settings = {
             color = "second",
             results = 8,
             history = 50,
+        },
+
+        -- The open windows, found by their app and their title, which Enter
+        -- goes to; they count among the `results` of `apps`, but for those
+        -- listed under their app. Only on Hyprland.
+        windows = {
+            enabled = true,
+
+            -- How they are listed with the apps: WindowList.Mixed, in one
+            -- list, the best match first; WindowList.Grouped, in two groups
+            -- under headings; WindowList.Under, each under its app; or
+            -- WindowList.Sign, only after an @.
+            list = WindowList.Under,
+
+            -- Whether windows come before the apps that match alike. With
+            -- WindowList.Under, Enter then goes to the first app's window
+            -- rather than starting the app again.
+            first = true,
+
+            -- Whether the windows used last show before anything is typed,
+            -- so that Enter goes back to the one before.
+            recent = true,
+
+            -- What marks a window: WindowMark.Workspace, its workspace at
+            -- the row's end; WindowMark.Badge, a badge on its app's icon; or
+            -- WindowMark.Both. Under its app, a window has no icon to badge.
+            mark = WindowMark.Workspace,
+
+            -- What its row says first, WindowLine.Title or WindowLine.App,
+            -- with the other under it. Under its app, only the title shows.
+            line = WindowLine.Title,
+
+            -- Whether the window you are on is listed too, as the last.
+            current = false,
+
+            -- Whether Shift+Enter on a window opens another of its app.
+            another = true,
+
+            -- The field's tag and colour after an @, for WindowList.Sign.
+            label = "WINDOWS",
+            color = "accent",
+        },
+
+        -- A sum, such as 12*7,5, shows its result, which Enter copies, with
+        -- wl-clipboard, and Ctrl+F takes into the field. It knows + - * / ^,
+        -- brackets and %, a hundredth, so that 240*19% is 45,6, and takes a
+        -- comma or a point for decimals.
+        sums = {
+            enabled = true,
+
+            -- Where the result shows: SumShow.Row, as a row of the list;
+            -- SumShow.Large, in large figures; or SumShow.Field, in the
+            -- field, after the sum.
+            show = SumShow.Row,
+
+            -- Whether only what follows an = is worked out.
+            sign = false,
+
+            -- The result's decimals: Decimals.Typed, after the mark you
+            -- typed, or a comma where you typed none; Decimals.Comma; or
+            -- Decimals.Point.
+            decimals = Decimals.Typed,
+
+            -- Whether Enter closes the launcher once it has copied.
+            close = true,
+
+            label = "SUM",
+            color = "second",
         },
     },
 

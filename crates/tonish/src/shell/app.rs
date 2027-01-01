@@ -703,8 +703,7 @@ impl App for Shell {
             && let Some(typed) = launcher::key(key)
         {
             match typed {
-                launcher::Typed::Text => self.launcher_changed(true),
-                launcher::Typed::Moved => self.launcher_changed(false),
+                launcher::Typed::Text | launcher::Typed::Moved => self.launcher_changed(),
                 launcher::Typed::Launched => self.close(),
                 launcher::Typed::Shell(act) => self.shell_act(act),
                 launcher::Typed::Nothing => {}

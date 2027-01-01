@@ -4,7 +4,9 @@
 use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::look::look_group;
 use crate::changes::Value;
-use crate::config::{LauncherPosition, LauncherRoom};
+use crate::config::{
+    Config, Decimals, LauncherPosition, LauncherRoom, SumShow, WindowLine, WindowList, WindowMark,
+};
 
 const POSITIONS: &[(&str, &str)] = &[("Bar", "bar"), ("Top", "top"), ("Center", "center")];
 const SIDE_POSITIONS: &[(&str, &str)] = &[("Top", "top"), ("Center", "center")];
@@ -41,6 +43,114 @@ fn room_text(r: LauncherRoom) -> &'static str {
         LauncherRoom::Rest => "rest",
         LauncherRoom::Part => "part",
     }
+}
+
+const WINDOW_LISTS: &[(&str, &str)] = &[
+    ("Mixed", "mixed"),
+    ("Grouped", "grouped"),
+    ("Under", "under"),
+    ("After @", "sign"),
+];
+
+fn window_list(v: &Value) -> WindowList {
+    match v.text() {
+        "mixed" => WindowList::Mixed,
+        "grouped" => WindowList::Grouped,
+        "sign" => WindowList::Sign,
+        _ => WindowList::Under,
+    }
+}
+
+fn window_list_text(x: WindowList) -> &'static str {
+    match x {
+        WindowList::Mixed => "mixed",
+        WindowList::Grouped => "grouped",
+        WindowList::Under => "under",
+        WindowList::Sign => "sign",
+    }
+}
+
+const WINDOW_MARKS: &[(&str, &str)] = &[
+    ("Workspace", "workspace"),
+    ("Badge", "badge"),
+    ("Both", "both"),
+];
+
+fn window_mark(v: &Value) -> WindowMark {
+    match v.text() {
+        "badge" => WindowMark::Badge,
+        "both" => WindowMark::Both,
+        _ => WindowMark::Workspace,
+    }
+}
+
+fn window_mark_text(x: WindowMark) -> &'static str {
+    match x {
+        WindowMark::Workspace => "workspace",
+        WindowMark::Badge => "badge",
+        WindowMark::Both => "both",
+    }
+}
+
+const WINDOW_LINES: &[(&str, &str)] = &[("Title", "title"), ("App", "app")];
+
+fn window_line(v: &Value) -> WindowLine {
+    match v.text() {
+        "app" => WindowLine::App,
+        _ => WindowLine::Title,
+    }
+}
+
+fn window_line_text(x: WindowLine) -> &'static str {
+    match x {
+        WindowLine::Title => "title",
+        WindowLine::App => "app",
+    }
+}
+
+const SUM_SHOWS: &[(&str, &str)] = &[("Row", "row"), ("Large", "large"), ("Field", "field")];
+
+fn sum_show(v: &Value) -> SumShow {
+    match v.text() {
+        "large" => SumShow::Large,
+        "field" => SumShow::Field,
+        _ => SumShow::Row,
+    }
+}
+
+fn sum_show_text(x: SumShow) -> &'static str {
+    match x {
+        SumShow::Row => "row",
+        SumShow::Large => "large",
+        SumShow::Field => "field",
+    }
+}
+
+const DECIMALS: &[(&str, &str)] = &[
+    ("As Typed", "typed"),
+    ("Comma", "comma"),
+    ("Point", "point"),
+];
+
+fn decimals(v: &Value) -> Decimals {
+    match v.text() {
+        "comma" => Decimals::Comma,
+        "point" => Decimals::Point,
+        _ => Decimals::Typed,
+    }
+}
+
+fn decimals_text(x: Decimals) -> &'static str {
+    match x {
+        Decimals::Typed => "typed",
+        Decimals::Comma => "comma",
+        Decimals::Point => "point",
+    }
+}
+
+/// Whether the windows are found only after an `@`, in a mode of their own.
+fn signed(c: &Config) -> bool {
+    c.launcher.windows.list == WindowList::Sign
 }
 
 /// The scheme's roles a mode can take its colour from here. A colour of its
@@ -282,6 +392,171 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 label: "Loose Matching",
                 control: Control::Toggle,
                 get: |c| Value::Bool(c.launcher.apps.loose),
+            },
+        ],
+    },
+    Group {
+        title: "Windows",
+        rows: &[
+            Row {
+                path: "launcher.windows.enabled",
+                about: "The open windows, by app or title. Enter goes to one. Only on Hyprland.",
+                when: None,
+                set: |c, v| c.launcher.windows.enabled = *v == Value::Bool(true),
+                label: "Find Windows",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.windows.enabled),
+            },
+            Row {
+                path: "launcher.windows.list",
+                about: "One list, two groups, each under its app, or apart, after an @.",
+                when: Some(|c| c.launcher.windows.enabled),
+                set: |c, v| c.launcher.windows.list = window_list(v),
+                label: "List",
+                control: Control::Choice(WINDOW_LISTS),
+                get: |c| Value::Text(window_list_text(c.launcher.windows.list).into()),
+            },
+            Row {
+                path: "launcher.windows.first",
+                about: "Where they match alike, and chosen before their own app.",
+                when: Some(|c| c.launcher.windows.enabled && !signed(c)),
+                set: |c, v| c.launcher.windows.first = *v == Value::Bool(true),
+                label: "Before Apps",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.windows.first),
+            },
+            Row {
+                path: "launcher.windows.recent",
+                about: "The windows used last, before anything is typed.",
+                when: Some(|c| c.launcher.windows.enabled),
+                set: |c, v| c.launcher.windows.recent = *v == Value::Bool(true),
+                label: "Recent Windows",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.windows.recent),
+            },
+            Row {
+                path: "launcher.windows.mark",
+                about: "What tells a window from an app. Under its app, it has no badge.",
+                when: Some(|c| c.launcher.windows.enabled),
+                set: |c, v| c.launcher.windows.mark = window_mark(v),
+                label: "Mark",
+                control: Control::Choice(WINDOW_MARKS),
+                get: |c| Value::Text(window_mark_text(c.launcher.windows.mark).into()),
+            },
+            Row {
+                path: "launcher.windows.line",
+                about: "",
+                when: Some(|c| {
+                    c.launcher.windows.enabled && c.launcher.windows.list != WindowList::Under
+                }),
+                set: |c, v| c.launcher.windows.line = window_line(v),
+                label: "First Line",
+                control: Control::Choice(WINDOW_LINES),
+                get: |c| Value::Text(window_line_text(c.launcher.windows.line).into()),
+            },
+            Row {
+                path: "launcher.windows.current",
+                about: "The window you are on, listed last.",
+                when: Some(|c| c.launcher.windows.enabled),
+                set: |c, v| c.launcher.windows.current = *v == Value::Bool(true),
+                label: "Current Window",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.windows.current),
+            },
+            Row {
+                path: "launcher.windows.another",
+                about: "Opens another window of the app.",
+                when: Some(|c| c.launcher.windows.enabled),
+                set: |c, v| c.launcher.windows.another = *v == Value::Bool(true),
+                label: "Shift+Enter",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.windows.another),
+            },
+            Row {
+                path: "launcher.windows.label",
+                about: "",
+                when: Some(|c| c.launcher.windows.enabled && signed(c)),
+                set: |c, v| c.launcher.windows.label = v.text().into(),
+                label: "Tag",
+                control: Control::Text(labels),
+                get: |c| Value::Text(c.launcher.windows.label.clone()),
+            },
+            Row {
+                path: "launcher.windows.color",
+                about: "",
+                when: Some(|c| c.launcher.windows.enabled && signed(c)),
+                set: |c, v| c.launcher.windows.color = v.text().into(),
+                label: "Colour",
+                control: Control::Choice(COLORS),
+                get: |c| Value::Text(c.launcher.windows.color.clone()),
+            },
+        ],
+    },
+    Group {
+        title: "Sums",
+        rows: &[
+            Row {
+                path: "launcher.sums.enabled",
+                about: "Such as 12*7,5 or 240*19%. Enter copies the result.",
+                when: None,
+                set: |c, v| c.launcher.sums.enabled = *v == Value::Bool(true),
+                label: "Work Out Sums",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.sums.enabled),
+            },
+            Row {
+                path: "launcher.sums.show",
+                about: "In a row, in large figures, or in the field.",
+                when: Some(|c| c.launcher.sums.enabled),
+                set: |c, v| c.launcher.sums.show = sum_show(v),
+                label: "Result",
+                control: Control::Choice(SUM_SHOWS),
+                get: |c| Value::Text(sum_show_text(c.launcher.sums.show).into()),
+            },
+            Row {
+                path: "launcher.sums.sign",
+                about: "",
+                when: Some(|c| c.launcher.sums.enabled),
+                set: |c, v| c.launcher.sums.sign = *v == Value::Bool(true),
+                label: "Only After =",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.sums.sign),
+            },
+            Row {
+                path: "launcher.sums.decimals",
+                about: "The mark you typed, or always the same.",
+                when: Some(|c| c.launcher.sums.enabled),
+                set: |c, v| c.launcher.sums.decimals = decimals(v),
+                label: "Decimals",
+                control: Control::Choice(DECIMALS),
+                get: |c| Value::Text(decimals_text(c.launcher.sums.decimals).into()),
+            },
+            Row {
+                path: "launcher.sums.close",
+                about: "",
+                when: Some(|c| c.launcher.sums.enabled),
+                set: |c, v| c.launcher.sums.close = *v == Value::Bool(true),
+                label: "Close After Copying",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.launcher.sums.close),
+            },
+            Row {
+                path: "launcher.sums.label",
+                about: "",
+                when: Some(|c| c.launcher.sums.enabled),
+                set: |c, v| c.launcher.sums.label = v.text().into(),
+                label: "Tag",
+                control: Control::Text(labels),
+                get: |c| Value::Text(c.launcher.sums.label.clone()),
+            },
+            Row {
+                path: "launcher.sums.color",
+                about: "",
+                when: Some(|c| c.launcher.sums.enabled),
+                set: |c, v| c.launcher.sums.color = v.text().into(),
+                label: "Colour",
+                control: Control::Choice(COLORS),
+                get: |c| Value::Text(c.launcher.sums.color.clone()),
             },
         ],
     },

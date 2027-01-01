@@ -11,17 +11,26 @@ use std::time::{Duration, Instant};
 use engine::{Key, OutputId};
 use tracing::debug;
 
-use super::Mode;
 use super::apps::{self, App};
 use super::command::{self, Act, Hint, With};
 use super::history::{self, Past};
 use super::run::{self, Line};
 use super::used::Used;
+use super::windows::{self, OpenWindow};
+use super::{Mode, sum};
 use crate::clipboard::{self, To};
-use crate::config::{Accept, LauncherSettings};
+use crate::config::{
+    Accept, Decimals, LauncherSettings, MOST_RESULTS, SumShow, SumsMode, WindowLine, WindowList,
+    WindowMark, WindowsMode,
+};
+use crate::hyprland::{self, Client};
 use crate::sync::lock;
 use crate::typing::{Keyed, Typing};
 use crate::widgets::Pressed;
+
+/// The most rows the list shows at once, windows under their app too, which
+/// `results` doesn't count.
+const MOST_ROWS: usize = MOST_RESULTS as usize;
 
 /// How long the field takes to open along the bar, and to close.
 const GROW: Duration = Duration::from_millis(240);
@@ -45,8 +54,29 @@ pub enum Typed {
 #[derive(Debug, PartialEq)]
 pub(super) enum Choice {
     App(usize),
-    Run { command: String, terminal: bool },
+    /// Goes to the window.
+    Window(Client),
+    /// Puts a sum's result on the clipboard.
+    Copy(String),
+    Run {
+        command: String,
+        terminal: bool,
+    },
     Shell(Hint),
+}
+
+/// A row of the list where it finds apps, windows or a sum.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Found {
+    /// An app, by its place in [`State::apps`].
+    App(usize),
+    /// A window, by its place in [`State::windows`], and whether it lies
+    /// under its app's row.
+    Window { at: usize, under: bool },
+    /// A sum's result, as it is copied.
+    Sum(String),
+    /// Over a group. It can't be chosen, and nothing counts it.
+    Heading(&'static str),
 }
 
 pub(super) struct State {
@@ -61,8 +91,14 @@ pub(super) struct State {
     /// matches.
     pub first: usize,
     pub apps: Arc<[App]>,
-    /// The apps that match, best first, by their place in `apps`.
-    pub matches: Vec<usize>,
+    /// The windows open as the field opened, the one used last first: a list
+    /// that followed them would move under the keys, and send Enter
+    /// elsewhere.
+    pub windows: Vec<OpenWindow>,
+    /// The rows of what matches, best first.
+    pub found: Vec<Found>,
+    /// The result was copied, which shows until the next key.
+    pub copied: bool,
     /// Each app's use, read as the field first opens, and how much each
     /// counts as it last opened, by its id: none where the settings leave
     /// the most used to come first as any other.
@@ -71,8 +107,11 @@ pub(super) struct State {
     pub frequent: bool,
     /// Whether an app matches by its name's letters in order.
     pub loose: bool,
+    pub find_windows: WindowsMode,
+    pub sums: SumsMode,
     /// The most rows each mode shows at once, apps, run and command, of
-    /// every row that matches, which the list holds.
+    /// every row that matches, which the list holds. The windows are among
+    /// the apps.
     pub limits: [usize; 3],
     pub run_on: bool,
     pub command_on: bool,
@@ -124,10 +163,17 @@ pub fn open(output: OutputId, with: With) {
     let apps = apps::all();
     let history = history::read(history::RUN);
     let used = history::read(history::USED);
-    let first = state().uses.is_none();
+    let (first, finds) = {
+        let s = state();
+        (s.uses.is_none(), s.find_windows.enabled)
+    };
     let uses = first.then(Used::read);
+    let desktop = finds.then(hyprland::desktop).flatten();
+    let windows = desktop.map_or_else(Vec::new, |d| windows::read(&d, &apps));
+    debug!(windows = windows.len(), "windows found");
     let mut s = state();
     s.with = with;
+    s.windows = windows;
     if uses.is_some() {
         s.uses = uses;
     }
@@ -199,6 +245,7 @@ pub(super) fn press(row: usize) -> Pressed {
     match s.choose(row, None).map(|c| perform(&mut s, c)) {
         Some(Typed::Shell(act)) => Pressed::Shell(act),
         Some(Typed::Launched) => Pressed::Close,
+        Some(Typed::Moved) => Pressed::Redraw,
         _ => Pressed::Nothing,
     }
 }
@@ -213,6 +260,15 @@ pub(super) fn perform(s: &mut State, choice: Choice) -> Typed {
             uses.start(&id, history::now());
             uses.write();
             Typed::Launched
+        }
+        Choice::Window(client) => Typed::Shell(Act::Show(client)),
+        Choice::Copy(text) => {
+            clipboard::copy(text);
+            if s.sums.close {
+                return Typed::Launched;
+            }
+            s.copied = true;
+            Typed::Moved
         }
         Choice::Run { command, terminal } => {
             run::run(&command, terminal, &s.terminal);
@@ -240,11 +296,34 @@ impl State {
             selected: 0,
             first: 0,
             apps: Arc::from([]),
-            matches: Vec::new(),
+            windows: Vec::new(),
+            found: Vec::new(),
+            copied: false,
             uses: None,
             counts: HashMap::new(),
             frequent: true,
             loose: true,
+            find_windows: WindowsMode {
+                enabled: true,
+                list: WindowList::Under,
+                first: true,
+                recent: true,
+                mark: WindowMark::Workspace,
+                line: WindowLine::Title,
+                current: false,
+                another: true,
+                label: String::new(),
+                color: String::new(),
+            },
+            sums: SumsMode {
+                enabled: true,
+                show: SumShow::Row,
+                sign: false,
+                decimals: Decimals::Typed,
+                close: true,
+                label: String::new(),
+                color: String::new(),
+            },
             limits: [8; 3],
             run_on: true,
             command_on: true,
@@ -286,6 +365,8 @@ impl State {
         self.accept = settings.accept;
         self.frequent = settings.apps.frequent;
         self.loose = settings.apps.loose;
+        self.find_windows = settings.windows.clone();
+        self.sums = settings.sums.clone();
     }
 
     pub(super) fn open(
@@ -314,12 +395,16 @@ impl State {
         self.output.is_some() && ON_MONITOR.with(Cell::get) == self.output
     }
 
-    /// The mode what is typed is in: a `!` or a `:` first, where that mode is
-    /// on, or apps.
+    /// The mode what is typed is in: its sign's first, where that mode is
+    /// on, a sum's where it is one, or apps.
     pub(super) fn mode(&self) -> Mode {
+        let apart = self.find_windows.enabled && self.find_windows.list == WindowList::Sign;
         match self.typing.text.first() {
             Some('!') if self.run_on => Mode::Run,
             Some(':') if self.command_on => Mode::Command,
+            Some('@') if apart => Mode::Windows,
+            Some('=') if self.sums.enabled => Mode::Sum,
+            _ if matches!(self.found.first(), Some(Found::Sum(_))) => Mode::Sum,
             _ => Mode::Apps,
         }
     }
@@ -333,13 +418,19 @@ impl State {
     /// rows the list shows at once, so it holds every one.
     pub(super) fn refresh(&mut self) {
         let query = self.typed();
-        self.matches.clear();
+        self.copied = false;
+        // Before the mode, which it decides.
+        self.found = self.work_out(&query).map(Found::Sum).into_iter().collect();
         self.lines.clear();
         self.hints.clear();
         match self.mode() {
-            Mode::Apps => {
-                self.matches = apps::matching(&self.apps, &query, &self.counts, self.loose);
+            Mode::Apps => self.found = self.find(&query),
+            Mode::Windows => {
+                let q = query[1..].trim().to_lowercase();
+                let found = self.match_windows(&q);
+                self.found = self.lay_out(&found, &[]);
             }
+            Mode::Sum => {}
             Mode::Run => self.lines = run::lines(&self.history, query[1..].trim(), usize::MAX),
             Mode::Command => {
                 let typed = &query[1..];
@@ -347,29 +438,124 @@ impl State {
                 self.hints = command::offer(typed, all, &self.used, self.vertical, &self.with);
             }
         }
-        self.selected = 0;
         self.first = 0;
+        // Under its app, the window comes second.
+        let start = match self.under(1) && self.find_windows.first {
+            true => Some(1),
+            false => (0..self.listed()).find(|&i| self.can_choose(i)),
+        };
+        self.choose_row(start.unwrap_or(0));
     }
 
-    /// How many rows match, in the mode it is in.
-    pub(super) fn rows(&self) -> usize {
+    /// The result of `typed`, where it is a sum and the settings have it
+    /// worked out.
+    fn work_out(&self, typed: &str) -> Option<String> {
+        let text = match typed.strip_prefix('=') {
+            Some(text) => text,
+            None if self.sums.sign => return None,
+            None => typed,
+        };
+        let v = sum::of(text).filter(|_| self.sums.enabled)?;
+        let comma = match self.sums.decimals {
+            Decimals::Typed => text.contains(',') || !text.contains('.'),
+            Decimals::Comma => true,
+            Decimals::Point => false,
+        };
+        Some(sum::text(v, comma))
+    }
+
+    /// The apps and the windows that match `query`; for an empty one, the
+    /// windows used last, where the settings ask.
+    fn find(&self, query: &str) -> Vec<Found> {
+        let q = query.trim().to_lowercase();
+        let on = match q.is_empty() {
+            true => self.find_windows.recent,
+            false => self.find_windows.list != WindowList::Sign,
+        };
+        let windows = if on {
+            self.match_windows(&q)
+        } else {
+            Vec::new()
+        };
+        let apps: Vec<(u32, usize)> = (apps::matching(&self.apps, &q, &self.counts, self.loose))
+            .into_iter()
+            .filter_map(|i| Some((self.apps[i].rank(&q, self.loose)?, i)))
+            .collect();
+        self.lay_out(&windows, &apps)
+    }
+
+    /// The windows that match `q`, as [`windows::matching`] has them.
+    fn match_windows(&self, q: &str) -> Vec<(u32, usize)> {
+        if !self.find_windows.enabled {
+            return Vec::new();
+        }
+        windows::matching(&self.windows, q, self.loose, self.find_windows.current)
+    }
+
+    fn lay_out(&self, windows: &[(u32, usize)], apps: &[(u32, usize)]) -> Vec<Found> {
+        let set = &self.find_windows;
+        windows::rows(set.list, set.first, &self.windows, windows, apps)
+    }
+
+    /// How many rows the list has in the mode it is in, headings too.
+    fn listed(&self) -> usize {
         match self.mode() {
-            Mode::Apps => self.matches.len(),
+            Mode::Apps | Mode::Sum | Mode::Windows => self.found.len(),
             Mode::Run => self.lines.len(),
             Mode::Command => self.hints.len(),
         }
     }
 
-    /// The most rows the list shows at once, in the mode it is in.
+    /// Whether row `i` is one to choose, as a heading isn't.
+    pub(super) fn can_choose(&self, i: usize) -> bool {
+        !matches!(self.found.get(i), Some(Found::Heading(_)))
+    }
+
+    /// How many rows match, in the mode it is in.
+    pub(super) fn rows(&self) -> usize {
+        (0..self.listed()).filter(|&i| self.can_choose(i)).count()
+    }
+
+    /// The most rows the list shows at once, in the mode it is in, windows
+    /// under their app left out.
     fn limit(&self) -> usize {
-        self.limits[self.mode() as usize].max(1)
+        let limit = match self.mode() {
+            Mode::Apps | Mode::Sum | Mode::Windows => self.limits[0],
+            Mode::Run => self.limits[1],
+            Mode::Command => self.limits[2],
+        };
+        limit.max(1)
     }
 
     /// The rows the list shows, by their places among every row that
-    /// matches: as many as the mode shows at once, from the first shown.
+    /// matches: as many as the mode shows at once, from the first shown,
+    /// and the headings between them. The windows under an app come with it
+    /// beyond that number, or a low one would show a single app and no more
+    /// than its first windows; yet no more than [`MOST_ROWS`] in all.
     pub(super) fn shown(&self) -> Range<usize> {
-        let end = (self.first + self.limit()).min(self.rows());
-        self.first.min(end)..end
+        let listed = self.listed();
+        let first = self.first.min(listed);
+        let (mut end, mut counted, mut rows) = (first, 0, 0);
+        for i in (first..listed).filter(|&i| self.can_choose(i)) {
+            counted += usize::from(!self.under(i));
+            rows += 1;
+            if counted > self.limit() || rows > MOST_ROWS {
+                break;
+            }
+            end = i + 1;
+        }
+        first..end
+    }
+
+    /// Whether row `i` is a window under its app.
+    fn under(&self, i: usize) -> bool {
+        matches!(self.found.get(i), Some(Found::Window { under: true, .. }))
+    }
+
+    /// Whether a line sets row `i` apart from the one over it: an app after
+    /// another app's windows, where both are in sight.
+    pub(super) fn separated(&self, i: usize) -> bool {
+        i > self.shown().start && self.under(i - 1) && !self.under(i)
     }
 
     /// Row `i` becomes the one chosen, and the list moves along by the
@@ -377,11 +563,22 @@ impl State {
     /// bottom edge rather than the list jumping round it.
     fn choose_row(&mut self, i: usize) {
         self.selected = i;
-        let limit = self.limit();
         if i < self.first {
-            self.first = i;
-        } else if i >= self.first + limit {
-            self.first = i + 1 - limit;
+            // With the heading over it, which can't be stepped to.
+            let headed = i > 0 && !self.can_choose(i - 1);
+            self.first = i - usize::from(headed);
+        }
+        while self.first < i && !self.shown().contains(&i) {
+            self.first += 1;
+        }
+    }
+
+    /// The next row to choose after the one chosen, or before it where not
+    /// `forward`.
+    fn step(&self, forward: bool) -> Option<usize> {
+        match forward {
+            true => (self.selected + 1..self.listed()).find(|&i| self.can_choose(i)),
+            false => (0..self.selected).rev().find(|&i| self.can_choose(i)),
         }
     }
 
@@ -390,13 +587,32 @@ impl State {
     /// otherwise, where every row is in sight.
     pub(super) fn count(&self) -> Option<String> {
         let rows = self.rows();
-        (rows > self.limit()).then(|| format!("{}/{rows}", self.selected + 1))
+        let seen = self.shown().filter(|&i| self.can_choose(i)).count();
+        (rows > seen).then(|| {
+            let at = (0..=self.selected).filter(|&i| self.can_choose(i)).count();
+            format!("{at}/{rows}")
+        })
     }
 
     /// What row `i` completes what is typed to, its mode's mark first.
     pub(super) fn completion(&self, i: usize) -> Option<String> {
         match self.mode() {
-            Mode::Apps => self.matches.get(i).map(|&a| self.apps[a].name.clone()),
+            mode @ (Mode::Apps | Mode::Sum | Mode::Windows) => {
+                let text = match self.found.get(i)? {
+                    Found::App(a) => &self.apps[*a].name,
+                    Found::Window { at, under } => {
+                        self.windows[*at].lines(self.window_line(*under)).0
+                    }
+                    Found::Sum(result) => result,
+                    Found::Heading(_) => return None,
+                };
+                let sign = match (mode, self.typing.text.first()) {
+                    (Mode::Windows, _) => "@",
+                    (Mode::Sum, Some('=')) => "=",
+                    _ => "",
+                };
+                Some(format!("{sign}{text}"))
+            }
             Mode::Run => (self.lines.get(i))
                 .and_then(|l| self.line_command(l))
                 .map(|(c, _)| format!("!{c}")),
@@ -405,6 +621,15 @@ impl State {
                 let space = if h.more { " " } else { "" };
                 format!(":{}{space}", h.text)
             }),
+        }
+    }
+
+    /// What a window's row says first: its title under its app, whose row
+    /// says the rest.
+    pub(super) fn window_line(&self, under: bool) -> WindowLine {
+        match under {
+            true => WindowLine::Title,
+            false => self.find_windows.line,
         }
     }
 
@@ -426,11 +651,12 @@ impl State {
 
     /// The rest of the row chosen after what is typed, which shows faint
     /// after it and which [`State::accept`] takes: none where the settings
-    /// turn it off, with the caret before the end, or where the row doesn't
-    /// go on from what is typed, as one found by its words doesn't.
+    /// turn it off, with nothing typed, where the placeholder shows, with the
+    /// caret before the end, or where the row doesn't go on from what is
+    /// typed, as one found by its words doesn't.
     pub(super) fn suggestion(&self) -> Option<String> {
         let n = self.typing.text.len();
-        if !self.suggest || self.typing.caret != n {
+        if !self.suggest || n == 0 || self.typing.caret != n {
             return None;
         }
         let c = self.completion(self.selected)?;
@@ -448,16 +674,27 @@ impl State {
         }
     }
 
-    /// What row `row` does: in a terminal or not as `in_terminal` says, or
-    /// for `None`, as it ran last. Nothing for a command crossed out, so
-    /// that Enter and a click on it leave the line open, and the commands
-    /// used as they were.
-    pub(super) fn choose(&self, row: usize, in_terminal: Option<bool>) -> Option<Choice> {
+    /// What row `row` does with Enter, with Shift or not as `shift` says, or
+    /// for `None`, with a click. Shift runs a command in a terminal, which a
+    /// click does as it ran last, and starts a window's app. Nothing for a
+    /// command crossed out, so that Enter and a click on it leave the line
+    /// open, and the commands used as they were.
+    pub(super) fn choose(&self, row: usize, shift: Option<bool>) -> Option<Choice> {
         match self.mode() {
-            Mode::Apps => self.matches.get(row).map(|&i| Choice::App(i)),
+            Mode::Apps | Mode::Sum | Mode::Windows => match self.found.get(row)? {
+                Found::App(i) => Some(Choice::App(*i)),
+                Found::Window { at, .. } => {
+                    let w = &self.windows[*at];
+                    let another = shift == Some(true) && self.find_windows.another;
+                    let app = w.app.filter(|_| another);
+                    Some(app.map_or_else(|| Choice::Window(w.client.clone()), Choice::App))
+                }
+                Found::Sum(result) => Some(Choice::Copy(result.clone())),
+                Found::Heading(_) => None,
+            },
             Mode::Run => {
                 let (command, last) = self.line_command(self.lines.get(row)?)?;
-                let terminal = in_terminal.unwrap_or(last);
+                let terminal = shift.unwrap_or(last);
                 Some(Choice::Run { command, terminal })
             }
             Mode::Command => (self.hints.get(row))
@@ -470,6 +707,7 @@ impl State {
     /// A key that edits what is typed or moves through the list. `None`
     /// for Escape, which the shell closes the card for.
     pub(super) fn edit(&mut self, key: Key) -> Option<Typed> {
+        let copied = std::mem::take(&mut self.copied);
         let typed = match self.typing.key(key) {
             Keyed::Text => Typed::Text,
             Keyed::Moved => Typed::Moved,
@@ -483,22 +721,24 @@ impl State {
                 // to go.
                 Key::Right if self.accept.right => self.accept(),
                 Key::Ctrl('f') if self.accept.ctrl_f => self.take(),
-                Key::Down if self.selected + 1 < self.rows() => {
-                    self.choose_row(self.selected + 1);
-                    Typed::Moved
-                }
-                Key::Up if self.selected > 0 => {
-                    self.choose_row(self.selected - 1);
-                    Typed::Moved
-                }
+                Key::Down | Key::Up => match self.step(key == Key::Down) {
+                    Some(i) => {
+                        self.choose_row(i);
+                        Typed::Moved
+                    }
+                    None => Typed::Nothing,
+                },
                 // With nothing to take, Tab chooses as it would.
                 Key::Tab if self.accept.tab && self.suggestion().is_some() => self.accept(),
                 Key::Tab | Key::ShiftTab => self.complete(key == Key::Tab),
                 _ => Typed::Nothing,
             },
         };
-        if typed == Typed::Text {
-            self.refresh();
+        match typed {
+            Typed::Text => self.refresh(),
+            // What said it was copied goes.
+            Typed::Nothing if copied => return Some(Typed::Moved),
+            _ => {}
         }
         Some(typed)
     }
@@ -537,14 +777,16 @@ impl State {
     /// row: the suggestion follows the row, for Ctrl+F to take, and Enter
     /// runs it.
     fn complete(&mut self, forward: bool) -> Typed {
-        let rows = self.rows();
-        if rows == 0 {
+        let round = || {
+            let mut rows = (0..self.listed()).filter(|&i| self.can_choose(i));
+            if forward {
+                rows.next()
+            } else {
+                rows.next_back()
+            }
+        };
+        let Some(i) = self.step(forward).or_else(round) else {
             return Typed::Nothing;
-        }
-        let i = if forward {
-            (self.selected + 1) % rows
-        } else {
-            (self.selected + rows - 1) % rows
         };
         self.choose_row(i);
         Typed::Moved
