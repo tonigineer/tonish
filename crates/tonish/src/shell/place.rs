@@ -945,7 +945,7 @@ impl Shell {
         }
     }
 
-    /// Does what the command line asked, once it has closed.
+    /// Does what the launcher asked, once it has closed.
     pub(super) fn shell_act(&mut self, act: launcher::Act) {
         self.close();
         match act {

@@ -44,7 +44,8 @@ pub enum Typed {
     /// The caret or the row chosen moved.
     Moved,
     Launched,
-    /// A command for the shell, from its command line.
+    /// What the shell does, a command of its command line or going to a
+    /// window.
     Shell(Act),
     Nothing,
 }

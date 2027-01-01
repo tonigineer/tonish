@@ -916,7 +916,8 @@ local settings: Settings = {
 
         -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
         -- the style, the set and the colour of the tray's other icons, or
-        -- its first letter on a tile for an app tonish has no logo for;
+        -- its first letter on a tile for an app tonish has no logo for,
+        -- with the state of Nextcloud's sync as a badge on its logo;
         -- TrayLook.Own, the app's own icon, in its own colours; or
         -- TrayLook.Mono, the app's own icon in the colour of the text. Each
         -- is as large as the bar's other icons, times the tray's
@@ -2090,12 +2091,13 @@ local settings: Settings = {
     -- The launcher, "launcher" in `widgets`: a click on it opens a field to
     -- type into, and what matches shows in a list under it. Enter, or a
     -- click on one, takes it. It has three modes, by what is typed first:
-    -- apps by their names; after a !, a command for bash, which Enter runs
-    -- on its own and Shift+Enter in a terminal; and after a :, the shell's
-    -- command line, such as :theme light, which `tonish msg vim` opens.
-    -- Tab chooses the next row, and Shift+Tab the one before, and what is
-    -- typed stays as it is; Ctrl+F then takes the row chosen into the
-    -- field, and Enter runs it.
+    -- apps by their names, and the open windows with them; after a !, a
+    -- command for bash, which Enter runs on its own and Shift+Enter in a
+    -- terminal; and after a :, the shell's command line, such as :theme
+    -- light, which `tonish msg vim` opens. A sum, such as 12*7,5, shows its
+    -- result. Tab chooses the next row, and Shift+Tab the one before, and
+    -- what is typed stays as it is; Ctrl+F then takes the row chosen into
+    -- the field, and Enter runs it.
     launcher = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.

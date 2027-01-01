@@ -16,7 +16,8 @@ use crate::ipc::{self, VideoAction};
 use crate::profiles;
 use crate::settings::{Offer, PARTS, Widget};
 
-/// What the command line asks of the shell.
+/// What the launcher asks of the shell: a command of its command line, or
+/// to go to a window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     /// Sets settings, as the settings' window does: a row's setting stands

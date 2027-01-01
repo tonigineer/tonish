@@ -421,7 +421,7 @@ pub enum Pressed {
     ChangeAndClose(Vec<(&'static str, crate::changes::Value)>),
     /// Closes the panel, as after the launcher started an app.
     Close,
-    /// Closes the panel and does what the launcher's command line asks.
+    /// Closes the panel and does what the launcher asks of the shell.
     Shell(launcher::Act),
     /// Closes the panel and opens the settings at the part of the widget
     /// named, for what the panel has no room for, as the NZXT presets.

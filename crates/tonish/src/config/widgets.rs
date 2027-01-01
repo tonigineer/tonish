@@ -162,7 +162,7 @@ impl Config {
     }
 }
 
-/// The launcher: its field on the bar and the list of apps under it.
+/// The launcher: its field on the bar and the list under it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LauncherSettings {

@@ -19,7 +19,8 @@ use crate::sync::lock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Glyph(&'static str);
 
-/// The exclamation mark of a battery that is low, which is no [`Symbol`].
+/// The exclamation mark of a battery that is low and of a sync's warning,
+/// which is no [`Symbol`].
 pub(crate) const BANG: Glyph = Glyph("M4.9 1h2.2v6.2H4.9zM4.9 8.8h2.2V11H4.9z");
 
 const BOLT: Glyph = Glyph("M7 1 2.5 7H6l-1 4 4.5-6H6z");
