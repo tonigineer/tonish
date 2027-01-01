@@ -171,8 +171,8 @@ pub(crate) fn spilled(scene: &Scene, [p0, p1]: [Point; 2]) -> Option<(usize, usi
 /// The readings the widgets show in the tests in place of their readers',
 /// whose threads never start there: Hyprland's sample desktop, the sound
 /// and the brightness of DP-1, Wi-Fi, BlueZ's sample devices,
-/// power-profiles-daemon at balanced, a battery on its own, and a song
-/// that plays.
+/// power-profiles-daemon at balanced, a battery on its own, and a paused
+/// song.
 pub(crate) fn stand_in_readings() {
     crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
     crate::widgets::sound::stand_in((0.62, false), (0.8, false));
@@ -181,7 +181,7 @@ pub(crate) fn stand_in_readings() {
     crate::widgets::bluetooth::stand_in();
     crate::widgets::powermode::stand_in();
     crate::widgets::battery::stand_in();
-    crate::widgets::player::stand_in();
+    crate::widgets::player::stand_in_paused();
 }
 
 thread_local! {

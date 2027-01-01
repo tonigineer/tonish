@@ -367,6 +367,16 @@ pub(crate) fn stand_in() {
     players::read_as(vec![players::sample()]);
 }
 
+/// As [`stand_in`], with the song paused, for the tests that compare two
+/// drawings: the timeline of one that plays may move between them.
+#[cfg(test)]
+pub(crate) fn stand_in_paused() {
+    players::read_as(vec![Player {
+        status: players::Status::Paused,
+        ..players::sample()
+    }]);
+}
+
 /// As [`stand_in`], on a player that can't be asked anything.
 #[cfg(test)]
 pub(crate) fn stand_in_bound() {
