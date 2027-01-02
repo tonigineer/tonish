@@ -60,8 +60,8 @@ pub struct Tray {
 struct Shown<'a> {
     bar: Vec<Option<&'a Item>>,
     hidden: Vec<Option<&'a Item>>,
-    /// While an icon is dragged, the chevron shows whether or not an app
-    /// waits under it, for the icon to be dropped on it.
+    /// Once an icon is dragged far enough, the chevron shows whether or not
+    /// an app waits under it, for the icon to be dropped on it.
     chevron: bool,
 }
 
@@ -193,7 +193,7 @@ impl Tray {
             }
         }
         Shown {
-            chevron: !hidden.is_empty() || drag.is_some(),
+            chevron: !a.hidden.is_empty() || drag.is_some_and(|d| d.far),
             bar,
             hidden,
         }
