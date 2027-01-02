@@ -130,7 +130,9 @@ The thread makes a surface's EGL window at its first frame, and right after that
 
 Once a surface is on the GPU, a commit without a frame, such as the one that gives it a new size, goes through the thread too, so that it falls between two of the surface's frames: one from the engine's thread could fall between a frame's attach and its commit, and a compositor with explicit sync ends the connection for a buffer committed without its sync point. The engine waits until the thread has made the commit, for no longer than it waits for a window's end, so that the commit reaches the compositor before the requests the engine makes after it. The order matters for a [reshape](architecture.md#reshaping): a bar whose size it changes takes the last configure that comes before the compositor answers the `wl_display.sync` the reshape sends after its commits. If its commit reached sway only after the sync, the bar could take a configure that sway sent with its old size as another surface changed, and draw its new look cut to it.
 
-If EGL or OpenGL fails, or the thread panics, every window is gone before the thread reports it. The engine then logs a warning, replaces the surfaces that were on the GPU with new ones, and draws everything on the CPU from then on.
+A frame that the driver refuses without an error, as NVIDIA's does now and then, `Display::show` tries again after 1, 10 and 50 ms, for the surfaces and the inlays alike, with a warning each time. It calls `eglSwapBuffers` itself, since khronos-egl's `swap_buffers` panics where the driver names no error.
+
+If EGL or OpenGL fails, a frame is refused four times in a row, or the thread panics, every window is gone before the thread reports it. The engine then logs a warning, replaces the surfaces that were on the GPU with new ones, and draws everything on the CPU from then on.
 
 ## Adding a shape
 
