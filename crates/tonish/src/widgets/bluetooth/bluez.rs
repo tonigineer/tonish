@@ -147,7 +147,7 @@ fn read(c: &Connection) -> Result<Bt, String> {
 /// The adapter and the devices among the `objects` BlueZ keeps, which come
 /// in another order at every reading. Of several adapters, one that is on
 /// shows before one that is off, and then the one at `was`, which showed
-/// last, so that turning it off and on again reaches the same one.
+/// last: with every one off, the switch turns on the one it turned off.
 fn bt_of(objects: &Objects, was: Option<&str>) -> Bt {
     let mut adapters = Vec::new();
     let mut devices = Vec::new();
