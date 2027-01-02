@@ -150,7 +150,7 @@ pytest, pytest-xdist and ruff come through [uv](https://docs.astral.sh/uv/), at 
 
 1. `just coverage-tests` deletes what earlier runs measured, which the report would otherwise count too, runs the unit tests, and builds tonish instrumented for coverage, as `target/llvm-cov-target/release/tonish`.
 2. `just coverage-desktop [args]` runs the desktop tests on that tonish. Arguments go to pytest, as with `just desktop`; without any, every test but the `hardware` ones runs. The recipe sets `LLVM_PROFILE_FILE`, which the harness passes on to tonish, so that every tonish the tests start adds what it ran to four files in `target/llvm-cov-target`, where the report looks for them.
-3. `just coverage-report` writes the reports to `target/coverage`: `lcov.info` for Codecov, `summary.json` for the table on pull requests, and the pages in `html/`, which start at `target/coverage/html/index.html`.
+3. `just coverage-report` writes the reports to `target/coverage`: `summary.json` for the table on pull requests and the README's badge, and the pages in `html/`, which start at `target/coverage/html/index.html`. It leaves what the tests measured merged into one file, so that a report after it is quick to write.
 
 `just coverage-all` then prints the figures of each file and the total.
 
@@ -169,11 +169,11 @@ The Coverage job, `.github/workflows/coverage.yml`, runs on every pull request i
 
 The run's summary shows a table of the lines each crate's tests run, and the total, with the change in percentage points against `main`'s figures and the commit they were measured at. The job fetches those from the report on this book's site, so on `main` the table shows what a push changed against the push before it. While the site has no figures, or can't be reached, the table goes without the change. `.github/scripts/coverage.py` makes the table, and `tests/scripts/test_coverage.py` tests it; pytest runs those tests with the desktop tests, since `pyproject.toml` names both folders, so `just desktop` and the Desktop job run them too.
 
-The job keeps the reports as the `coverage-report` artifact for 7 days, and uploads `lcov.info` to [Codecov](https://codecov.io/gh/tonigineer/tonish), which draws the README's badge and, as `codecov.yml` sets it, comments on each pull request and updates its comment as the pull request changes. The upload proves where it comes from with GitHub's OIDC token, so the repository keeps no Codecov token.
+The job keeps the reports as the `coverage-report` artifact for 7 days.
 
-The figures block nothing: no job waits for this one, Codecov's checks pass whatever the figures are, as `codecov.yml` sets them, and a failed upload to Codecov doesn't fail the job. A test that fails does, a desktop test once it has failed twice, since otherwise the figures would fall by what it covers without a word.
+The figures block nothing: on a pull request no job waits for this one, and it passes whatever they are. A test that fails does, a desktop test once it has failed twice, since otherwise the figures would fall by what it covers without a word.
 
-On `main`, the report goes online with this book, at <https://tonigineer.github.io/tonish/coverage/>, as [The book](releasing.md#the-book) describes.
+On `main`, the report goes online with this book, at <https://tonigineer.github.io/tonish/coverage/>, as [The book](releasing.md#the-book) describes. Beside it lies `badge.json`, the total as [shields.io](https://shields.io/badges/endpoint-badge) reads it to draw the README's badge, which `.github/scripts/coverage.py` writes too. The badge therefore shows `main`'s figure as of its last push, once the coverage of that push is measured.
 
 ## Pull requests
 
@@ -186,4 +186,4 @@ A pull request into `main` runs these jobs. The others wait for "Version raised"
 | Test | That `Cargo.lock` is up to date, then the unit tests and the doctests. |
 | Build | The release build, packaged as it would be released. |
 | Desktop | The general desktop tests and the tests in `tests/scripts/`, in an Arch Linux container with Mesa, a monospace font, foot, wl-clipboard and the system's Python with PyGObject, which `.github/scripts/desktop-setup.sh` installs, with the packaged binary, a test at a time on each core. It starts once Build has packaged the binary, while Test may still run. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
-| Coverage | The [coverage](#coverage) of the unit tests and the general desktop tests, with a table of each crate's figures against `main`'s in the run's summary, and the upload to Codecov. It fails when a test does, never for its figures, and no other job waits for it. |
+| Coverage | The [coverage](#coverage) of the unit tests and the general desktop tests, with a table of each crate's figures against `main`'s in the run's summary. It fails when a test does, never for its figures, and no other job waits for it. |

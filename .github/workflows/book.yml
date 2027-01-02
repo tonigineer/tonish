@@ -113,16 +113,16 @@ jobs:
   coverage:
     name: Coverage
     uses: ./.github/workflows/coverage.yml
-    # For the upload to Codecov, which coverage.yml explains.
-    permissions:
-      contents: read
-      id-token: write
 
   site:
     name: Site
     needs: [book, coverage]
     runs-on: ubuntu-latest
     steps:
+      # For the script that makes the badge.
+      - name: Check out
+        uses: actions/checkout@v7
+
       - name: Fetch the book
         uses: actions/download-artifact@v8
         with:
@@ -136,7 +136,8 @@ jobs:
           path: ${{ runner.temp }}/report
 
       # The summary is what pull requests compare their figures with, and
-      # the commit in it is what their tables name.
+      # the commit in it is what their tables name. The README's badge
+      # reads its figure from badge.json.
       - name: Make the coverage's part of the site
         env:
           REPORT: ${{ runner.temp }}/report
@@ -144,6 +145,7 @@ jobs:
           mkdir site/coverage
           cp -R "$REPORT/html/." site/coverage/
           jq --arg commit "$GITHUB_SHA" '. + {commit: $commit}' "$REPORT/summary.json" > site/coverage/summary.json
+          python3 .github/scripts/coverage.py badge "$REPORT/summary.json" > site/coverage/badge.json
 
       # For the next push's book. 90 days, the longest GitHub keeps a public
       # repository's artifacts, so that a push after a quiet spell still

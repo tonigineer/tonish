@@ -7,18 +7,17 @@ name: Coverage
 on:
   workflow_call:
 
-# The upload to Codecov proves where it comes from with GitHub's OIDC token,
-# so that there is no Codecov token to keep as a secret. A called workflow
-# gets no more than its caller grants, so the caller grants it too.
 permissions:
   contents: read
-  id-token: write
 
 env:
   CARGO_TERM_COLOR: always
   # Not the native CPU that .cargo/config.toml asks for: the cache comes back
   # on other runners, whose CPUs may lack its instructions.
   RUSTFLAGS: -C target-cpu=x86-64-v2
+  # The coverage doesn't read the debug information, and the build is the
+  # longest part of the job.
+  CARGO_PROFILE_RELEASE_DEBUG: 0
 
 jobs:
   coverage:
@@ -98,16 +97,3 @@ jobs:
           path: target/coverage
           retention-days: 7
           if-no-files-found: error
-
-      # Codecov only informs, so its failures don't fail the job: until the
-      # repository is added on codecov.io, every upload fails. Not through
-      # fail_ci_if_error alone, which covers the upload but not the action's
-      # own step that fetches the OIDC token.
-      - name: Upload to Codecov
-        uses: codecov/codecov-action@v7
-        continue-on-error: true
-        with:
-          use_oidc: true
-          files: target/coverage/lcov.info
-          disable_search: true
-          fail_ci_if_error: false

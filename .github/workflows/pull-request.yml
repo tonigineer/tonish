@@ -105,10 +105,6 @@ jobs:
     needs: version
     if: ${{ !cancelled() && needs.version.result != 'failure' }}
     uses: ./.github/workflows/coverage.yml
-    # For the upload to Codecov, which coverage.yml explains.
-    permissions:
-      contents: read
-      id-token: write
 
   # Runs the packaged binary, so that the desktop tests check what a merge would
   # release and nothing is compiled twice.
