@@ -27,6 +27,13 @@ pub(super) struct Holding {
     name: &'static str,
 }
 
+impl Holding {
+    /// Whether the bar is on monitor `output`.
+    pub(super) fn on(&self, output: OutputId) -> bool {
+        self.output == output
+    }
+}
+
 impl Shell {
     /// Holds on to the press widget `name` asked for, on the bar that is
     /// surface `surface` of monitor `output`, until the button goes up.

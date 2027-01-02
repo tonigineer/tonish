@@ -336,14 +336,9 @@ fn fields(line: &str) -> Vec<String> {
     out
 }
 
-fn read() -> Result<Net, String> {
-    let shown = nmcli(&[
-        "-t",
-        "-f",
-        "GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS",
-        "device",
-        "show",
-    ])?;
+/// The cards and tunnels in what nmcli has `shown` of every device, with
+/// what the kernel tells of them in `net`, its `/sys/class/net`.
+fn devices_of(shown: &str, net: &Path) -> Vec<Device> {
     let mut devices = Vec::new();
     for record in shown.split("\n\n") {
         let get = |key: &str| {
@@ -372,13 +367,11 @@ fn read() -> Result<Net, String> {
         let name = get("GENERAL.DEVICE");
         // NetworkManager calls a container's link, veth, ethernet too: a
         // wired card is one with hardware under it.
-        if kind == Kind::Wired
-            && !std::path::Path::new(&format!("/sys/class/net/{name}/device")).exists()
-        {
+        if kind == Kind::Wired && !net.join(&name).join("device").exists() {
             continue;
         }
         let speed = (kind == Kind::Wired)
-            .then(|| std::fs::read_to_string(format!("/sys/class/net/{name}/speed")).ok())
+            .then(|| std::fs::read_to_string(net.join(&name).join("speed")).ok())
             .flatten()
             .and_then(|s| s.trim().parse::<i64>().ok())
             .filter(|&s| s > 0)
@@ -393,8 +386,20 @@ fn read() -> Result<Net, String> {
             speed,
         });
     }
+    devices
+}
+
+fn read() -> Result<Net, String> {
+    let shown = nmcli(&[
+        "-t",
+        "-f",
+        "GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS",
+        "device",
+        "show",
+    ])?;
+    let devices = devices_of(&shown, Path::new("/sys/class/net"));
     let radio = nmcli(&["radio", "wifi"]).is_ok_and(|r| r.trim() == "enabled");
-    let mut networks: Vec<Network> = Vec::new();
+    let mut networks = Vec::new();
     let mut known = Vec::new();
     if radio && devices.iter().any(|d| d.kind == Kind::Wifi) {
         let list = nmcli(&[
@@ -408,28 +413,7 @@ fn read() -> Result<Net, String> {
             "no",
         ])
         .unwrap_or_default();
-        for line in list.lines() {
-            let f = fields(line);
-            let [in_use, ssid, signal, security] = &f[..] else {
-                continue;
-            };
-            if ssid.is_empty() {
-                continue;
-            }
-            let n = Network {
-                ssid: ssid.clone(),
-                signal: signal.parse().unwrap_or(0),
-                secured: !security.is_empty() && security != "--",
-                in_use: in_use == "*",
-            };
-            match networks.iter_mut().find(|m| m.ssid == n.ssid) {
-                Some(m) if m.signal < n.signal || n.in_use => *m = n,
-                Some(_) => {}
-                None => networks.push(n),
-            }
-        }
-        networks.sort_by_key(|n| (!n.in_use, 100 - u16::from(n.signal)));
-        networks.truncate(8);
+        networks = networks_of(&list);
         known = known_ssids();
     }
     let mut net = Net {
@@ -444,6 +428,40 @@ fn read() -> Result<Net, String> {
         net.dbm = net.wifi_in_use().and_then(|d| dbm(&d.name));
     }
     Ok(net)
+}
+
+/// The networks in nmcli's `list` of access points, one for each name: the
+/// one in use first, then the strongest.
+fn networks_of(list: &str) -> Vec<Network> {
+    let mut networks: Vec<Network> = Vec::new();
+    for line in list.lines() {
+        let f = fields(line);
+        let [in_use, ssid, signal, security] = &f[..] else {
+            continue;
+        };
+        if ssid.is_empty() {
+            continue;
+        }
+        let n = Network {
+            ssid: ssid.clone(),
+            signal: signal.parse().unwrap_or(0),
+            secured: !security.is_empty() && security != "--",
+            in_use: in_use == "*",
+        };
+        match networks.iter_mut().find(|m| m.ssid == n.ssid) {
+            Some(m) if n.in_use || (!m.in_use && m.signal < n.signal) => *m = n,
+            Some(_) => {}
+            None => networks.push(n),
+        }
+    }
+    networks.sort_by_key(|n| (!n.in_use, 100 - u16::from(n.signal)));
+    networks.truncate(8);
+    networks
+}
+
+/// An SSID as nmcli's `-g` printed it, which escapes as in [`fields`].
+fn ssid_of(printed: &str) -> String {
+    fields(printed.trim_end_matches('\n')).join(":")
 }
 
 /// The SSIDs of the Wi-Fi connections NetworkManager keeps. A connection's
@@ -476,7 +494,7 @@ fn known_ssids() -> Vec<String> {
             uuid,
         ];
         if let Ok(ssid) = nmcli(&args) {
-            kept.push((uuid.clone(), ssid.trim_end_matches('\n').to_owned()));
+            kept.push((uuid.clone(), ssid_of(&ssid)));
         }
     }
     kept.iter().map(|(_, ssid)| ssid.clone()).collect()
@@ -729,6 +747,115 @@ Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
  wlan0: 0000   54.  -56.  -256        0      0      0      0      0        0
 wlp2s0: 0000    0     0     0         0      0      0      0      0        0
 ";
+
+    fn network(ssid: &str, signal: u8, secured: bool, in_use: bool) -> Network {
+        Network {
+            ssid: ssid.into(),
+            signal,
+            secured,
+            in_use,
+        }
+    }
+
+    #[test]
+    fn a_network_shows_once_with_its_strongest_point_and_hidden_ones_never() {
+        let list = "\
+ :Cafe:40:
+ :Home:55:WPA2
+ :Cafe:71:
+ ::90:WPA2
+ :Home:30:WPA2
+";
+        let want = [
+            network("Cafe", 71, false, false),
+            network("Home", 55, true, false),
+        ];
+        assert_eq!(networks_of(list), want);
+    }
+
+    /// As with a repeater beside the router, which the card isn't on.
+    #[test]
+    fn a_network_in_use_stays_in_use_beside_a_stronger_point_of_it() {
+        let used = network("Home", 48, true, true);
+        let other = network("Cafe", 90, false, false);
+        for list in [
+            "*:Home:48:WPA2\n :Cafe:90:\n :Home:83:WPA2\n",
+            " :Home:83:WPA2\n :Cafe:90:\n*:Home:48:WPA2\n",
+        ] {
+            assert_eq!(networks_of(list), [used.clone(), other.clone()]);
+        }
+    }
+
+    /// nmcli escapes its separator and its escape in both outputs, so that a
+    /// known network would else ask for its password again.
+    #[test]
+    fn a_known_network_with_a_colon_in_its_name_is_found_in_the_list() {
+        for (printed, name) in [
+            (r"Cafe\:5G", "Cafe:5G"),
+            (r"back\\slash", r"back\slash"),
+            ("Home ", "Home "),
+        ] {
+            let listed = networks_of(&format!(" :{printed}:60:WPA2\n"));
+            assert_eq!(listed[0].ssid, name);
+            assert_eq!(ssid_of(&format!("{printed}\n")), name);
+        }
+    }
+
+    #[test]
+    fn a_card_is_read_with_its_state_address_and_speed_and_a_container_s_link_is_none() {
+        let folder = Folder::new("nm-devices");
+        let net = folder.path();
+        for card in ["eno2", "enp5s0"] {
+            std::fs::create_dir_all(net.join(card).join("device")).unwrap();
+        }
+        std::fs::create_dir_all(net.join("veth1")).unwrap();
+        std::fs::write(net.join("eno2/speed"), "2500\n").unwrap();
+        // As the kernel gives a card without a cable.
+        std::fs::write(net.join("enp5s0/speed"), "-1\n").unwrap();
+        let record = |name: &str, kind: &str, state: &str, connection: &str, address: &str| {
+            format!(
+                "GENERAL.DEVICE:{name}\nGENERAL.TYPE:{kind}\nGENERAL.STATE:{state}\n\
+                 GENERAL.CONNECTION:{connection}\n{address}"
+            )
+        };
+        let shown = [
+            record(
+                "eno2",
+                "ethernet",
+                "100 (connected)",
+                "Desk: wired",
+                "IP4.ADDRESS[1]:192.0.2.7/24\nIP4.ADDRESS[2]:192.0.2.8/24\n",
+            ),
+            record("enp5s0", "ethernet", "20 (unavailable)", "", ""),
+            record("veth1", "ethernet", "100 (connected)", "", ""),
+            record("wlan0", "wifi", "50 (connecting (configuring))", "Home", ""),
+            record("wg0", "wireguard", "30 (disconnected)", "", ""),
+            record("docker0", "bridge", "100 (connected)", "docker0", ""),
+        ]
+        .join("\n");
+        let device = |name: &str, kind, state, connection: &str, address: &str, speed| Device {
+            name: name.into(),
+            kind,
+            state,
+            connection: connection.into(),
+            address: address.into(),
+            speed,
+        };
+        let want = [
+            device(
+                "eno2",
+                Kind::Wired,
+                State::Connected,
+                "Desk: wired",
+                "192.0.2.7",
+                Some(2500),
+            ),
+            device("enp5s0", Kind::Wired, State::Unavailable, "", "", None),
+            device("wlan0", Kind::Wifi, State::Connecting, "Home", "", None),
+            device("wg0", Kind::Vpn, State::Disconnected, "", "", None),
+        ];
+        assert_eq!(devices_of(&shown, net), want);
+    }
 
     #[test]
     fn the_level_of_an_associated_card_is_its_dbm() {

@@ -68,6 +68,11 @@ impl Shell {
     /// Forgets a monitor that went away: its bar no longer holds widgets
     /// for their readers to follow, nor is a message's widget found on it.
     pub(super) fn remove_monitor(&mut self, id: OutputId) {
+        // Before the monitor goes, whose widget is told to let go: the
+        // button may go up on no surface of tonish's at all.
+        if self.holding.is_some_and(|h| h.on(id)) {
+            self.end_hold();
+        }
         if self.monitors.remove(&id).is_none() {
             return;
         }

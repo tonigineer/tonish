@@ -9,6 +9,7 @@ mod carrying;
 mod frame;
 mod gamemode;
 mod hide;
+mod hold;
 mod indicator;
 mod launcher;
 mod layout;

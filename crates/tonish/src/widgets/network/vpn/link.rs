@@ -330,7 +330,12 @@ fn read() -> Result<Vec<Profile>, String> {
         "connection",
         "show",
     ])?;
-    Ok((list.lines())
+    Ok(profiles_of(&list))
+}
+
+/// The VPNs in nmcli's `list` of connections.
+fn profiles_of(list: &str) -> Vec<Profile> {
+    (list.lines())
         .filter_map(|l| {
             let f = fields(l);
             let [name, uuid, kind, device, state] = &f[..] else {
@@ -353,27 +358,39 @@ fn read() -> Result<Vec<Profile>, String> {
                 server: None,
             })
         })
-        .collect())
+        .collect()
 }
 
 /// The address the peer of WireGuard connection `uuid` is reached at,
 /// from "… endpoint=IP:PORT", whose colons nmcli escapes.
 fn endpoint(uuid: &str) -> Option<String> {
-    let peers = nmcli(&["-g", "wireguard.peers", "connection", "show", "uuid", uuid]).ok()?;
-    let at = peers
-        .split_whitespace()
-        .find_map(|w| w.strip_prefix("endpoint="))?;
-    let at = at.replace("\\:", ":");
+    ip_of(&peers(uuid)?)
+}
+
+/// The peers of WireGuard connection `uuid`, as nmcli prints them.
+fn peers(uuid: &str) -> Option<String> {
+    nmcli(&["-g", "wireguard.peers", "connection", "show", "uuid", uuid]).ok()
+}
+
+fn ip_of(peers: &str) -> Option<String> {
+    let at = address(peers)?;
     let (ip, _) = at.rsplit_once(':')?;
     Some(ip.trim_matches(['[', ']']).to_owned())
 }
 
+/// The first peer's address and port, without the comma nmcli sets between
+/// two peers, and the backslashes it escapes colons with.
+fn address(peers: &str) -> Option<String> {
+    let at = (peers.split_whitespace()).find_map(|w| w.strip_prefix("endpoint="))?;
+    Some(at.trim_end_matches(',').replace("\\:", ":"))
+}
+
 fn port(uuid: &str) -> Option<u16> {
-    let peers = nmcli(&["-g", "wireguard.peers", "connection", "show", "uuid", uuid]).ok()?;
-    let at = peers
-        .split_whitespace()
-        .find_map(|w| w.strip_prefix("endpoint="))?;
-    at.rsplit(':').next()?.trim().parse().ok()
+    port_of(&peers(uuid)?)
+}
+
+fn port_of(peers: &str) -> Option<u16> {
+    address(peers)?.rsplit_once(':')?.1.parse().ok()
 }
 
 /// The downloads folder, as xdg-user-dirs names it.
@@ -637,6 +654,61 @@ pub(in super::super) mod tests {
             ..on("NL#212", State::Up)
         };
         assert_eq!(joined(&elsewhere, &moved).as_deref(), Some("NL"));
+    }
+
+    #[test]
+    fn of_the_connections_only_the_vpns_are_read_with_their_state() {
+        let list = r"Wired connection 1:u1:802-3-ethernet:eno2:activated
+ProtonVPN DE#775:u2:wireguard:proton0:activated
+Work\: Berlin:u3:vpn::
+Office:u4:vpn:eno2:activating
+tailscale0:u5:tun:tailscale0:activated
+";
+        let read: Vec<_> = (profiles_of(list).into_iter())
+            .map(|p| (p.name, p.uuid, p.wireguard, p.device, p.state))
+            .collect();
+        let is = |name: &str, uuid: &str, wireguard, device: &str, state| {
+            (
+                name.to_owned(),
+                uuid.to_owned(),
+                wireguard,
+                device.to_owned(),
+                state,
+            )
+        };
+        let want = [
+            is("ProtonVPN DE#775", "u2", true, "proton0", State::Up),
+            is("Work: Berlin", "u3", false, "", State::Down),
+            is("Office", "u4", false, "eno2", State::Going),
+        ];
+        assert_eq!(read, want);
+    }
+
+    /// As NetworkManager prints one peer and several, its colons escaped.
+    #[test]
+    fn a_peer_s_address_and_port_are_read_over_ipv4_and_ipv6() {
+        for (peers, ip, port) in [
+            (
+                r"KEY= allowed-ips=0.0.0.0/0;\:\:/0 endpoint=192.0.2.9\:51820",
+                "192.0.2.9",
+                51820,
+            ),
+            (
+                r"KEY= endpoint=[2001\:db8\:\:1]\:1194 persistent-keepalive=25",
+                "2001:db8::1",
+                1194,
+            ),
+            (
+                r"KEY= endpoint=192.0.2.9\:1194, KEY2= endpoint=192.0.2.10\:51820",
+                "192.0.2.9",
+                1194,
+            ),
+        ] {
+            assert_eq!(ip_of(peers).as_deref(), Some(ip), "{peers}");
+            assert_eq!(port_of(peers), Some(port), "{peers}");
+        }
+        assert_eq!(ip_of("KEY= allowed-ips=0.0.0.0/0"), None);
+        assert_eq!(port_of(""), None);
     }
 
     #[test]

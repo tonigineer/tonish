@@ -4,6 +4,8 @@ how fast either is, nor what only a real driver does, which the test marked
 hardware checks on this machine's GPU.
 """
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -81,6 +83,49 @@ def test_new_panels_go_to_the_gpu_after_a_settings_change(desktop):
     assert wait_for(lambda: desktop.logged().count("on=gpu") >= before + 2), (
         desktop.logged()
     )
+
+
+@pytest.fixture(scope="module")
+def refuse_swaps(tmp_path_factory):
+    """The library that has EGL refuse frames, built from its source beside
+    this file, and a function that has a desktop's tonish load it."""
+    cc = shutil.which("cc")
+    if cc is None:
+        pytest.skip("no C compiler")
+    library = tmp_path_factory.mktemp("egl") / "refuse_swaps.so"
+    source = Path(__file__).with_name("refuse_swaps.c")
+    subprocess.run([cc, "-shared", "-fPIC", "-o", library, source, "-ldl"], check=True)
+
+    def refusing(times):
+        def setup(desktop):
+            desktop.env["LD_PRELOAD"] = str(library)
+            desktop.env["REFUSED_SWAPS"] = str(times)
+
+        return setup
+
+    return refusing
+
+
+def test_a_frame_the_driver_refuses_without_a_reason_keeps_the_gpu(
+    desktops, refuse_swaps
+):
+    # As NVIDIA's did 27 seconds after tonish started, on an RTX 4090 with
+    # the 620 driver.
+    d = desktops(setup=refuse_swaps(1))
+    d.wait_for_log("refused a frame")
+    before = d.logged().count("on=gpu")
+    d.configure("return { bar = { thickness = 40 } }")
+    assert wait_for(lambda: d.logged().count("on=gpu") >= before + 2), d.logged()
+    assert "the GPU failed" not in d.logged(), d.logged()
+
+
+def test_a_driver_that_refuses_every_frame_leaves_the_panels_to_the_cpu(
+    desktops, refuse_swaps
+):
+    d = desktops(setup=refuse_swaps(1000))
+    d.wait_for_log("the GPU failed")
+    assert "panicked" not in d.logged(), d.logged()
+    d.wait_for_panels()
 
 
 def test_quitting_with_the_gpu_running_ends_cleanly(desktop):
