@@ -137,11 +137,23 @@ fn read(c: &Connection) -> Result<Bt, String> {
         .call_method("GetManagedObjects", &())
         .map_err(|e| format!("no BlueZ: {e}"))?;
     let objects: Objects = reply.body().deserialize().map_err(|e| e.to_string())?;
-    let mut adapter = None;
+    let was = match &*lock(&BT) {
+        Some(Ok(bt)) => bt.adapter.as_ref().map(|a| a.path.clone()),
+        _ => None,
+    };
+    Ok(bt_of(&objects, was.as_deref()))
+}
+
+/// The adapter and the devices among the `objects` BlueZ keeps, which come
+/// in another order at every reading. Of several adapters, one that is on
+/// shows before one that is off, and then the one at `was`, which showed
+/// last, so that turning it off and on again reaches the same one.
+fn bt_of(objects: &Objects, was: Option<&str>) -> Bt {
+    let mut adapters = Vec::new();
     let mut devices = Vec::new();
-    for (path, interfaces) in &objects {
+    for (path, interfaces) in objects {
         if let Some(a) = interfaces.get(ADAPTER) {
-            adapter = Some(Adapter {
+            adapters.push(Adapter {
                 path: path.to_string(),
                 name: get::<String>(a, "Alias")
                     .or_else(|| get(a, "Name"))
@@ -170,14 +182,13 @@ fn read(c: &Connection) -> Result<Bt, String> {
             });
         }
     }
-    devices.sort_by(|a, b| {
-        (!a.paired, !a.connected, a.name.to_lowercase()).cmp(&(
-            !b.paired,
-            !b.connected,
-            b.name.to_lowercase(),
-        ))
+    let adapter = (adapters.into_iter())
+        .min_by_key(|a| (!a.powered, Some(a.path.as_str()) != was, a.path.clone()));
+    devices.sort_by_cached_key(|d| {
+        let name = d.name.to_lowercase();
+        (!d.paired, !d.connected, name, d.path.clone())
     });
-    Ok(Bt { adapter, devices })
+    Bt { adapter, devices }
 }
 
 // ── Acting ───────────────────────────────────────────────────────────────────
@@ -261,5 +272,92 @@ pub(super) fn sample() -> Bt {
             device("Wireless Controller", "input-gaming", true, false, None),
             device("Keyboard", "input-keyboard", false, false, None),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn properties(of: Vec<(&str, Value<'static>)>) -> Properties {
+        (of.into_iter())
+            .map(|(k, v)| (k.to_owned(), OwnedValue::try_from(v).unwrap()))
+            .collect()
+    }
+
+    /// An object of BlueZ's at `path` with `of` on `interface`.
+    fn object(
+        path: &str,
+        interface: &str,
+        of: Vec<(&str, Value<'static>)>,
+    ) -> (OwnedObjectPath, HashMap<String, Properties>) {
+        let path = OwnedObjectPath::try_from(path).unwrap();
+        (path, HashMap::from([(interface.into(), properties(of))]))
+    }
+
+    fn adapter(path: &str, powered: bool) -> (OwnedObjectPath, HashMap<String, Properties>) {
+        object(path, ADAPTER, vec![("Powered", powered.into())])
+    }
+
+    /// The path of the adapter shown of those in `on`, each with whether it
+    /// is on, in every one of many readings, whose maps each have an order
+    /// of their own.
+    fn shown(on: &[(&str, bool)]) -> String {
+        let read = || {
+            let objects = on.iter().map(|&(path, on)| adapter(path, on)).collect();
+            bt_of(&objects, None).adapter.unwrap().path
+        };
+        let first = read();
+        assert!(
+            (0..50).all(|_| read() == first),
+            "another at another reading"
+        );
+        first
+    }
+
+    /// As with a stick beside the one built in.
+    #[test]
+    fn of_two_adapters_the_same_one_shows_at_every_reading() {
+        let both = [("/org/bluez/hci0", true), ("/org/bluez/hci1", true)];
+        assert_eq!(shown(&both), "/org/bluez/hci0");
+    }
+
+    /// As with the one built in turned off for the stick.
+    #[test]
+    fn of_two_adapters_the_one_that_is_on_shows() {
+        let second = [("/org/bluez/hci0", false), ("/org/bluez/hci1", true)];
+        assert_eq!(shown(&second), "/org/bluez/hci1");
+    }
+
+    #[test]
+    fn an_adapter_turned_off_still_shows_beside_another_that_is_off() {
+        let both = ["/org/bluez/hci0", "/org/bluez/hci1"];
+        let objects = both.iter().map(|path| adapter(path, false)).collect();
+        for was in both {
+            let shown = bt_of(&objects, Some(was)).adapter.unwrap();
+            assert_eq!(shown.path, was);
+        }
+    }
+
+    #[test]
+    fn devices_of_one_name_keep_their_places() {
+        let pads: Vec<String> = (1..=4)
+            .map(|i| format!("/org/bluez/hci0/dev_00_00_00_00_00_0{i}"))
+            .collect();
+        for _ in 0..50 {
+            let objects = (pads.iter())
+                .map(|path| {
+                    let name = || Value::from("Wireless Controller");
+                    let of = vec![("Name", name()), ("Alias", name()), ("Paired", true.into())];
+                    object(path, DEVICE, of)
+                })
+                .collect();
+            let read: Vec<String> = bt_of(&objects, None)
+                .devices
+                .into_iter()
+                .map(|d| d.path)
+                .collect();
+            assert_eq!(read, pads);
+        }
     }
 }
