@@ -466,6 +466,20 @@ mod tests {
     use super::*;
     use crate::testing::Folder;
 
+    /// As some themes ship theirs, such as Win11's for GNOME's Disks: an SVG
+    /// that is nothing but a picture.
+    #[test]
+    fn an_svg_icon_shows_the_picture_embedded_in_it() {
+        // Four pixels of one colour, as a PNG.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mM4ocEFRAwQCgAeXgPp/0XpfQAAAABJRU5ErkJggg==";
+        let icon = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="8" height="8" href="data:image/png;base64,{png}"/></svg>"#
+        );
+        let drawn = svg(icon.as_bytes(), 8).unwrap();
+        let middle = (4 * 8 + 4) * 4;
+        assert_eq!(drawn[middle..middle + 4], [200, 40, 10, 255]);
+    }
+
     #[test]
     fn an_index_lists_the_scalable_folders_first_then_the_largest() {
         let index = "\

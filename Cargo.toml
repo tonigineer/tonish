@@ -52,9 +52,12 @@ libloading = "0.8"
 # libusb, which tonish would then need on every machine to start.
 nusb = "0.2.9"
 png = "0.18.1"
-# The launcher's app icons, which icon themes mostly ship as SVG; without
-# text, which icons don't need, and its fonts.
-resvg = { version = "0.48", default-features = false }
+# The launcher's app icons, which icon themes mostly ship as SVG, some of
+# them a picture wrapped in one; without text, which icons don't need, and
+# its fonts.
+resvg = { version = "0.48", default-features = false, features = [
+    "raster-images",
+] }
 # statvfs, for the disks' space, and poll, for a reply from an NZXT
 # device's hidraw node within a time: the version zbus and wayland-client
 # bring already.
