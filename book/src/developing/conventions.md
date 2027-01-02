@@ -42,4 +42,15 @@ Keep the message a fixed text, and put what varies in fields, as in `info!(monit
 
 A change to anything this book describes updates the book in the same change: the command line, messages, settings, logging, recipes, CI or the release flow.
 
-The words the README and the book both show live in `README.md` alone, between the anchors `compositors`, `install` and `start`, and the book includes them with `{{#include}}`. They hold no links, since the README's links have to be the site's addresses and the book's have to be relative. mdBook builds the book without complaint when an anchor is missing, so rename one in the README and in the page that includes it together.
+The pages under Using tonish are a guide for people who only use tonish, and stay short: a widget's page has at most 200 words, any other at most 600. The pages under Reference are for looking one thing up. A detail goes to the first of these that fits:
+
+1. **A regular user needs it to use the thing:** its guide page, in a sentence. Where the page is full, something less needed goes.
+2. **It says what a setting does, takes or needs:** the setting's comment in `assets/default-config.luau`, in a sentence or two. `book/settings.py` makes the page [Every setting](../reference/settings.md) from that file, so nothing is written twice.
+3. **It says what a message does or answers:** the message's row in [Messages and command line](../reference/messages.md).
+4. **It says what to do when something is missing or wrong:** [When something is wrong](../using/troubleshooting.md).
+5. **It says how tonish works inside, and a developer needs it:** the page here that covers it.
+6. **Otherwise** it is left out. Git and the code keep it.
+
+A new widget gets a page in `book/src/using/widgets/`, a line in `widgets.md` and one in `SUMMARY.md`. A page or a heading that goes, or changes its name, gets a line in `[output.html.redirect]` in `book/book.toml`, so that old links still lead somewhere. `tests/scripts/test_book.py` holds the limits, a page for every widget, a row for every message, and every link and old address.
+
+The words the README and the book both show live in `README.md` alone, between the anchors `compositors`, `install` and `start`, and the book includes them with `{{#include}}`. They hold no links, since the README's links have to be the site's addresses and the book's have to be relative. mdBook builds the book without complaint when an anchor is missing, which the same tests catch.

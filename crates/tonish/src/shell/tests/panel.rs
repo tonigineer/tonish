@@ -361,6 +361,26 @@ fn each_monitor_gets_the_settings_its_run_returns() {
 }
 
 #[test]
+fn a_monitor_that_changes_its_size_or_its_scale_gets_the_settings_of_a_new_run() {
+    let mut shell = Shell::new(
+        r#"return {
+            bar = {
+                length = monitor.width - 600,
+                thickness = if monitor.scale == 2 then 30 else 50,
+            },
+        }"#
+        .into(),
+    );
+    assert_eq!(shell.surfaces(&output(1, "DP-1"))[0].size, (1320, 50));
+    let changed = Output {
+        size: (2560.0, 1440.0),
+        scale: 2,
+        ..output(1, "DP-1")
+    };
+    assert_eq!(shell.surfaces(&changed)[0].size, (1960, 30));
+}
+
+#[test]
 fn a_monitor_the_settings_fail_for_gets_the_defaults() {
     let mut shell = Shell::new(
         r#"if monitor.name == "HDMI-A-1" then error("not here") end

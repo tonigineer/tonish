@@ -1,5 +1,6 @@
-# The Python here is the desktop tests with their tools, the script that
-# fetches icons and the one that sums up CI's coverage; tonish itself is Rust.
+# The Python here is the desktop tests with their tools, the scripts that
+# fetch icons, sum up CI's coverage and put the settings in the book, and
+# their tests; tonish itself is Rust.
 # uv installs the tools at the versions in uv.lock, the same on every machine
 # and in CI.
 [project]
