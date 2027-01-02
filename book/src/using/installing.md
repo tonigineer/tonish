@@ -1,49 +1,26 @@
-# Installing
+# Install
 
 ## From a release
 
-Every [release](https://github.com/tonigineer/tonish/releases) comes with a package for x86-64 Linux, `tonish-vX.Y.Z-x86_64-linux.tar.gz`, and a `.sha256` file to check it against:
+Download the package for x86-64 Linux and its `.sha256` from the [latest release](https://github.com/tonigineer/tonish/releases/latest), then check it, unpack it and install it:
 
 {{#include ../../../README.md:install}}
 
-The release binary is built for x86-64-v2, which practically every x86-64 CPU still in use supports.
-
-tonish uses these libraries and programs when it runs, and every Wayland desktop has most of them:
-- `libwayland-client`, always;
-- `libEGL` with a GPU driver, and `libwayland-egl`, once tonish starts the [GPU](running.md#the-gpu), which `--disable-gpu` prevents. Without them, tonish draws everything on the CPU.
-- `libxkbcommon`, for the keys you type into the [settings'](settings.md#changing-settings-in-tonish) text fields as your keyboard's layout has them. Without it, the keys that edit, such as Backspace, work, and typing adds nothing.
-- `fc-match`, from fontconfig, with a font for the family and the weight the [`font`](settings.md#the-settings) settings name, sans-serif unless you set another, for the [clock](settings.md#the-clock) and the panels, and a monospace font for the [figures in the corner](running.md#the-figures-in-the-corner). Without them, they show without text.
-- `ping`, from iputils, and `ip`, from iproute2, while a bar holds the [traffic](settings.md#the-traffic) or its panel shows: `ping` for its ping, which `net.ping = false` turns off, and `ip` for the addresses in its list of interfaces. Without `ping`, the traffic shows no ping, and tonish logs a warning; without `ip`, the list shows no addresses.
-- `pw-play`, from PipeWire, or else `paplay`, from PulseAudio, while [`notifications.sound`](settings.md#the-notifications) names a sound to play as a notification comes. Without either, no sound plays, and tonish logs a warning once.
-- `wl-paste` and `wl-copy`, from wl-clipboard, for Ctrl+V, Ctrl+C and Ctrl+X in the [text fields](settings.md#changing-settings-in-tonish), the launcher's and the [network's](settings.md#the-network) too, and for copying the result of a [sum](settings.md#sums) in the launcher. Without them, nothing pastes or copies, and tonish logs a warning once.
-- `libmpv`, mpv's library, from mpv 0.38 or later, while [the video](settings.md#the-video) plays, which tonish loads as a video starts: a video resumes with the third argument of mpv's `loadfile` command, which mpv 0.38 added. Without it, nothing plays, the card says `needs mpv (libmpv)`, and tonish logs a warning.
-- `yt-dlp`, for a page's video, such as YouTube's, which mpv plays through it, and for your [YouTube recommendations](settings.md#the-recommendations). Without it, a page's video doesn't play, and the card says `needs yt-dlp` in place of the recommendations.
-- `curl`, for the recommendations' thumbnails, and for the covers [the player](settings.md#the-player) shows from the web. Without it, the recommendations show without thumbnails, and the player a note in place of such a cover.
-
-Beside the binary, the package holds:
-- `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).
-- `icons/`, with each [icon set's](settings.md#icons) licence in its folder and a `README.md` that names its authors, since tonish draws those sets from its binary.
+To update, delete the old package and its folder, then do the same with the new release. A running tonish restarts into it by itself.
 
 ## From source
 
-With the tools from [Getting started](../developing/getting-started.md):
-
-```sh
-just install              # builds tonish and installs it to ~/.local/bin
-just install ~/bin        # or to a folder of your choice
-```
-
-This build is tuned to the CPU it was built on, so it may not run on another machine. For that, use a release.
+With the tools from [Getting started](../developing/getting-started.md), run `just install` in the repository. It puts tonish in `~/.local/bin`, or in the folder you name after it. That build is made for your computer and may not run on another.
 
 ## Starting it with your session
 
-Start tonish from your compositor's configuration, for example:
+Add the line for your compositor to its configuration:
 
 {{#include ../../../README.md:start}}
 
-The compositor has to find `tonish` on its own `PATH`, which isn't always the one your shell has. If it doesn't start, give the full path, such as `~/.local/bin/tonish`.
+If it doesn't start, your compositor may not look in `~/.local/bin`. Give the full path instead, such as `~/.local/bin/tonish`.
 
-tonish animates its own panels: they grow out of the bar and fold back into it. Hyprland animates every layer surface as it appears and goes, which plays on top of that, so turn its animation off for tonish's surfaces, whose namespaces all start with `tonish-`. In a Lua configuration:
+**On Hyprland**, turn off Hyprland's own animation for tonish's panels, which would play on top of tonish's. In a Lua configuration:
 
 ```lua
 hl.layer_rule({
@@ -52,3 +29,25 @@ hl.layer_rule({
     no_anim = true,
 })
 ```
+
+Next: [First steps](first-steps.md).
+
+## What else it can use
+
+tonish needs fontconfig and a font for its text, and libxkbcommon for typing. Most desktops have both. The rest is for single parts, and tonish runs without it:
+
+| Program | For |
+|---|---|
+| A GPU driver with EGL | drawing on the GPU instead of the CPU |
+| NetworkManager | the [network](widgets/network.md) |
+| BlueZ | [Bluetooth](widgets/bluetooth.md) |
+| `pactl`, with PipeWire or PulseAudio | the [sound](widgets/sound.md) |
+| UPower | the [battery](widgets/battery.md) |
+| power-profiles-daemon or tuned-ppd | the [power mode](widgets/powermode.md) |
+| `ddcutil` | the [brightness](widgets/brightness.md) of external monitors, for the access it sets up |
+| `checkupdates`, from pacman-contrib | the [updates](widgets/updates.md) on Arch Linux |
+| libmpv 0.38 or later, and `yt-dlp` | the [video](widgets/video.md) |
+| `ping` and `ip` | the [traffic](widgets/net.md) |
+| `curl` | covers, thumbnails and Arch's news |
+| wl-clipboard | copying and pasting in tonish |
+| `pw-play` or `paplay` | a sound for [notifications](widgets/notifications.md) |

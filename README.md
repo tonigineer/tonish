@@ -9,8 +9,6 @@ A desktop shell for Wayland: panels on every monitor.
 [![Book](https://img.shields.io/badge/book-read_online-blue)](https://tonigineer.github.io/tonish/)
 [![Coverage](https://codecov.io/gh/tonigineer/tonish/branch/main/graph/badge.svg)](https://codecov.io/gh/tonigineer/tonish)
 
-<img alt="tonish in use" src="book/src/images/impression.gif">
-
 </div>
 
 ## Installing
@@ -39,7 +37,7 @@ Or build it from source with `just install`, with the tools that [Getting starte
 | niri | `spawn-at-startup "tonish"` |
 <!-- ANCHOR_END: start -->
 
-On Hyprland, turn its animation off for tonish's panels, as [Installing](https://tonigineer.github.io/tonish/using/installing.html#starting-it-with-your-session) shows.
+On Hyprland, turn its animation off for tonish's panels, as [Install](https://tonigineer.github.io/tonish/using/installing.html#starting-it-with-your-session) shows.
 
 ## Controlling it
 
@@ -52,6 +50,6 @@ tonish msg power toggle      # opens or closes the power menu
 tonish msg quit              # ends tonish
 ```
 
-In sway, for example, `bindsym $mod+Escape exec tonish msg power toggle` puts the power menu on a key. `tonish msg --help` lists every message, and [Running](https://tonigineer.github.io/tonish/using/running.html#messages) describes them.
+In sway, for example, `bindsym $mod+Escape exec tonish msg power toggle` puts the power menu on a key. `tonish msg --help` lists every message, and [Messages and command line](https://tonigineer.github.io/tonish/reference/messages.html) describes them.
 
-The settings are in `~/.config/tonish/config.luau`, which tonish writes on its first start and reads again whenever you save it. A right-click on the bar opens a window that changes them in place. [Settings](https://tonigineer.github.io/tonish/using/settings.html) describes each one.
+The settings are in `~/.config/tonish/config.luau`, which tonish writes on its first start and reads again whenever you save it. A right-click on the bar opens a window that changes them in place. [Make it yours](https://tonigineer.github.io/tonish/using/settings.html) says how to start, and [Every setting](https://tonigineer.github.io/tonish/reference/settings.html) describes each one.

@@ -3,7 +3,8 @@
 -- tonish wrote this file on its first start. Edit it, and tonish applies the
 -- changes as soon as you save.
 -- Delete it to get the defaults back on the next start. A setting you leave
--- out takes its default.
+-- out takes its default. A list, such as the bar's widgets, and a radius
+-- given corner by corner replace the default whole.
 --
 -- The file is Luau. It runs once for every monitor, and returns that
 -- monitor's settings. `monitor` describes it: its name, such as "DP-1", its
@@ -15,7 +16,9 @@
 --     length = monitor.width - 600,
 --
 -- for a bar 300 pixels short of either end of every monitor. Only `scale`
--- itself reads them in pixels as your compositor counts them.
+-- itself reads them in pixels as your compositor counts them. The name is nil
+-- on a compositor that gives none, and while tonish checks this file as it
+-- starts. tonish runs the file again when a monitor's mode or scale changes.
 --
 -- It runs in the active profile too, a set of what the settings' window
 -- changes, whose name is `profile`, such as "Default". A setting can follow
@@ -148,7 +151,9 @@ local settings: Settings = {
     -- tab, one for all of them, so that a panel's matches the bar it opens
     -- from. While the frame shows, the bar is part of it and casts none.
     shadow = {
-        -- How dark it is at its darkest, from 0, none, to 1.
+        -- How dark it is at its darkest, from 0, none, to 1. If you blur
+        -- tonish's surfaces with a layer rule of Hyprland's, give the rule an
+        -- ignore_alpha above this, so that the shadow isn't blurred too.
         strength = 0.35,
 
         -- How wide its edge fades, in pixels, from 0, a sharp edge, to 32.
@@ -188,8 +193,9 @@ local settings: Settings = {
         -- or "Tokyo Night". Or a palette of yours in Noctalia's format, by
         -- its file's name, from ~/.config/tonish/palettes, or "skwd-wall",
         -- the colours skwd-wall makes from your wallpaper. The settings'
-        -- Appearance area shows them all, under Colours & Text. A name there
-        -- is none of gives tonish's own.
+        -- Colours area shows them all, under Scheme. A name there is none of
+        -- gives tonish's own. A palette you add while tonish runs shows once
+        -- you restart it.
         scheme = "Tonish",
 
         -- Mode.Light or Mode.Dark, or Mode.Auto, as your desktop prefers
@@ -302,9 +308,9 @@ local settings: Settings = {
         -- is. The apps above take the overrides too, all but good, as they
         -- take the terminal's green for it, and the terminal takes its
         -- background from the surface and its text from the text. The
-        -- settings' Appearance area shows the ones you set under Colours &
-        -- Text, where Add override adds another and the scheme picker shows
-        -- every scheme with them.
+        -- settings' Colours area shows the ones you set under Scheme, where
+        -- Add override adds another and the scheme picker shows every scheme
+        -- with them.
         overrides = {
             dark = {
                 accent = "scheme",
@@ -351,7 +357,7 @@ local settings: Settings = {
         length = 0,
 
         -- How far the outside of the bar's line keeps from its edge, in
-        -- pixels.
+        -- pixels. Windows keep clear of the gap too.
         gap = 0,
 
         -- Hide.Maximised hides the bar over a tiled window that fills the
@@ -563,7 +569,8 @@ local settings: Settings = {
         radius = 0,
 
         -- What shows outside the curve, as #rrggbb, or #rrggbbaa with its
-        -- opacity: black, as the screen's edge is.
+        -- opacity: black, as the screen's edge is. "#111318" takes the
+        -- colour scheme's surface, the bar's.
         color = "#000000",
 
         -- Whether they stay over a window that is fullscreen on the
@@ -695,7 +702,8 @@ local settings: Settings = {
 
         -- What colour the logo and the marks on its panel take while its
         -- `look.color` is "scheme": "distro" for the one your distribution
-        -- gives in /etc/os-release, such as Arch's blue, or "own" for the
+        -- gives in /etc/os-release, such as Arch's blue, or the colour
+        -- scheme's accent where it gives none, or "own" for the
         -- logo's own colours, with the distribution's on the panel. A
         -- colour of its look's own goes over both.
         color = "distro",
@@ -854,7 +862,8 @@ local settings: Settings = {
 
         -- Each device's loudest, which tonish shows and sets as 100 %, in
         -- per cent of the device's own full volume, from 1 to 100, by the
-        -- sound server's name for it, as `pactl list short sinks` gives it:
+        -- sound server's name for it, as `pactl list short sinks` gives it,
+        -- or `pactl list short sources` for an input:
         -- for a device that is loud at its lowest settings, so that the
         -- whole of every slider and the wheel's every step is for volumes
         -- that are of use. Every figure in tonish, the indicator's too, is a
@@ -1219,7 +1228,8 @@ local settings: Settings = {
         -- What plays as a notification comes out, or comes into the bell's
         -- open panel, unless Do not disturb, a fullscreen window or `low`
         -- would hold it back: a sound of the sound theme by its name, such
-        -- as "message-new-instant", "bell" or "complete", or a file. An
+        -- as "message-new-instant", "bell" or "complete", or a file by its
+        -- path, which starts at /, at ~ or in this file's folder. An
         -- app's own sound plays in its place, and none where the app asks
         -- for silence. A burst of notifications plays one sound. Empty, or
         -- naming a sound that isn't there, nothing plays, and apps that play
@@ -1896,7 +1906,8 @@ local settings: Settings = {
         -- A rounded box round each widget, with a line of `border` pixels
         -- round it, `radius` round at its corners, and `padding` pixels
         -- between it and the widget on every side, as far as the bar's
-        -- thickness leaves room. A widget's own `capsule` gives one to it
+        -- thickness leaves room: up to 8 for the border, 40 for the radius
+        -- and 24 for the padding. A widget's own `capsule` gives one to it
         -- alone.
         capsule = {
             show = false,
@@ -2153,8 +2164,8 @@ local settings: Settings = {
         descriptions = true,
         tiles = true,
 
-        -- The line round the field, in pixels: 0 draws none. And how much
-        -- of the mode's colour fills the field, from 0, none, to 1.
+        -- The line round the field, in pixels, up to 4: 0 draws none. And
+        -- how much of the mode's colour fills the field, from 0, none, to 1.
         border = 0,
         fill = 0.08,
 
@@ -2192,11 +2203,11 @@ local settings: Settings = {
         -- arrows go on past them, and the field says where the row chosen
         -- is among all that match, as 3/7. A mode turned off takes its !
         -- or : as text. `history` keeps that many commands, up to 1000,
-        -- shown newest first; `terminal` runs what wants one, with -e and
-        -- its command, "" for $TERMINAL. Among apps that match alike,
-        -- `frequent` puts those started most and most lately first, and
-        -- `loose` lets an app match by its name's letters in order too, as
-        -- "lw" finds LibreOffice Writer.
+        -- shown newest first, and 0 keeps none; `terminal` runs what wants
+        -- one, with -e and its command, "" for $TERMINAL, or xterm. Among
+        -- apps that match alike, `frequent` puts those started most and most
+        -- lately first, and `loose` lets an app match by its name's letters
+        -- in order too, as "lw" finds LibreOffice Writer.
         apps = {
             label = "APPS",
             color = "accent",
@@ -2307,8 +2318,8 @@ local settings: Settings = {
     -- How the settings' sliders, toggles and choices look, each in one of
     -- twelve families, the same for all three giving one design:
     -- Look.Soft, Wave, Glass, Line, Tuner, Field, Hardware, Brutal, Retro,
-    -- Pixel, Matrix or Terminal. The settings' Appearance area shows them
-    -- all, under Controls.
+    -- Pixel, Matrix or Terminal. The settings' Settings & Drawing area shows
+    -- them all, under This Window.
     controls = {
         slider = Look.Soft,
         toggle = Look.Soft,
