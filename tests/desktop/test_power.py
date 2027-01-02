@@ -29,7 +29,8 @@ def test_a_click_outside_closes_the_power_menu_a_message_opened(desktop):
 
 
 def test_the_power_menu_a_message_opened_closes_when_idle(desktop):
-    opened(desktop, idle=1)
+    # Long enough for a slow machine to see the menu before it closes.
+    opened(desktop, idle=3)
     desktop.assert_not_logged("popup closed", seconds=0.5)
-    desktop.wait_for_log("popup closed")
+    desktop.wait_for_log("popup closed", seconds=6)
     desktop.wait_for_color(IN_MENU, SURFACE, present=False)

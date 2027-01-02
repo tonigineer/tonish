@@ -84,6 +84,9 @@ pub(super) struct Drag {
     /// Moved past [`DRAG`](super::DRAG) from where it was taken, or off
     /// what it was taken from.
     pub(super) moved: bool,
+    /// Moved far enough for the chevron to come where no app waits under
+    /// it, as [`Tray::far`](super::Tray::far) says.
+    pub(super) far: bool,
     pub(super) at: Held,
     pub(super) to: Where,
 }
@@ -99,6 +102,7 @@ impl Drag {
             key,
             taken,
             moved: false,
+            far: false,
             at,
             to: Where::Away,
         }

@@ -349,13 +349,15 @@ impl Screen {
 
     fn feed(&mut self, bytes: &[u8], lines: &mut Vec<String>) {
         self.pending.extend_from_slice(bytes);
-        let valid = match std::str::from_utf8(&self.pending) {
-            Ok(s) => s.len(),
-            Err(e) if e.error_len().is_none() => e.valid_up_to(),
-            Err(_) => self.pending.len(),
-        };
-        let text = String::from_utf8_lossy(&self.pending[..valid]).into_owned();
-        self.pending.drain(..valid);
+        // What the last chunk ends with is the start of a character where more
+        // bytes could still complete it, whatever bad bytes came before.
+        let split = (self.pending.utf8_chunks().last())
+            .map(|chunk| chunk.invalid())
+            .filter(|end| std::str::from_utf8(end).is_err_and(|e| e.error_len().is_none()))
+            .map_or(0, <[u8]>::len);
+        let whole = self.pending.len() - split;
+        let text = String::from_utf8_lossy(&self.pending[..whole]).into_owned();
+        self.pending.drain(..whole);
         for c in text.chars() {
             self.char(c, lines);
         }
@@ -472,6 +474,19 @@ mod tests {
             ("line 71", "line 119")
         );
         assert_eq!(lines[49], "");
+    }
+
+    /// As a command that prints a file's name in an old encoding does.
+    #[test]
+    fn a_character_split_over_two_reads_survives_a_bad_byte_before_it() {
+        let text = b"caf\xe9 gr\xc3\xb6\xc3\x9fer";
+        for cut in 0..=text.len() {
+            let mut screen = Screen::new(50);
+            let mut lines = Vec::new();
+            screen.feed(&text[..cut], &mut lines);
+            screen.feed(&text[cut..], &mut lines);
+            assert_eq!(lines, ["caf\u{fffd} größer"], "cut at {cut}");
+        }
     }
 
     /// On lines of their own, so that a comment at the command's end leaves
