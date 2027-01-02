@@ -21,7 +21,7 @@ use calloop::channel::Sender;
 use khronos_egl as egl;
 use renderer::Scene;
 use renderer::gpu::{Gpu, Unsupported};
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, warn};
 
 use crate::app::{Drawn, On};
 use crate::wayland::{Scale, Target};
@@ -33,6 +33,39 @@ const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Lib = egl::DynamicInstance<egl::EGL1_5>;
 
+/// `eglSwapBuffers`, called as it is: khronos-egl's own panics where the
+/// driver fails without saying why, as NVIDIA's does for a frame it could
+/// not sync or found no buffer for.
+type Swap = extern "system" fn(egl::EGLDisplay, egl::EGLSurface) -> egl::Boolean;
+
+/// The waits before a frame the driver refused is tried again, short enough
+/// to go unseen, and growing, for what the driver lacked to come free.
+const AGAIN: [Duration; 3] = [
+    Duration::from_millis(1),
+    Duration::from_millis(10),
+    Duration::from_millis(50),
+];
+
+/// Calls `swap`, which gives the driver's reason where it failed with one,
+/// until the frame is shown. Without a reason, nothing says that the next
+/// try would fail too, as it would on a lost context.
+fn until_shown(mut swap: impl FnMut() -> Result<(), Option<egl::Error>>) -> Result<(), String> {
+    let mut waits = AGAIN.iter();
+    loop {
+        match (swap(), waits.next()) {
+            (Ok(()), _) => return Ok(()),
+            (Err(Some(e)), _) => return Err(format!("cannot show the frame: {e}")),
+            (Err(None), None) => {
+                return Err("cannot show the frame: the driver refuses it without a reason".into());
+            }
+            (Err(None), Some(wait)) => {
+                warn!("the GPU's driver refused a frame, which is tried again");
+                std::thread::sleep(*wait);
+            }
+        }
+    }
+}
+
 /// Shared by [`Gles`], every [`EglWindow`], the engine's end of the GPU's
 /// [`Thread`] and every inlay's thread, so that it outlives all of them:
 /// EGL has one display for the connection, which a second `eglInitialize`
@@ -42,6 +75,7 @@ pub(crate) struct Display {
     pub(crate) display: egl::Display,
     pub(crate) config: egl::Config,
     context: egl::Context,
+    swap: Swap,
 }
 
 // SAFETY: EGL's handles are the process's, not a thread's, and EGL and its
@@ -72,6 +106,11 @@ impl Display {
             )
         }
         .map_err(|e| format!("no EGL display: {e}"))?;
+        let swap = lib
+            .get_proc_address("eglSwapBuffers")
+            .ok_or("no eglSwapBuffers")?;
+        // SAFETY: EGL declares the function of that name with this signature.
+        let swap = unsafe { std::mem::transmute::<extern "system" fn(), Swap>(swap) };
         lib.initialize(display)
             .map_err(|e| format!("EGL does not start: {e}"))?;
         let context = lib
@@ -118,6 +157,17 @@ impl Display {
             display,
             config,
             context,
+            swap,
+        })
+    }
+
+    /// Shows what was drawn into `surface`, which is current on this thread.
+    pub(crate) fn show(&self, surface: egl::Surface) -> Result<(), String> {
+        until_shown(|| {
+            if (self.swap)(self.display.as_ptr(), surface.as_ptr()) == egl::TRUE {
+                return Ok(());
+            }
+            Err(self.lib.get_error())
         })
     }
 
@@ -573,9 +623,7 @@ impl Gles {
         for (subsurface, (x, y)) in &frame.inlays {
             subsurface.set_position(*x, *y);
         }
-        d.lib
-            .swap_buffers(d.display, window.surface)
-            .map_err(|e| failed("cannot show the frame", e))?;
+        d.show(window.surface)?;
         Ok(on)
     }
 }
@@ -665,6 +713,33 @@ mod tests {
         });
         took.recv_timeout(5 * QUIT_WAIT)
             .expect("the drop still waits")
+    }
+
+    /// What became of a frame whose swaps end as `swaps` has it, and how
+    /// many of them were made.
+    fn swapped(swaps: &[Result<(), Option<egl::Error>>]) -> (Result<(), String>, usize) {
+        let mut made = 0;
+        let shown = until_shown(|| {
+            made += 1;
+            swaps[made - 1]
+        });
+        (shown, made)
+    }
+
+    #[test]
+    fn a_frame_refused_without_a_reason_is_tried_again() {
+        assert_eq!(swapped(&[Ok(())]), (Ok(()), 1));
+        assert_eq!(swapped(&[Err(None), Err(None), Ok(())]), (Ok(()), 3));
+    }
+
+    #[test]
+    fn a_frame_refused_each_time_or_with_a_reason_fails() {
+        let (shown, made) = swapped(&[Err(None); 9]);
+        assert!(shown.is_err());
+        assert_eq!(made, 1 + AGAIN.len());
+        let (shown, made) = swapped(&[Err(Some(egl::Error::ContextLost)), Ok(())]);
+        assert!(shown.is_err());
+        assert_eq!(made, 1);
     }
 
     /// As NVIDIA's driver held the thread in `eglSwapBuffers` once Hyprland

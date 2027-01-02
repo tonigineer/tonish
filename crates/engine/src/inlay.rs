@@ -333,9 +333,7 @@ impl Target for Egl<'_> {
             self.set_view(view);
         }
         let surface = self.surface.ok_or("no EGL surface")?;
-        d.lib
-            .swap_buffers(d.display, surface)
-            .map_err(|e| format!("cannot show the frame: {e}"))
+        d.show(surface)
     }
 
     /// Committed here, as this thread alone attaches the surface's

@@ -15,8 +15,10 @@ set -eu
 # of an app skip. The stand-ins run in the system's Python, where pacman
 # installs it, rather than in uv's environment, which can't see it. just,
 # because the Coverage job's container runs the tests through its recipe,
-# which knows where the instrumented tonish writes its profiles.
-pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot wl-clipboard python python-gobject uv just > /dev/null
+# which knows where the instrumented tonish writes its profiles. gcc, because
+# test_gpu.py builds the library that has EGL refuse frames, and skips those
+# tests without a compiler.
+pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot wl-clipboard python python-gobject uv just gcc > /dev/null
 
 # sway carries cap_sys_nice; a container may not run a binary with a
 # capability.
